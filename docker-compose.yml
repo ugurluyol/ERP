@@ -1,0 +1,174 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: uyol
+      POSTGRES_PASSWORD: uyol_secret_change_me
+      POSTGRES_DB: uyol_platform
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+  # Servis 0: Admin (Port 8000) — Statistika, Valyuta (Maliyyə yoxdursa), Silinməz Audit Logları
+  admin-service:
+    image: python:3.12-slim
+    working_dir: /workspace/services/00-admin
+    volumes:
+      - ./services/00-admin:/workspace/services/00-admin
+      - ./shared:/workspace/shared
+    command: sh -c "pip install -r requirements.txt && pip install asyncpg && PYTHONPATH=.:/workspace/shared uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://uyol:uyol_secret_change_me@postgres:5432/uyol_platform
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      TASKS_SERVICE_URL: http://tasks-service:8002
+      FINANCE_SERVICE_URL: http://finance-service:8003
+      HR_SERVICE_URL: http://hr-service:8004
+      CRM_SERVICE_URL: http://crm-service:8005
+      LEGAL_SERVICE_URL: http://legal-service:8006
+      ANALYTICS_SERVICE_URL: http://analytics-service:8007
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+
+  # Servis 1: Lojistika (Port 8001) — Tam Müstəqil Mikroservis
+  logistics-service:
+    image: python:3.12-slim
+    working_dir: /workspace/services/01-logistics
+    volumes:
+      - ./services/01-logistics:/workspace/services/01-logistics
+      - ./shared:/workspace/shared
+    command: sh -c "pip install -r requirements.txt && pip install asyncpg && PYTHONPATH=.:/workspace/shared uvicorn app.main:app --host 0.0.0.0 --port 8001"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://uyol:uyol_secret_change_me@postgres:5432/uyol_platform
+    ports:
+      - "8001:8001"
+    depends_on:
+      - postgres
+      - nats
+
+  # Servis 2: Tapşırıqlar (Port 8002) — Kanban & Task Management Mikroservisi
+  tasks-service:
+    image: python:3.12-slim
+    working_dir: /workspace/services/02-tasks
+    volumes:
+      - ./services/02-tasks:/workspace/services/02-tasks
+      - ./shared:/workspace/shared
+    command: sh -c "pip install -r requirements.txt && pip install asyncpg && PYTHONPATH=.:/workspace/shared uvicorn app.main:app --host 0.0.0.0 --port 8002"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://uyol:uyol_secret_change_me@postgres:5432/uyol_platform
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+    ports:
+      - "8002:8002"
+    depends_on:
+      - postgres
+
+  # Servis 3: Maliyyə (Port 8003) — 1C uyğun Lojistika Maliyyə Mikroservisi
+  finance-service:
+    image: python:3.12-slim
+    working_dir: /workspace/services/03-finance
+    volumes:
+      - ./services/03-finance:/workspace/services/03-finance
+      - ./shared:/workspace/shared
+    command: sh -c "pip install -r requirements.txt && pip install asyncpg && PYTHONPATH=.:/workspace/shared uvicorn app.main:app --host 0.0.0.0 --port 8003"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://uyol:uyol_secret_change_me@postgres:5432/uyol_platform
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      TASKS_SERVICE_URL: http://tasks-service:8002
+    ports:
+      - "8003:8003"
+    depends_on:
+      - postgres
+      - nats
+
+  # Servis 4: İnsan Resursları (Port 8004) — Lojistika HR Mikroservisi
+  hr-service:
+    image: python:3.12-slim
+    working_dir: /workspace/services/04-hr
+    volumes:
+      - ./services/04-hr:/workspace/services/04-hr
+      - ./shared:/workspace/shared
+    command: sh -c "pip install -r requirements.txt && pip install asyncpg && PYTHONPATH=.:/workspace/shared uvicorn app.main:app --host 0.0.0.0 --port 8004"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://uyol:uyol_secret_change_me@postgres:5432/uyol_platform
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      TASKS_SERVICE_URL: http://tasks-service:8002
+      FINANCE_SERVICE_URL: http://finance-service:8003
+    ports:
+      - "8004:8004"
+    depends_on:
+      - postgres
+
+  # Servis 5: CRM & Sosial Media (Port 8005)
+  crm-service:
+    image: python:3.12-slim
+    working_dir: /workspace/services/05-crm
+    volumes:
+      - ./services/05-crm:/workspace/services/05-crm
+      - ./shared:/workspace/shared
+    command: sh -c "pip install -r requirements.txt && pip install asyncpg && PYTHONPATH=.:/workspace/shared uvicorn app.main:app --host 0.0.0.0 --port 8005"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://uyol:uyol_secret_change_me@postgres:5432/uyol_platform
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      FINANCE_SERVICE_URL: http://finance-service:8003
+    ports:
+      - "8005:8005"
+    depends_on:
+      - postgres
+
+  # Servis 6: Hüquq, Gömrük & Sənədlər (Port 8006)
+  legal-service:
+    image: python:3.12-slim
+    working_dir: /workspace/services/06-legal
+    volumes:
+      - ./services/06-legal:/workspace/services/06-legal
+      - ./shared:/workspace/shared
+    command: sh -c "pip install -r requirements.txt && pip install asyncpg && PYTHONPATH=.:/workspace/shared uvicorn app.main:app --host 0.0.0.0 --port 8006"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://uyol:uyol_secret_change_me@postgres:5432/uyol_platform
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      FINANCE_SERVICE_URL: http://finance-service:8003
+    ports:
+      - "8006:8006"
+    depends_on:
+      - postgres
+
+  # Servis 7: Statistika & Analitika (Port 8007)
+  analytics-service:
+    image: python:3.12-slim
+    working_dir: /workspace/services/07-analytics
+    volumes:
+      - ./services/07-analytics:/workspace/services/07-analytics
+      - ./shared:/workspace/shared
+    command: sh -c "pip install -r requirements.txt && pip install asyncpg && PYTHONPATH=.:/workspace/shared uvicorn app.main:app --host 0.0.0.0 --port 8007"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://uyol:uyol_secret_change_me@postgres:5432/uyol_platform
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      TASKS_SERVICE_URL: http://tasks-service:8002
+      FINANCE_SERVICE_URL: http://finance-service:8003
+      HR_SERVICE_URL: http://hr-service:8004
+      CRM_SERVICE_URL: http://crm-service:8005
+      LEGAL_SERVICE_URL: http://legal-service:8006
+    ports:
+      - "8007:8007"
+    depends_on:
+      - postgres
+
+volumes:
+  pgdata:

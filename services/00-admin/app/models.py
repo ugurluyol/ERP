@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base, schema_args
+
+
+def _uuid() -> str:
+    return str(uuid4())
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class AdminCompanyConfig(Base):
+    """Central company configuration owned by Admin Service."""
+
+    __tablename__ = "admin_company_config"
+    __table_args__ = schema_args()
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
+    base_currency: Mapped[str] = mapped_column(String(10), default="AZN")
+    finance_service_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    hr_service_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class AdminCurrency(Base):
+    """Managed currencies owned by Admin Service (active when Finance service is NOT purchased)."""
+
+    __tablename__ = "admin_currencies"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "code", name="uq_admin_tenant_currency"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    code: Mapped[str] = mapped_column(String(10), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(12), default="")
+    name: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AdminAuditLog(Base):
+    """
+    Central Immutable Audit Trail owned by Admin Service (Owner-Only Visibility).
+    Records actions from Admin AND ingests audit events pushed from all other microservices (01-logistics, etc.).
+    Deletion is strictly forbidden.
+    """
+
+    __tablename__ = "admin_audit_logs"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    source_service: Mapped[str] = mapped_column(String(48), index=True, default="00-admin")
+    actor_name: Mapped[str] = mapped_column(String(120), default="Elşən Məmmədov")
+    actor_role: Mapped[str] = mapped_column(String(40), default="owner")
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_ref: Mapped[str] = mapped_column(String(120), default="")
+    summary: Mapped[str] = mapped_column(String(400), nullable=False)
+    http_method: Mapped[str] = mapped_column(String(12), default="POST")
+    path: Mapped[str] = mapped_column(String(240), default="")
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    ip_address: Mapped[str] = mapped_column(String(64), default="127.0.0.1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+# ============================================================================
+# ENTERPRISE AUTH, ROLES (RBAC), INVITE-ONLY PASSWORD SETUP & EMAIL OUTBOX
+# ============================================================================
+class AdminRole(Base):
+    """Customizable ERP Roles & Service Access Matrix."""
+
+    __tablename__ = "admin_roles"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "code", name="uq_admin_role_code"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    code: Mapped[str] = mapped_column(String(48), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(String(300), default="")
+    # Services visible to this role: ["admin","logistics","tasks","finance","hr","crm","legal","analytics"]
+    allowed_services: Mapped[list] = mapped_column(JSON, default=list)
+    can_manage_owners: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_manage_employees: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_manage_roles: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_audit_logs: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_export_data: Mapped[bool] = mapped_column(Boolean, default=True)
+    can_manage_schema: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AdminUserAccount(Base):
+    """
+    Invite-only user accounts (NO public registration!).
+    - super_admin creates company `owner` accounts -> sends email invite link to set password.
+    - `owner` creates `employee` accounts -> sends email invite link to set password.
+    """
+
+    __tablename__ = "admin_user_accounts"
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_admin_user_email"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
+    subdomain: Mapped[str] = mapped_column(String(64), index=True, default="")
+    full_name: Mapped[str] = mapped_column(String(140), nullable=False)
+    email: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+    personal_email: Mapped[str] = mapped_column(String(180), default="")
+    phone: Mapped[str] = mapped_column(String(48), default="")
+    department: Mapped[str] = mapped_column(String(100), default="Əməliyyat")
+    position: Mapped[str] = mapped_column(String(120), default="")
+    role_code: Mapped[str] = mapped_column(String(48), index=True, default="dispatcher")
+    # Optional per-user service override; empty means inherit from AdminRole.allowed_services
+    custom_allowed_services: Mapped[list] = mapped_column(JSON, default=list)
+
+    password_hash: Mapped[str] = mapped_column(String(256), default="")
+    # status: pending_password | active | suspended
+    status: Mapped[str] = mapped_column(String(32), index=True, default="pending_password")
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    created_by_user_id: Mapped[str] = mapped_column(String(64), default="")
+    created_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class AdminAuthSession(Base):
+    """Server-side revocable Bearer sessions for real Login / Logout / Revoke All."""
+
+    __tablename__ = "admin_auth_sessions"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("admin_user_accounts.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    user_agent: Mapped[str] = mapped_column(String(260), default="Web Browser")
+    ip_address: Mapped[str] = mapped_column(String(64), default="127.0.0.1")
+    is_revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AdminPasswordToken(Base):
+    """Single-use time-limited invite / password-setup / password-reset token."""
+
+    __tablename__ = "admin_password_tokens"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("admin_user_accounts.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    purpose: Mapped[str] = mapped_column(String(24), default="invite")  # invite | reset
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AdminEmailOutbox(Base):
+    """Stores every sent invite / password-setup email (real SMTP delivery + local Admin preview)."""
+
+    __tablename__ = "admin_email_outbox"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    recipient_email: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+    recipient_name: Mapped[str] = mapped_column(String(140), default="")
+    recipient_role: Mapped[str] = mapped_column(String(48), default="")
+    subject: Mapped[str] = mapped_column(String(240), nullable=False)
+    action_url: Mapped[str] = mapped_column(String(500), default="")
+    body_text: Mapped[str] = mapped_column(Text, default="")
+    delivery_status: Mapped[str] = mapped_column(String(32), default="outbox_ready")  # smtp_sent | outbox_ready | smtp_failed
+    delivery_error: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AdminPasswordResetRequest(Base):
+    """Owner-approved password renewal request (Employee -> Owner Notification -> Approval -> Personal Email)."""
+
+    __tablename__ = "admin_password_reset_requests"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    requester_user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("admin_user_accounts.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    requester_name: Mapped[str] = mapped_column(String(140), nullable=False)
+    requester_email: Mapped[str] = mapped_column(String(180), nullable=False)
+    requester_role: Mapped[str] = mapped_column(String(48), default="dispatcher")
+    target_personal_email: Mapped[str] = mapped_column(String(180), nullable=False)
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    source: Mapped[str] = mapped_column(String(32), default="login_page")  # login_page | account_page
+    # status: pending | approved | rejected | completed
+    status: Mapped[str] = mapped_column(String(32), index=True, default="pending")
+    approver_user_id: Mapped[str] = mapped_column(String(64), default="")
+    approver_name: Mapped[str] = mapped_column(String(140), default="")
+    decision_note: Mapped[str] = mapped_column(String(300), default="")
+    email_sent_to: Mapped[str] = mapped_column(String(180), default="")
+    outbox_id: Mapped[str] = mapped_column(String(64), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AdminNotification(Base):
+    """Platform-wide user notifications including actionable approval alerts."""
+
+    __tablename__ = "admin_notifications"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    recipient_user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("admin_user_accounts.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    # category: password_reset | security | account | logistics | finance | hr | system
+    category: Mapped[str] = mapped_column(String(40), index=True, default="system")
+    # severity: info | warning | action_required | success | danger
+    severity: Mapped[str] = mapped_column(String(32), default="info")
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(Text, default="")
+    actor_name: Mapped[str] = mapped_column(String(140), default="Sistem")
+    actor_email: Mapped[str] = mapped_column(String(180), default="")
+    # action_type: "" | approve_password_reset | link
+    action_type: Mapped[str] = mapped_column(String(48), default="")
+    action_entity_id: Mapped[str] = mapped_column(String(64), index=True, default="")
+    # action_status: "" | pending | approved | rejected
+    action_status: Mapped[str] = mapped_column(String(32), default="")
+    action_url: Mapped[str] = mapped_column(String(500), default="")
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    is_read: Mapped[bool] = mapped_column(Boolean, index=True, default=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)

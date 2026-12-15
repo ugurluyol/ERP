@@ -1,0 +1,248 @@
+# U YOL Logistics ERP — Production Docker Compose (AWS EC2 Variant A)
+# Supports 8 isolated microservices + Next.js standalone + PostgreSQL 16 + Caddy On-Demand Wildcard HTTPS (*.uyol.app)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-uyol}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}
+      POSTGRES_DB: uyol_platform
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-uyol} -d uyol_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Servis 0: Admin, Auth, Roles, Notifications & Multi-Tenant Subdomains (:8000)
+  admin-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-admin:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 00-admin
+        SERVICE_PORT: 8000
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_admin
+      BASE_DOMAIN: ${BASE_DOMAIN:-uyol.app}
+      URL_SCHEME: ${URL_SCHEME:-https}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-https://admin.uyol.app}
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      TASKS_SERVICE_URL: http://tasks-service:8002
+      FINANCE_SERVICE_URL: http://finance-service:8003
+      HR_SERVICE_URL: http://hr-service:8004
+      CRM_SERVICE_URL: http://crm-service:8005
+      LEGAL_SERVICE_URL: http://legal-service:8006
+      ANALYTICS_SERVICE_URL: http://analytics-service:8007
+      # Optional SMTP (enable later when email server / Amazon SES is ready)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@uyol.app}
+    volumes:
+      - admin_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Servis 1: Lojistika (:8001)
+  logistics-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-logistics:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 01-logistics
+        SERVICE_PORT: 8001
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_logistics
+      ADMIN_SERVICE_URL: http://admin-service:8000
+    volumes:
+      - logistics_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Servis 2: Tapşırıqlar & Komanda Çatı (:8002)
+  tasks-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-tasks:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 02-tasks
+        SERVICE_PORT: 8002
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_tasks
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      HR_SERVICE_URL: http://hr-service:8004
+    volumes:
+      - tasks_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Servis 3: Maliyyə 1C (:8003)
+  finance-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-finance:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 03-finance
+        SERVICE_PORT: 8003
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_finance
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      TASKS_SERVICE_URL: http://tasks-service:8002
+    volumes:
+      - finance_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Servis 4: İnsan Resursları (:8004)
+  hr-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-hr:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 04-hr
+        SERVICE_PORT: 8004
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_hr
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      TASKS_SERVICE_URL: http://tasks-service:8002
+      FINANCE_SERVICE_URL: http://finance-service:8003
+    volumes:
+      - hr_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Servis 5: CRM & Sosial Media (:8005)
+  crm-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-crm:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 05-crm
+        SERVICE_PORT: 8005
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_crm
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      FINANCE_SERVICE_URL: http://finance-service:8003
+    volumes:
+      - crm_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Servis 6: Hüquq & Gömrük (:8006)
+  legal-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-legal:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 06-legal
+        SERVICE_PORT: 8006
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_legal
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      CRM_SERVICE_URL: http://crm-service:8005
+      FINANCE_SERVICE_URL: http://finance-service:8003
+    volumes:
+      - legal_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Servis 7: Statistika & Analitika (:8007)
+  analytics-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-analytics:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 07-analytics
+        SERVICE_PORT: 8007
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_analytics
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      TASKS_SERVICE_URL: http://tasks-service:8002
+      FINANCE_SERVICE_URL: http://finance-service:8003
+      HR_SERVICE_URL: http://hr-service:8004
+      CRM_SERVICE_URL: http://crm-service:8005
+      LEGAL_SERVICE_URL: http://legal-service:8006
+    volumes:
+      - analytics_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Frontend: Next.js 15 Standalone Web Platform (:3000)
+  web:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-web:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+      args:
+        NEXT_PUBLIC_BASE_DOMAIN: ${BASE_DOMAIN:-uyol.app}
+    restart: unless-stopped
+    depends_on:
+      - admin-service
+
+  # Reverse Proxy & Automatic Wildcard HTTPS (*.uyol.app)
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:-uyol.app}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@uyol.app}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - admin-service
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+  admin_storage:
+  logistics_storage:
+  tasks_storage:
+  finance_storage:
+  hr_storage:
+  crm_storage:
+  legal_storage:
+  analytics_storage:

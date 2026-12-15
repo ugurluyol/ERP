@@ -1,0 +1,106 @@
+const USE_GATEWAY = process.env.NEXT_PUBLIC_USE_GATEWAY === "true";
+
+export const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || "uyol.app";
+export const ADMIN_API_BASE = process.env.NEXT_PUBLIC_ADMIN_API_URL || (USE_GATEWAY ? "/svc/admin" : "http://127.0.0.1:8000");
+export const API_BASE = process.env.NEXT_PUBLIC_LOGISTICS_API_URL || (USE_GATEWAY ? "/svc/logistics" : "http://127.0.0.1:8001");
+export const TASKS_API_BASE = process.env.NEXT_PUBLIC_TASKS_API_URL || (USE_GATEWAY ? "/svc/tasks" : "http://127.0.0.1:8002");
+export const FINANCE_API_BASE = process.env.NEXT_PUBLIC_FINANCE_API_URL || (USE_GATEWAY ? "/svc/finance" : "http://127.0.0.1:8003");
+export const HR_API_BASE = process.env.NEXT_PUBLIC_HR_API_URL || (USE_GATEWAY ? "/svc/hr" : "http://127.0.0.1:8004");
+export const CRM_API_BASE = process.env.NEXT_PUBLIC_CRM_API_URL || (USE_GATEWAY ? "/svc/crm" : "http://127.0.0.1:8005");
+export const LEGAL_API_BASE = process.env.NEXT_PUBLIC_LEGAL_API_URL || (USE_GATEWAY ? "/svc/legal" : "http://127.0.0.1:8006");
+export const ANALYTICS_API_BASE = process.env.NEXT_PUBLIC_ANALYTICS_API_URL || (USE_GATEWAY ? "/svc/analytics" : "http://127.0.0.1:8007");
+
+export function getCurrentSubdomain(): string {
+  if (typeof window === "undefined") return "";
+  const host = window.location.hostname.toLowerCase();
+  const suffix = `.${BASE_DOMAIN.toLowerCase()}`;
+  if (host.endsWith(suffix)) {
+    return host.slice(0, -suffix.length).split(".")[0] || "";
+  }
+  return "";
+}
+
+export const AUTH_TOKEN_KEY = "uyol_auth_token";
+
+export function getAuthToken(): string {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(AUTH_TOKEN_KEY) || "";
+}
+
+export function setAuthToken(token: string) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+}
+
+export function clearAuthToken() {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+function resolveApiUrl(path: string): string {
+  if (path.startsWith("http")) return path;
+  if (
+    path.startsWith("/api/v1/admin") ||
+    path.startsWith("/api/v1/auth") ||
+    path.startsWith("/api/v1/notifications")
+  )
+    return `${ADMIN_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/tasks")) return `${TASKS_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/finance")) return `${FINANCE_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/hr")) return `${HR_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/crm")) return `${CRM_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/legal")) return `${LEGAL_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/analytics")) return `${ANALYTICS_API_BASE}${path}`;
+  return `${API_BASE}${path}`;
+}
+
+export async function apiFetch<T = any>(path: string, init?: RequestInit): Promise<T> {
+  const url = resolveApiUrl(path);
+  const token = getAuthToken();
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers || {}),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let detail: any = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      detail = errJson.detail?.message || errJson.detail || JSON.stringify(errJson);
+    } catch {
+      // ignore
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return res.json();
+}
+
+export async function financeFetch<T = any>(
+  path: string,
+  role: string = "finance_admin",
+  init?: RequestInit
+): Promise<T> {
+  const actorName =
+    role === "operations_manager"
+      ? "Kamran Vəliyev"
+      : role === "accountant"
+        ? "Aynurə Kərimova"
+        : "Elşən Məmmədov";
+  return apiFetch<T>(path, {
+    ...init,
+    headers: {
+      "X-User-Role": role,
+      // HTTP headers MUST be pure ISO-8859-1 ASCII; backend rbac.py decodes via unquote()
+      "X-User-Name": encodeURIComponent(actorName),
+      ...(init?.headers || {}),
+    },
+  });
+}
+
+export function downloadApiFile(path: string) {
+  window.open(resolveApiUrl(path), "_blank");
+}

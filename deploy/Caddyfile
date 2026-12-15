@@ -1,0 +1,79 @@
+{
+	# Automatic free HTTPS certificates for uyol.app & every registered company subdomain (*.uyol.app)
+	# Works with ANY DNS provider (Route 53, Cloudflare, Namecheap) via a single wildcard A record: *.uyol.app -> EC2_IP
+	email {$ACME_EMAIL:admin@uyol.app}
+	on_demand_tls {
+		ask http://admin-service:8000/api/v1/auth/tls-check
+	}
+}
+
+# Catch-all HTTPS handler for uyol.app, admin.uyol.app, and all <company>.uyol.app subdomains
+https:// {
+	tls {
+		on_demand
+	}
+
+	encode gzip zstd
+
+	# Microservice API Gateway (zero CORS, clean prefix stripping)
+	handle_path /svc/admin/* {
+		reverse_proxy admin-service:8000
+	}
+	handle_path /svc/logistics/* {
+		reverse_proxy logistics-service:8001
+	}
+	handle_path /svc/tasks/* {
+		reverse_proxy tasks-service:8002
+	}
+	handle_path /svc/finance/* {
+		reverse_proxy finance-service:8003
+	}
+	handle_path /svc/hr/* {
+		reverse_proxy hr-service:8004
+	}
+	handle_path /svc/crm/* {
+		reverse_proxy crm-service:8005
+	}
+	handle_path /svc/legal/* {
+		reverse_proxy legal-service:8006
+	}
+	handle_path /svc/analytics/* {
+		reverse_proxy analytics-service:8007
+	}
+
+	# Next.js Frontend (default)
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# HTTP fallback (for direct IP access before DNS is pointed, or redirects cleanly to HTTPS)
+http://:80 {
+	handle_path /svc/admin/* {
+		reverse_proxy admin-service:8000
+	}
+	handle_path /svc/logistics/* {
+		reverse_proxy logistics-service:8001
+	}
+	handle_path /svc/tasks/* {
+		reverse_proxy tasks-service:8002
+	}
+	handle_path /svc/finance/* {
+		reverse_proxy finance-service:8003
+	}
+	handle_path /svc/hr/* {
+		reverse_proxy hr-service:8004
+	}
+	handle_path /svc/crm/* {
+		reverse_proxy crm-service:8005
+	}
+	handle_path /svc/legal/* {
+		reverse_proxy legal-service:8006
+	}
+	handle_path /svc/analytics/* {
+		reverse_proxy analytics-service:8007
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Next.js
+node_modules/
+apps/web/.next/
+apps/web/out/
+npm-debug.log*
+yarn-error.log*
+
+# Local Databases & Uploaded Runtime Files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+services/*/storage/
+apps/api/storage/
+
+# Environment Secrets (never commit!)
+.env
+.env.local
+.env.prod
+.env.production
+*.pem
+*.key
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

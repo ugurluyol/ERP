@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+# Ensure shared/uyol_sdk is importable whether running locally or in Docker
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SHARED_DIR = REPO_ROOT / "shared"
+if str(SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARED_DIR))
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.audit import ImmutableAuditMiddleware
+from app.config import config
+from app.database import AsyncSessionLocal, engine, get_db, init_db
+from app.routers.core import router as core_router
+from app.routers.governance import router as governance_router
+from app.routers.operations import router as ops_router
+from app.routers.shipments import router as shipments_router
+from app.routers.vehicles import router as vehicles_router
+from app.seed import seed_logistics_data
+from uyol_sdk.currency import currency_service
+from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
+
+LOGISTICS_ENTITY_TABLES = {
+    "shipments": "logistics_shipments",
+    "vehicles": "logistics_vehicles",
+    "expenses": "logistics_shipment_expenses",
+    "wms_items": "logistics_wms_items",
+    "carrier_rates": "logistics_carrier_rates",
+    "drivers": "logistics_drivers",
+    "exceptions": "logistics_exceptions",
+    "audit_logs": "logistics_audit_logs",
+}
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await init_db()
+    await init_dynamic_columns_schema(engine)
+    await currency_service.refresh(force=False)
+    async with AsyncSessionLocal() as db:
+        await seed_logistics_data(db)
+    yield
+
+
+app = FastAPI(
+    title=config.service_name,
+    version=config.service_version,
+    description=(
+        "U YOL 7-Servisli Platforma — Servis 1: Lojistika (Müstəqil Mikroservis). "
+        "Daşımalar, Yükləmə/Boşaltma Deadline + Günlük Gecikmə Ödənişi, Çoxsaylı Əlavə Xərclər, "
+        "Canlı Valyuta API, Marka/Model/Həcm-li Nəqliyyat Vasitələri (HR-sız sürücü dəstəyi), "
+        "Konsolidasiya, Dispetçer, Anbar (WMS), Dinamik Sütunlar və Excel Import/Export."
+    ),
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.add_middleware(ImmutableAuditMiddleware)
+app.include_router(core_router)
+app.include_router(governance_router)
+app.include_router(vehicles_router)
+app.include_router(shipments_router)
+app.include_router(ops_router)
+app.include_router(
+    create_dynamic_columns_router(
+        service_name="01-logistics",
+        get_db=get_db,
+        tenant_id=config.default_tenant_id,
+        storage_dir=Path(__file__).resolve().parent.parent / "storage" / "column_files",
+        entity_table_map=LOGISTICS_ENTITY_TABLES,
+    )
+)
+
+
+@app.get("/health", tags=["Health"])
+async def health():
+    return {
+        "status": "ok",
+        "service": "01-logistics",
+        "version": config.service_version,
+        "port": config.port,
+        "currency_live": currency_service.snapshot()["is_live"],
+        "currency_source": currency_service.snapshot()["source"],
+    }

@@ -1,0 +1,37 @@
+# Parameterized Production Dockerfile for all 8 U YOL Python FastAPI Microservices
+FROM python:3.12-slim
+
+ARG SERVICE_DIR=00-admin
+ARG SERVICE_PORT=8000
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=".:/app/shared" \
+    SERVICE_PORT=${SERVICE_PORT}
+
+# Install curl (healthchecks) & DejaVu Unicode fonts (Azerbaijani PDF export in 07-analytics)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install service requirements + asyncpg (PostgreSQL) + python-multipart (file uploads)
+COPY services/${SERVICE_DIR}/requirements.txt /tmp/requirements.txt
+RUN pip install --upgrade pip \
+    && pip install -r /tmp/requirements.txt asyncpg python-multipart
+
+# Copy shared SDK & specific microservice code only (full isolation per image)
+COPY shared /app/shared
+COPY services/${SERVICE_DIR} /app/service
+
+WORKDIR /app/service
+RUN mkdir -p /app/service/storage
+
+EXPOSE ${SERVICE_PORT}
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:${SERVICE_PORT}/health" || exit 1
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${SERVICE_PORT} --proxy-headers --forwarded-allow-ips='*'"]

@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+/* ============================================================================
+   U YOL Brend Kitabı v1.0 — Exact Color & Typography Tokens
+   ============================================================================ */
+:root {
+  --uyol-accent-500: #DDF32C;   /* Primary CTA, selected chips — text on lime MUST be dark #1E1E1E */
+  --uyol-dark: #1E1E1E;         /* Splash, logo bg, sidebar, dark panels */
+  --uyol-neutral-800: #333333;  /* Header panel, primary text */
+  --uyol-text: #3A3A3A;         /* Tab bar, small text */
+  --uyol-bg-primary: #F2F2F7;   /* Main screen background */
+  --uyol-neutral-50: #F2F2F2;   /* Text on dark panels, secondary bg */
+  --uyol-card: #FCFCFC;         /* Cards & table surfaces */
+  --uyol-neutral-100: #E6E6E6;  /* Dividers, borders, search fill, empty blocks */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--uyol-bg-primary);
+  color: var(--uyol-neutral-800);
+  font-family: var(--font-poppins), "Poppins", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Brand Book radius & control helpers */
+.uyol-card {
+  background: var(--uyol-card);
+  border: 1px solid var(--uyol-neutral-100);
+  border-radius: 12px;
+}
+
+.uyol-btn-primary {
+  background: var(--uyol-accent-500);
+  color: var(--uyol-dark);
+  border-radius: 10px;
+  font-weight: 500;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+.uyol-btn-primary:hover {
+  filter: brightness(0.95);
+}
+.uyol-btn-primary:active {
+  transform: scale(0.99);
+}
+
+.uyol-btn-dark {
+  background: var(--uyol-dark);
+  color: var(--uyol-neutral-50);
+  border-radius: 10px;
+  font-weight: 500;
+  transition: opacity 0.15s ease;
+}
+.uyol-btn-dark:hover {
+  opacity: 0.92;
+}
+
+.uyol-btn-secondary {
+  background: var(--uyol-card);
+  color: var(--uyol-neutral-800);
+  border: 1px solid var(--uyol-neutral-100);
+  border-radius: 10px;
+  font-weight: 400;
+}
+.uyol-btn-secondary:hover {
+  background: var(--uyol-neutral-50);
+}
+
+.uyol-input {
+  background: var(--uyol-neutral-100);
+  color: var(--uyol-neutral-800);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.uyol-input:focus {
+  background: var(--uyol-card);
+  border-color: var(--uyol-dark);
+}
+
+.uyol-chip {
+  background: var(--uyol-card);
+  color: var(--uyol-neutral-800);
+  border: 1px solid var(--uyol-neutral-100);
+  border-radius: 999px;
+}
+.uyol-chip-active {
+  background: var(--uyol-accent-500);
+  color: var(--uyol-dark);
+  border: 1px solid var(--uyol-accent-500);
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+/* Custom Leaflet dark/clean styling */
+.leaflet-container {
+  font-family: var(--font-poppins), "Poppins", system-ui, sans-serif;
+  background: #E8ECEF;
+  border-radius: 12px;
+}
+
+/* Subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: #D0D0D6;
+  border-radius: 99px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

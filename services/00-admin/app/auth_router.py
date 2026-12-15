@@ -1,0 +1,1765 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth_security import (
+    generate_opaque_token,
+    hash_password,
+    hash_token,
+    send_password_setup_email,
+    verify_password,
+)
+from app.config import config
+from app.database import get_db
+from app.models import (
+    AdminAuditLog,
+    AdminAuthSession,
+    AdminEmailOutbox,
+    AdminNotification,
+    AdminPasswordResetRequest,
+    AdminPasswordToken,
+    AdminRole,
+    AdminUserAccount,
+)
+
+router = APIRouter(prefix="/api/v1/auth", tags=["Auth: Login, Logout, Dəvət Linkləri, Rollar & Hesablar"])
+
+ALL_ERP_SERVICES = [
+    {"id": "admin", "label": "0. Admin & Hesablar"},
+    {"id": "logistics", "label": "1. Lojistika"},
+    {"id": "tasks", "label": "2. Tapşırıqlar & Çat"},
+    {"id": "finance", "label": "3. Maliyyə (1C)"},
+    {"id": "hr", "label": "4. İnsan Resursları"},
+    {"id": "crm", "label": "5. CRM & Sosial Media"},
+    {"id": "legal", "label": "6. Hüquq & Gömrük"},
+    {"id": "analytics", "label": "7. Statistika & BI"},
+]
+ALL_SERVICE_IDS = [s["id"] for s in ALL_ERP_SERVICES]
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+async def _log_auth(
+    db: AsyncSession,
+    *,
+    action: str,
+    summary: str,
+    actor_name: str = "Sistem",
+    actor_role: str = "system",
+    entity_ref: str = "",
+    path: str = "/api/v1/auth",
+    ip_address: str = "127.0.0.1",
+    tenant_id: str | None = None,
+) -> None:
+    db.add(
+        AdminAuditLog(
+            tenant_id=tenant_id or config.default_tenant_id,
+            source_service="00-admin",
+            actor_name=actor_name,
+            actor_role=actor_role,
+            action=action,
+            entity_type="Hesab & Təhlükəsizlik",
+            entity_ref=entity_ref,
+            summary=summary,
+            http_method="POST",
+            path=path,
+            ip_address=ip_address,
+        )
+    )
+
+
+async def _get_role(db: AsyncSession, tenant_id: str, role_code: str) -> AdminRole | None:
+    role = (
+        await db.execute(
+            select(AdminRole).where(AdminRole.tenant_id == tenant_id, AdminRole.code == role_code)
+        )
+    ).scalar_one_or_none()
+    if role is None:
+        role = (
+            await db.execute(
+                select(AdminRole).where(AdminRole.tenant_id == config.default_tenant_id, AdminRole.code == role_code)
+            )
+        ).scalar_one_or_none()
+    return role
+
+
+def _serialize_role(r: AdminRole) -> dict[str, Any]:
+    return {
+        "id": r.id,
+        "code": r.code,
+        "name": r.name,
+        "description": r.description,
+        "allowed_services": r.allowed_services or [],
+        "can_manage_owners": r.can_manage_owners,
+        "can_manage_employees": r.can_manage_employees,
+        "can_manage_roles": r.can_manage_roles,
+        "can_view_audit_logs": r.can_view_audit_logs,
+        "can_export_data": r.can_export_data,
+        "can_manage_schema": r.can_manage_schema,
+        "is_system": r.is_system,
+    }
+
+
+def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, Any]:
+    allowed = u.custom_allowed_services if (u.custom_allowed_services and len(u.custom_allowed_services) > 0) else (
+        role.allowed_services if role else ["logistics", "tasks"]
+    )
+    if u.role_code in ("super_admin", "owner"):
+        allowed = list(ALL_SERVICE_IDS)
+    perms = {
+        "can_manage_owners": bool(role.can_manage_owners) if role else (u.role_code == "super_admin"),
+        "can_manage_employees": bool(role.can_manage_employees) if role else (u.role_code in ("super_admin", "owner")),
+        "can_manage_roles": bool(role.can_manage_roles) if role else (u.role_code in ("super_admin", "owner")),
+        "can_view_audit_logs": bool(role.can_view_audit_logs) if role else (u.role_code in ("super_admin", "owner")),
+        "can_export_data": bool(role.can_export_data) if role else True,
+        "can_manage_schema": bool(role.can_manage_schema) if role else (u.role_code in ("super_admin", "owner")),
+    }
+    return {
+        "id": u.id,
+        "tenant_id": u.tenant_id,
+        "company_name": u.company_name,
+        "subdomain": u.subdomain or "",
+        "portal_url": (
+            f"{config.url_scheme}://{u.subdomain}.{config.base_domain}"
+            if u.subdomain
+            else config.frontend_base_url
+        ),
+        "full_name": u.full_name,
+        "email": u.email,
+        "personal_email": u.personal_email or "",
+        "phone": u.phone,
+        "department": u.department,
+        "position": u.position,
+        "role_code": u.role_code,
+        "role_name": role.name if role else u.role_code,
+        "allowed_services": allowed,
+        "custom_allowed_services": u.custom_allowed_services or [],
+        "permissions": perms,
+        "status": u.status,
+        "email_verified": u.email_verified,
+        "created_by_name": u.created_by_name,
+        "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None,
+        "created_at": u.created_at.isoformat() if u.created_at else None,
+    }
+
+
+async def _issue_invite_and_email(
+    db: AsyncSession,
+    *,
+    user: AdminUserAccount,
+    role_label: str,
+    purpose: str = "invite",
+    override_email: str | None = None,
+) -> tuple[str, AdminEmailOutbox]:
+    # Invalidate previous unused tokens for this user
+    old_tokens = (
+        await db.execute(
+            select(AdminPasswordToken).where(
+                AdminPasswordToken.user_id == user.id,
+                AdminPasswordToken.used_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    now = _utcnow()
+    for ot in old_tokens:
+        ot.used_at = now
+
+    raw_token, token_digest = generate_opaque_token()
+    db.add(
+        AdminPasswordToken(
+            user_id=user.id,
+            token_hash=token_digest,
+            purpose=purpose,
+            expires_at=now + timedelta(hours=48),
+        )
+    )
+    target_email = (override_email or user.email).strip().lower()
+    is_local_frontend = "localhost" in config.frontend_base_url or "127.0.0.1" in config.frontend_base_url
+    if not is_local_frontend and user.subdomain:
+        base_url = f"{config.url_scheme}://{user.subdomain}.{config.base_domain}"
+    else:
+        base_url = config.frontend_base_url.rstrip("/")
+    action_url = f"{base_url}/set-password?token={raw_token}"
+    subject, body_text, delivery_status, delivery_error = send_password_setup_email(
+        recipient_email=target_email,
+        recipient_name=user.full_name,
+        company_name=user.company_name,
+        role_label=role_label,
+        action_url=action_url,
+        purpose=purpose,
+    )
+    outbox = AdminEmailOutbox(
+        tenant_id=user.tenant_id,
+        recipient_email=target_email,
+        recipient_name=user.full_name,
+        recipient_role=role_label,
+        subject=subject,
+        action_url=action_url,
+        body_text=body_text,
+        delivery_status=delivery_status,
+        delivery_error=delivery_error,
+    )
+    db.add(outbox)
+    await db.flush()
+    return action_url, outbox
+
+
+def _serialize_reset_request(req: AdminPasswordResetRequest) -> dict[str, Any]:
+    return {
+        "id": req.id,
+        "tenant_id": req.tenant_id,
+        "requester_user_id": req.requester_user_id,
+        "requester_name": req.requester_name,
+        "requester_email": req.requester_email,
+        "requester_role": req.requester_role,
+        "target_personal_email": req.target_personal_email,
+        "reason": req.reason,
+        "source": req.source,
+        "status": req.status,
+        "approver_user_id": req.approver_user_id,
+        "approver_name": req.approver_name,
+        "decision_note": req.decision_note,
+        "email_sent_to": req.email_sent_to,
+        "outbox_id": req.outbox_id,
+        "decided_at": req.decided_at.isoformat() if req.decided_at else None,
+        "created_at": req.created_at.isoformat() if req.created_at else None,
+    }
+
+
+async def _create_password_reset_approval_request(
+    db: AsyncSession,
+    *,
+    user: AdminUserAccount,
+    source: str,
+    reason: str = "",
+    requested_personal_email: str = "",
+) -> tuple[AdminPasswordResetRequest, list[AdminUserAccount]]:
+    # Cancel any older pending requests from the same user to avoid duplicate clutter
+    old_reqs = (
+        await db.execute(
+            select(AdminPasswordResetRequest).where(
+                AdminPasswordResetRequest.requester_user_id == user.id,
+                AdminPasswordResetRequest.status == "pending",
+            )
+        )
+    ).scalars().all()
+    for old_r in old_reqs:
+        old_r.status = "rejected"
+        old_r.decision_note = "Yeni sorğu ilə əvəz edildi."
+        old_r.decided_at = _utcnow()
+        old_notifs = (
+            await db.execute(
+                select(AdminNotification).where(
+                    AdminNotification.action_entity_id == old_r.id,
+                    AdminNotification.action_status == "pending",
+                )
+            )
+        ).scalars().all()
+        for on in old_notifs:
+            on.action_status = "rejected"
+            on.is_read = True
+
+    personal_email = (user.personal_email or requested_personal_email or user.email).strip().lower()
+    if requested_personal_email.strip() and not user.personal_email:
+        user.personal_email = requested_personal_email.strip().lower()
+        personal_email = user.personal_email
+
+    req_row = AdminPasswordResetRequest(
+        tenant_id=user.tenant_id,
+        requester_user_id=user.id,
+        requester_name=user.full_name,
+        requester_email=user.email,
+        requester_role=user.role_code,
+        target_personal_email=personal_email,
+        reason=reason.strip(),
+        source=source,
+        status="pending",
+    )
+    db.add(req_row)
+    await db.flush()
+
+    # Approvers: for employees -> company's Owners; for an Owner -> Super Admins
+    if user.role_code == "owner":
+        approvers = (
+            await db.execute(
+                select(AdminUserAccount).where(
+                    AdminUserAccount.role_code == "super_admin",
+                    AdminUserAccount.status == "active",
+                )
+            )
+        ).scalars().all()
+    else:
+        approvers = (
+            await db.execute(
+                select(AdminUserAccount).where(
+                    AdminUserAccount.tenant_id == user.tenant_id,
+                    AdminUserAccount.role_code == "owner",
+                    AdminUserAccount.status == "active",
+                )
+            )
+        ).scalars().all()
+        if not approvers:
+            approvers = (
+                await db.execute(
+                    select(AdminUserAccount).where(
+                        AdminUserAccount.role_code == "super_admin",
+                        AdminUserAccount.status == "active",
+                    )
+                )
+            ).scalars().all()
+
+    role = await _get_role(db, user.tenant_id, user.role_code)
+    role_label = role.name if role else user.role_code
+    source_label = "Giriş Səhifəsi" if source == "login_page" else "Mənim Hesabım"
+    reason_suffix = f" Qeyd: «{reason.strip()}»." if reason.strip() else ""
+
+    for appr in approvers:
+        db.add(
+            AdminNotification(
+                tenant_id=appr.tenant_id,
+                recipient_user_id=appr.id,
+                category="password_reset",
+                severity="action_required",
+                title=f"Şifrə yeniləmə icazəsi: {user.full_name}",
+                message=(
+                    f"{user.full_name} ({role_label}, {user.email}) «{source_label}» üzərindən şifrə yeniləmə tələb etdi.{reason_suffix} "
+                    f"İcazə verdiyiniz halda şifrə yeniləmə linki əməkdaşın şəxsi e-poçtuna ({personal_email}) göndəriləcək."
+                ),
+                actor_name=user.full_name,
+                actor_email=user.email,
+                action_type="approve_password_reset",
+                action_entity_id=req_row.id,
+                action_status="pending",
+                metadata_json={
+                    "request_id": req_row.id,
+                    "requester_name": user.full_name,
+                    "requester_email": user.email,
+                    "requester_role": role_label,
+                    "target_personal_email": personal_email,
+                    "source": source,
+                    "reason": reason.strip(),
+                },
+            )
+        )
+
+    await _log_auth(
+        db,
+        action="PASSWORD_RESET_REQUESTED",
+        summary=f"{user.full_name} ({user.email}) şifrə yeniləmə tələbi göndərdi -> Sahibkar təsdiqi gözlənilir (hədəf şəxsi mail: {personal_email}).",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path=f"/api/v1/auth/{'forgot-password' if source == 'login_page' else 'request-password-reset'}",
+        tenant_id=user.tenant_id,
+    )
+    return req_row, list(approvers)
+
+
+async def _create_session(db: AsyncSession, user: AdminUserAccount, request: Request) -> str:
+    raw_token, digest = generate_opaque_token()
+    ua = (request.headers.get("user-agent") or "Web Browser")[:240]
+    ip = request.client.host if request.client else "127.0.0.1"
+    db.add(
+        AdminAuthSession(
+            user_id=user.id,
+            token_hash=digest,
+            user_agent=ua,
+            ip_address=ip,
+            expires_at=_utcnow() + timedelta(days=7),
+        )
+    )
+    user.last_login_at = _utcnow()
+    return raw_token
+
+
+async def get_current_auth(
+    authorization: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> tuple[AdminUserAccount, AdminRole | None, AdminAuthSession]:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Daxil olmamısınız. Zəhmət olmasa login olun.")
+    raw = authorization.split(" ", 1)[1].strip()
+    if not raw:
+        raise HTTPException(status_code=401, detail="Etibarsız sessiya tokeni.")
+    digest = hash_token(raw)
+    sess = (
+        await db.execute(
+            select(AdminAuthSession).where(
+                AdminAuthSession.token_hash == digest,
+                AdminAuthSession.is_revoked == False,  # noqa: E712
+            )
+        )
+    ).scalar_one_or_none()
+    if not sess or _as_utc(sess.expires_at) < _utcnow():
+        raise HTTPException(status_code=401, detail="Sessiyanız bitib və ya ləğv edilib. Yenidən daxil olun.")
+    user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == sess.user_id))).scalar_one_or_none()
+    if not user or user.status != "active":
+        raise HTTPException(status_code=403, detail="Hesabınız deaktivdir və ya hələ aktivləşdirilməyib.")
+    role = await _get_role(db, user.tenant_id, user.role_code)
+    return user, role, sess
+
+
+# ============================================================================
+# Seed Roles & Starter Demo Accounts (Idempotent)
+# ============================================================================
+async def seed_auth_data(db: AsyncSession) -> None:
+    # Safe lightweight column migrations for existing SQLite / PostgreSQL databases
+    for ddl in (
+        "ALTER TABLE admin_user_accounts ADD COLUMN personal_email VARCHAR(180) DEFAULT ''",
+        "ALTER TABLE admin_user_accounts ADD COLUMN subdomain VARCHAR(64) DEFAULT ''",
+    ):
+        try:
+            await db.execute(text(ddl))
+            await db.commit()
+        except Exception:
+            await db.rollback()
+
+    tid = config.default_tenant_id
+    has_roles = (await db.execute(select(AdminRole.id).where(AdminRole.tenant_id == tid))).first()
+    if not has_roles:
+        roles = [
+            AdminRole(
+                tenant_id=tid, code="super_admin", name="Platforma Baş Admini (Super Admin)",
+                description="Əsas admin paneli: yeni şirkət sahibkarı hesabları yaradır və bütün platformanı idarə edir.",
+                allowed_services=list(ALL_SERVICE_IDS),
+                can_manage_owners=True, can_manage_employees=True, can_manage_roles=True,
+                can_view_audit_logs=True, can_export_data=True, can_manage_schema=True, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="owner", name="Şirkət Sahibkarı (Owner)",
+                description="Şirkətinin bütün modullarına tam icazə; əməkdaş hesabları yaradır və rolları təyin edir.",
+                allowed_services=list(ALL_SERVICE_IDS),
+                can_manage_owners=False, can_manage_employees=True, can_manage_roles=True,
+                can_view_audit_logs=True, can_export_data=True, can_manage_schema=True, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="manager", name="Əməliyyat Meneceri",
+                description="Lojistika, Tapşırıqlar, CRM, Hüquq və Statistika idarəetməsi.",
+                allowed_services=["logistics", "tasks", "crm", "legal", "analytics"],
+                can_manage_employees=False, can_export_data=True, can_manage_schema=True, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="dispatcher", name="Dispetçer",
+                description="Daşımalar, TIR parkı, əlavə xərclər, tapşırıqlar və komanda çatı.",
+                allowed_services=["logistics", "tasks"],
+                can_export_data=True, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="accountant", name="Baş Mühasib / Maliyyəçi",
+                description="Maliyyə (1C), fakturalar, e-Qaimə, bank/kassa və statistika.",
+                allowed_services=["finance", "tasks", "analytics"],
+                can_export_data=True, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="hr_manager", name="HR Menecer",
+                description="İnsan Resursları, sürücü sənədləri, əməkhaqqı, ad günləri və komanda çatı.",
+                allowed_services=["hr", "tasks", "analytics"],
+                can_export_data=True, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="sales_crm", name="Satış & CRM Meneceri",
+                description="CRM, müştəri bazası, qiymət təklifləri, sosial media inbox və tapşırıqlar.",
+                allowed_services=["crm", "tasks", "analytics"],
+                can_export_data=True, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="legal_broker", name="Hüquqşünas & Gömrük Brokeri",
+                description="Hüquq & Gömrük (DGK), sənəd arxivi, şablonlar, CMR iddialar və tapşırıqlar.",
+                allowed_services=["legal", "logistics", "tasks"],
+                can_export_data=True, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="warehouse", name="Anbar (WMS) Operatoru",
+                description="Anbar qəbulu, stok izləmə və tapşırıqlar.",
+                allowed_services=["logistics", "tasks"],
+                can_export_data=False, is_system=True,
+            ),
+            AdminRole(
+                tenant_id=tid, code="viewer", name="Müşahidəçi (Yalnız Baxış)",
+                description="Yalnız statistika və əməliyyatlara baxış.",
+                allowed_services=["analytics", "tasks"],
+                can_export_data=False, is_system=True,
+            ),
+        ]
+        db.add_all(roles)
+        await db.flush()
+
+    has_users = (await db.execute(select(AdminUserAccount.id))).first()
+    if not has_users:
+        super_adm = AdminUserAccount(
+            tenant_id=tid,
+            company_name="U YOL Platforma Administrasiyası",
+            subdomain="admin",
+            full_name="U YOL Baş Admin",
+            email="admin@uyol.az",
+            phone="+994 50 100 00 01",
+            department="Platforma Admin",
+            position="Baş Administrator",
+            role_code="super_admin",
+            password_hash=hash_password("Admin123!"),
+            status="active",
+            email_verified=True,
+            created_by_name="Sistem",
+        )
+        owner = AdminUserAccount(
+            tenant_id=tid,
+            company_name="U YOL Logistics MMC",
+            full_name="Elşən Məmmədov",
+            email="elshan@uyol.az",
+            personal_email="elshan.mammadov@gmail.com",
+            phone="+994 50 210 10 10",
+            department="Rəhbərlik",
+            position="Təsisçi & Sahibkar",
+            role_code="owner",
+            password_hash=hash_password("Sahibkar123!"),
+            status="active",
+            email_verified=True,
+            created_by_name="U YOL Baş Admin",
+        )
+        emp1 = AdminUserAccount(
+            tenant_id=tid,
+            company_name="U YOL Logistics MMC",
+            full_name="Kamran Vəliyev",
+            email="kamran@uyol.az",
+            personal_email="kamran.veliyev.personal@gmail.com",
+            phone="+994 50 322 41 18",
+            department="Əməliyyat / Dispetçer",
+            position="Əməliyyat Meneceri",
+            role_code="dispatcher",
+            password_hash=hash_password("Emekdas123!"),
+            status="active",
+            email_verified=True,
+            created_by_name="Elşən Məmmədov",
+        )
+        emp2 = AdminUserAccount(
+            tenant_id=tid,
+            company_name="U YOL Logistics MMC",
+            full_name="Aynurə Kərimova",
+            email="aynura@uyol.az",
+            personal_email="aynura.kerimova.personal@gmail.com",
+            phone="+994 55 418 77 09",
+            department="Maliyyə / Mühasibatlıq",
+            position="Baş Mühasib",
+            role_code="accountant",
+            password_hash=hash_password("Emekdas123!"),
+            status="active",
+            email_verified=True,
+            created_by_name="Elşən Məmmədov",
+        )
+        emp_pending = AdminUserAccount(
+            tenant_id=tid,
+            company_name="U YOL Logistics MMC",
+            full_name="Nigar Sultanova",
+            email="nigar@uyol.az",
+            personal_email="nigar.sultanova.personal@gmail.com",
+            phone="+994 70 502 33 44",
+            department="Gömrük / Hüquq",
+            position="Baş Gömrük Brokeri",
+            role_code="legal_broker",
+            password_hash="",
+            status="pending_password",
+            email_verified=False,
+            created_by_name="Elşən Məmmədov",
+        )
+        db.add_all([super_adm, owner, emp1, emp2, emp_pending])
+        await db.flush()
+        # Generate a real working invite link for the pending employee!
+        await _issue_invite_and_email(
+            db, user=emp_pending, role_label="Hüquqşünas & Gömrük Brokeri", purpose="invite"
+        )
+    else:
+        # Backfill starter personal emails on existing seeded rows if empty
+        defaults = {
+            "admin@uyol.az": "admin.personal@uyol.az",
+            "elshan@uyol.az": "elshan.mammadov@gmail.com",
+            "kamran@uyol.az": "kamran.veliyev.personal@gmail.com",
+            "aynura@uyol.az": "aynura.kerimova.personal@gmail.com",
+            "nigar@uyol.az": "nigar.sultanova.personal@gmail.com",
+        }
+        existing_users = (await db.execute(select(AdminUserAccount))).scalars().all()
+        for eu in existing_users:
+            if not eu.personal_email and eu.email in defaults:
+                eu.personal_email = defaults[eu.email]
+            if not eu.subdomain:
+                eu.subdomain = "admin" if eu.role_code == "super_admin" else "uyol"
+    await db.commit()
+
+
+# ============================================================================
+# Schemas
+# ============================================================================
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=180)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class SetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=200)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=180)
+    personal_email: str = ""
+    reason: str = ""
+
+
+class RequestPasswordResetBody(BaseModel):
+    personal_email: str = ""
+    reason: str = ""
+
+
+class ApproveResetRequestBody(BaseModel):
+    target_email: Optional[str] = None
+    decision_note: str = ""
+
+
+class RejectResetRequestBody(BaseModel):
+    decision_note: str = ""
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class ProfilePatchRequest(BaseModel):
+    full_name: Optional[str] = None
+    personal_email: Optional[str] = None
+    phone: Optional[str] = None
+    position: Optional[str] = None
+
+
+class CreateOwnerRequest(BaseModel):
+    company_name: str = Field(..., min_length=2, max_length=160)
+    subdomain: str = ""
+    full_name: str = Field(..., min_length=2, max_length=140)
+    email: str = Field(..., min_length=4, max_length=180)
+    personal_email: str = ""
+    phone: str = ""
+    position: str = "Təsisçi & Sahibkar"
+
+
+class CreateEmployeeRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=140)
+    email: str = Field(..., min_length=4, max_length=180)
+    personal_email: str = ""
+    phone: str = ""
+    department: str = "Əməliyyat"
+    position: str = ""
+    role_code: str = "dispatcher"
+    custom_allowed_services: list[str] = Field(default_factory=list)
+
+
+class AccountUpdateRequest(BaseModel):
+    full_name: Optional[str] = None
+    personal_email: Optional[str] = None
+    phone: Optional[str] = None
+    department: Optional[str] = None
+    position: Optional[str] = None
+    role_code: Optional[str] = None
+    custom_allowed_services: Optional[list[str]] = None
+    status: Optional[str] = None  # active | suspended
+
+
+class RoleCreateRequest(BaseModel):
+    code: str = Field(..., min_length=2, max_length=48)
+    name: str = Field(..., min_length=2, max_length=120)
+    description: str = ""
+    allowed_services: list[str] = Field(default_factory=lambda: ["logistics", "tasks"])
+    can_manage_employees: bool = False
+    can_manage_roles: bool = False
+    can_view_audit_logs: bool = False
+    can_export_data: bool = True
+    can_manage_schema: bool = False
+
+
+class RoleUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    allowed_services: Optional[list[str]] = None
+    can_manage_employees: Optional[bool] = None
+    can_manage_roles: Optional[bool] = None
+    can_view_audit_logs: Optional[bool] = None
+    can_export_data: Optional[bool] = None
+    can_manage_schema: Optional[bool] = None
+
+
+RESERVED_SUBDOMAINS = {"www", "api", "mail", "smtp", "imap", "pop", "ftp", "ns1", "ns2", "cdn", "static", "admin"}
+
+
+def _clean_subdomain(raw: str) -> str:
+    return re.sub(r"[^a-z0-9-]+", "-", raw.strip().lower()).strip("-")[:48]
+
+
+@router.get("/tenant-info")
+async def get_tenant_info(
+    request: Request,
+    subdomain: Optional[str] = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Resolves company branding & tenant metadata from *.uyol.app subdomain or ?subdomain=."""
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(":")[0].lower()
+    sub = _clean_subdomain(subdomain or "")
+    base_dom = config.base_domain.lower()
+    if not sub and host.endswith(f".{base_dom}"):
+        sub = _clean_subdomain(host[: -(len(base_dom) + 1)].split(".")[0])
+
+    if not sub or sub in ("www", "admin", "erp", "app"):
+        return {
+            "found": True,
+            "is_admin_portal": sub == "admin",
+            "subdomain": sub or "admin",
+            "base_domain": config.base_domain,
+            "company_name": "U YOL Logistics ERP",
+            "tenant_id": config.default_tenant_id,
+        }
+
+    owner = (
+        await db.execute(
+            select(AdminUserAccount).where(
+                AdminUserAccount.subdomain == sub,
+                AdminUserAccount.role_code == "owner",
+            )
+        )
+    ).scalar_one_or_none()
+    if not owner:
+        owner = (
+            await db.execute(select(AdminUserAccount).where(AdminUserAccount.subdomain == sub))
+        ).scalars().first()
+    if not owner:
+        return {
+            "found": False,
+            "is_admin_portal": False,
+            "subdomain": sub,
+            "base_domain": config.base_domain,
+            "company_name": "U YOL Logistics ERP",
+            "tenant_id": None,
+        }
+    return {
+        "found": True,
+        "is_admin_portal": False,
+        "subdomain": owner.subdomain,
+        "base_domain": config.base_domain,
+        "company_name": owner.company_name,
+        "tenant_id": owner.tenant_id,
+        "portal_url": f"{config.url_scheme}://{owner.subdomain}.{config.base_domain}",
+    }
+
+
+@router.get("/tls-check")
+async def caddy_on_demand_tls_check(
+    domain: str = Query(..., min_length=3),
+    db: AsyncSession = Depends(get_db),
+):
+    """Caddy On-Demand TLS ask endpoint: returns 200 only for uyol.app & registered company subdomains."""
+    dom = domain.strip().lower().split(":")[0]
+    base_dom = config.base_domain.lower()
+    if dom == base_dom or dom in (f"www.{base_dom}", f"admin.{base_dom}", f"erp.{base_dom}", f"uyol.{base_dom}"):
+        return {"allowed": True, "domain": dom}
+    if not dom.endswith(f".{base_dom}"):
+        raise HTTPException(status_code=403, detail="Domain icazəli deyil.")
+    sub = _clean_subdomain(dom[: -(len(base_dom) + 1)])
+    if not sub or "." in dom[: -(len(base_dom) + 1)]:
+        raise HTTPException(status_code=403, detail="Yanlış subdomain formatı.")
+    exists = (await db.execute(select(AdminUserAccount.id).where(AdminUserAccount.subdomain == sub))).first()
+    if not exists:
+        raise HTTPException(status_code=403, detail="Qeydiyyatdan keçməmiş şirkət subdomain-i.")
+    return {"allowed": True, "domain": dom, "subdomain": sub}
+
+
+# ============================================================================
+# 1. PUBLIC LOGIN, INVITE-LINK PASSWORD SETUP & FORGOT PASSWORD (NO SIGNUP!)
+# ============================================================================
+@router.post("/login")
+async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    email = body.email.strip().lower()
+    user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email))).scalar_one_or_none()
+    ip = request.client.host if request.client else "127.0.0.1"
+
+    if not user:
+        raise HTTPException(status_code=401, detail="E-poçt ünvanı və ya şifrə yanlışdır.")
+
+    if user.status == "pending_password":
+        raise HTTPException(
+            status_code=403,
+            detail="Hesabınız hələ aktivləşdirilməyib. E-poçtunuza göndərilən şifrə təyin etmə linkindən istifadə edin.",
+        )
+    if user.status == "suspended":
+        raise HTTPException(status_code=403, detail="Hesabınız bloklanıb. Rəhbərliklə əlaqə saxlayın.")
+
+    if not verify_password(body.password, user.password_hash):
+        await _log_auth(
+            db,
+            action="LOGIN_FAILED",
+            summary=f"Yanlış şifrə cəhdi: {email}",
+            actor_name=user.full_name,
+            actor_role=user.role_code,
+            entity_ref=email,
+            path="/api/v1/auth/login",
+            ip_address=ip,
+            tenant_id=user.tenant_id,
+        )
+        await db.commit()
+        raise HTTPException(status_code=401, detail="E-poçt ünvanı və ya şifrə yanlışdır.")
+
+    token = await _create_session(db, user, request)
+    role = await _get_role(db, user.tenant_id, user.role_code)
+    await _log_auth(
+        db,
+        action="LOGIN",
+        summary=f"Sistemə daxil oldu: {user.full_name} ({user.role_code})",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/login",
+        ip_address=ip,
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
+    return {"access_token": token, "token_type": "bearer", "user": _serialize_user(user, role)}
+
+
+@router.get("/invite-info")
+async def get_invite_info(token: str = Query(..., min_length=16), db: AsyncSession = Depends(get_db)):
+    digest = hash_token(token.strip())
+    rec = (
+        await db.execute(select(AdminPasswordToken).where(AdminPasswordToken.token_hash == digest))
+    ).scalar_one_or_none()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Dəvət linki etibarsızdır və ya tapılmadı.")
+    if rec.used_at is not None:
+        raise HTTPException(status_code=400, detail="Bu şifrə təyin etmə linki artıq istifadə olunub.")
+    if _as_utc(rec.expires_at) < _utcnow():
+        raise HTTPException(status_code=400, detail="Bu linkin etibarlılıq müddəti bitib. Yeni link tələb edin.")
+
+    user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == rec.user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="İstifadəçi hesabı tapılmadı.")
+    role = await _get_role(db, user.tenant_id, user.role_code)
+    return {
+        "valid": True,
+        "purpose": rec.purpose,
+        "full_name": user.full_name,
+        "email": user.email,
+        "company_name": user.company_name,
+        "role_code": user.role_code,
+        "role_name": role.name if role else user.role_code,
+        "expires_at": rec.expires_at.isoformat(),
+    }
+
+
+@router.post("/set-password")
+async def set_password_from_link(body: SetPasswordRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    digest = hash_token(body.token.strip())
+    rec = (
+        await db.execute(select(AdminPasswordToken).where(AdminPasswordToken.token_hash == digest))
+    ).scalar_one_or_none()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Dəvət linki etibarsızdır.")
+    if rec.used_at is not None:
+        raise HTTPException(status_code=400, detail="Bu link artıq istifadə olunub.")
+    if _as_utc(rec.expires_at) < _utcnow():
+        raise HTTPException(status_code=400, detail="Linkin vaxtı bitib. Yeni link göndərilməsini istəyin.")
+
+    user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == rec.user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı.")
+    if user.status == "suspended":
+        raise HTTPException(status_code=403, detail="Hesab bloklandığı üçün şifrə təyin edilə bilməz.")
+
+    user.password_hash = hash_password(body.new_password)
+    user.status = "active"
+    user.email_verified = True
+    rec.used_at = _utcnow()
+
+    # Revoke any old sessions if this was a password reset & mark approved reset requests completed
+    if rec.purpose == "reset":
+        old_sess = (
+            await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == user.id))
+        ).scalars().all()
+        for s in old_sess:
+            s.is_revoked = True
+        approved_reqs = (
+            await db.execute(
+                select(AdminPasswordResetRequest).where(
+                    AdminPasswordResetRequest.requester_user_id == user.id,
+                    AdminPasswordResetRequest.status == "approved",
+                )
+            )
+        ).scalars().all()
+        for ar in approved_reqs:
+            ar.status = "completed"
+
+    access_token = await _create_session(db, user, request)
+    role = await _get_role(db, user.tenant_id, user.role_code)
+    await _log_auth(
+        db,
+        action="PASSWORD_SET",
+        summary=f"{user.full_name} ({user.role_code}) dəvət/sıfırlama linki vasitəsilə şifrəsini təyin etdi və hesabı aktivləşdi.",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/set-password",
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
+    return {
+        "activated": True,
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": _serialize_user(user, role),
+    }
+
+
+@router.post("/forgot-password")
+async def forgot_password(body: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)):
+    email = body.email.strip().lower()
+    user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email))).scalar_one_or_none()
+    if user and user.status != "suspended":
+        role = await _get_role(db, user.tenant_id, user.role_code)
+        # Super Admin has no higher approver -> send direct reset link
+        if user.role_code == "super_admin":
+            target_mail = (user.personal_email or user.email).strip().lower()
+            action_url, outbox = await _issue_invite_and_email(
+                db,
+                user=user,
+                role_label=role.name if role else user.role_code,
+                purpose="reset",
+                override_email=target_mail,
+            )
+            await _log_auth(
+                db,
+                action="PASSWORD_RESET_LINK",
+                summary=f"Super Admin şifrə sıfırlama linki göndərildi: {target_mail}",
+                actor_name=user.full_name,
+                actor_role=user.role_code,
+                entity_ref=email,
+                path="/api/v1/auth/forgot-password",
+                tenant_id=user.tenant_id,
+            )
+            await db.commit()
+            return {
+                "sent": True,
+                "approval_required": False,
+                "message": f"Şifrə yeniləmə linki e-poçtunuza ({target_mail}) göndərildi.",
+                "dev_preview_url": action_url if outbox.delivery_status != "smtp_sent" else None,
+            }
+
+        # Employees (and Company Owners) MUST get approval notification first!
+        req_row, approvers = await _create_password_reset_approval_request(
+            db,
+            user=user,
+            source="login_page",
+            reason=body.reason,
+            requested_personal_email=body.personal_email,
+        )
+        await db.commit()
+        approver_label = "Platforma Baş Admininə" if user.role_code == "owner" else "Şirkət Sahibkarına"
+        return {
+            "sent": False,
+            "approval_required": True,
+            "status": "pending_owner_approval",
+            "request_id": req_row.id,
+            "notified_count": len(approvers),
+            "message": (
+                f"Şifrə yeniləmə tələbiniz {approver_label} bildiriş olaraq göndərildi. "
+                f"İcazə verildikdən sonra şifrə yeniləmə linki şəxsi e-poçt ünvanınıza göndəriləcək."
+            ),
+        }
+    return {
+        "sent": False,
+        "approval_required": True,
+        "message": "Əgər bu e-poçt sistemdə mövcuddursa, şifrə yeniləmə tələbi təsdiq üçün Sahibkara bildiriş olaraq göndərildi.",
+    }
+
+
+@router.post("/request-password-reset")
+async def request_password_reset_authenticated(
+    body: RequestPasswordResetBody,
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    """Logged-in employee clicks 'Şifrə Yeniləmə' -> sends approval notification to Company Owner."""
+    user, _, _ = auth
+    req_row, approvers = await _create_password_reset_approval_request(
+        db,
+        user=user,
+        source="account_page",
+        reason=body.reason,
+        requested_personal_email=body.personal_email,
+    )
+    await db.commit()
+    approver_label = "Platforma Baş Admininə" if user.role_code == "owner" else "Şirkət Sahibkarına"
+    return {
+        "requested": True,
+        "approval_required": True,
+        "request": _serialize_reset_request(req_row),
+        "notified_count": len(approvers),
+        "message": (
+            f"Şifrə yeniləmə tələbiniz {approver_label} bildiriş olaraq göndərildi. "
+            f"İcazə verildikdən sonra link şəxsi e-poçtunuza ({req_row.target_personal_email}) göndəriləcək."
+        ),
+    }
+
+
+@router.get("/password-reset-requests")
+async def list_password_reset_requests(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    actor, actor_role, _ = auth
+    can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
+    can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
+
+    stmt = select(AdminPasswordResetRequest)
+    if can_owners:
+        pass
+    elif can_emps:
+        stmt = stmt.where(
+            AdminPasswordResetRequest.tenant_id == actor.tenant_id,
+            AdminPasswordResetRequest.requester_role != "super_admin",
+        )
+    else:
+        stmt = stmt.where(AdminPasswordResetRequest.requester_user_id == actor.id)
+
+    if status_filter:
+        stmt = stmt.where(AdminPasswordResetRequest.status == status_filter)
+
+    rows = (await db.execute(stmt.order_by(desc(AdminPasswordResetRequest.created_at)).limit(60))).scalars().all()
+    return {
+        "total": len(rows),
+        "pending_count": sum(1 for r in rows if r.status == "pending"),
+        "requests": [_serialize_reset_request(r) for r in rows],
+    }
+
+
+@router.post("/password-reset-requests/{req_id}/approve")
+async def approve_password_reset_request(
+    req_id: str,
+    body: ApproveResetRequestBody,
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    """Company Owner (or Super Admin) approves employee's password reset -> sends email to personal_email!"""
+    actor, actor_role, _ = auth
+    can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
+    can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
+    if not (can_owners or can_emps):
+        raise HTTPException(status_code=403, detail="Şifrə yeniləmə tələbini yalnız Şirkət Sahibkarı və ya Baş Admin təsdiqləyə bilər.")
+
+    req_row = (
+        await db.execute(select(AdminPasswordResetRequest).where(AdminPasswordResetRequest.id == req_id))
+    ).scalar_one_or_none()
+    if not req_row:
+        raise HTTPException(status_code=404, detail="Şifrə yeniləmə sorğusu tapılmadı.")
+    if req_row.status != "pending":
+        raise HTTPException(status_code=400, detail=f"Bu sorğu artıq icra olunub (status: {req_row.status}).")
+    if not can_owners and (req_row.tenant_id != actor.tenant_id or req_row.requester_role in ("owner", "super_admin")):
+        raise HTTPException(status_code=403, detail="Bu sorğunu təsdiqləmək üçün icazəniz yoxdur.")
+
+    target_user = (
+        await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == req_row.requester_user_id))
+    ).scalar_one_or_none()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="Əməkdaş hesabı tapılmadı.")
+
+    # Personal email priority: Owner-verified override -> request personal email -> user.personal_email -> corporate email
+    destination_email = (
+        (body.target_email or "").strip().lower()
+        or (req_row.target_personal_email or "").strip().lower()
+        or (target_user.personal_email or "").strip().lower()
+        or target_user.email
+    )
+    if destination_email and destination_email != target_user.email and not target_user.personal_email:
+        target_user.personal_email = destination_email
+
+    target_role = await _get_role(db, target_user.tenant_id, target_user.role_code)
+    reset_url, outbox = await _issue_invite_and_email(
+        db,
+        user=target_user,
+        role_label=target_role.name if target_role else target_user.role_code,
+        purpose="reset",
+        override_email=destination_email,
+    )
+
+    now = _utcnow()
+    req_row.status = "approved"
+    req_row.approver_user_id = actor.id
+    req_row.approver_name = actor.full_name
+    req_row.decision_note = body.decision_note.strip()
+    req_row.email_sent_to = destination_email
+    req_row.outbox_id = outbox.id
+    req_row.decided_at = now
+
+    # Mark all owner approval notifications for this request as approved & read
+    linked_notifs = (
+        await db.execute(
+            select(AdminNotification).where(AdminNotification.action_entity_id == req_row.id)
+        )
+    ).scalars().all()
+    for n in linked_notifs:
+        n.action_status = "approved"
+        n.is_read = True
+        n.read_at = now
+        meta = dict(n.metadata_json or {})
+        meta["approved_by"] = actor.full_name
+        meta["email_sent_to"] = destination_email
+        meta["reset_url"] = reset_url if outbox.delivery_status != "smtp_sent" else ""
+        n.metadata_json = meta
+
+    # Notify the employee that their request was approved & link was sent to their personal email
+    db.add(
+        AdminNotification(
+            tenant_id=target_user.tenant_id,
+            recipient_user_id=target_user.id,
+            category="password_reset",
+            severity="success",
+            title="Şifrə yeniləmə tələbiniz təsdiqləndi",
+            message=(
+                f"{actor.full_name} şifrə yeniləmə tələbinizə icazə verdi. "
+                f"Yeni şifrə təyin etmə linki şəxsi e-poçt ünvanınıza ({destination_email}) göndərildi."
+            ),
+            actor_name=actor.full_name,
+            actor_email=actor.email,
+            action_type="link" if outbox.delivery_status != "smtp_sent" else "",
+            action_url=reset_url if outbox.delivery_status != "smtp_sent" else "",
+            metadata_json={"email_sent_to": destination_email, "request_id": req_row.id},
+        )
+    )
+
+    await _log_auth(
+        db,
+        action="PASSWORD_RESET_APPROVED",
+        summary=f"{actor.full_name} {target_user.full_name} üçün şifrə yeniləməyə icazə verdi -> link şəxsi e-poçta ({destination_email}) göndərildi.",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=destination_email,
+        path=f"/api/v1/auth/password-reset-requests/{req_id}/approve",
+        tenant_id=target_user.tenant_id,
+    )
+    await db.commit()
+    return {
+        "approved": True,
+        "request": _serialize_reset_request(req_row),
+        "email_sent_to": destination_email,
+        "reset_url": reset_url,
+        "email_delivery_status": outbox.delivery_status,
+    }
+
+
+@router.post("/password-reset-requests/{req_id}/reject")
+async def reject_password_reset_request(
+    req_id: str,
+    body: RejectResetRequestBody,
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    """Company Owner (or Super Admin) rejects employee's password reset request."""
+    actor, actor_role, _ = auth
+    can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
+    can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
+    if not (can_owners or can_emps):
+        raise HTTPException(status_code=403, detail="İcazəniz yoxdur.")
+
+    req_row = (
+        await db.execute(select(AdminPasswordResetRequest).where(AdminPasswordResetRequest.id == req_id))
+    ).scalar_one_or_none()
+    if not req_row:
+        raise HTTPException(status_code=404, detail="Şifrə yeniləmə sorğusu tapılmadı.")
+    if req_row.status != "pending":
+        raise HTTPException(status_code=400, detail=f"Bu sorğu artıq icra olunub (status: {req_row.status}).")
+    if not can_owners and (req_row.tenant_id != actor.tenant_id or req_row.requester_role in ("owner", "super_admin")):
+        raise HTTPException(status_code=403, detail="Bu sorğunu rədd etmək üçün icazəniz yoxdur.")
+
+    now = _utcnow()
+    req_row.status = "rejected"
+    req_row.approver_user_id = actor.id
+    req_row.approver_name = actor.full_name
+    req_row.decision_note = body.decision_note.strip() or "Sahibkar tərəfindən rədd edildi."
+    req_row.decided_at = now
+
+    linked_notifs = (
+        await db.execute(
+            select(AdminNotification).where(AdminNotification.action_entity_id == req_row.id)
+        )
+    ).scalars().all()
+    for n in linked_notifs:
+        n.action_status = "rejected"
+        n.is_read = True
+        n.read_at = now
+
+    db.add(
+        AdminNotification(
+            tenant_id=req_row.tenant_id,
+            recipient_user_id=req_row.requester_user_id,
+            category="password_reset",
+            severity="danger",
+            title="Şifrə yeniləmə tələbiniz rədd edildi",
+            message=f"{actor.full_name} şifrə yeniləmə sorğunuzu rədd etdi. Qeyd: {req_row.decision_note}",
+            actor_name=actor.full_name,
+            actor_email=actor.email,
+            metadata_json={"request_id": req_row.id, "decision_note": req_row.decision_note},
+        )
+    )
+
+    await _log_auth(
+        db,
+        action="PASSWORD_RESET_REJECTED",
+        summary=f"{actor.full_name} {req_row.requester_name} üçün şifrə yeniləmə sorğusunu rədd etdi ({req_row.decision_note}).",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=req_row.requester_email,
+        path=f"/api/v1/auth/password-reset-requests/{req_id}/reject",
+        tenant_id=req_row.tenant_id,
+    )
+    await db.commit()
+    return {"rejected": True, "request": _serialize_reset_request(req_row)}
+
+
+# ============================================================================
+# 2. CURRENT USER PROFILE, PASSWORD CHANGE, SESSIONS & LOGOUT
+# ============================================================================
+@router.get("/me")
+async def get_me(auth=Depends(get_current_auth)):
+    user, role, sess = auth
+    return {"user": _serialize_user(user, role), "session_id": sess.id}
+
+
+@router.patch("/me")
+async def update_me(body: ProfilePatchRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, role, _ = auth
+    if body.full_name is not None and body.full_name.strip():
+        user.full_name = body.full_name.strip()
+    if body.personal_email is not None:
+        user.personal_email = body.personal_email.strip().lower()
+    if body.phone is not None:
+        user.phone = body.phone.strip()
+    if body.position is not None:
+        user.position = body.position.strip()
+    await db.commit()
+    await db.refresh(user)
+    return {"user": _serialize_user(user, role)}
+
+
+@router.post("/change-password")
+async def change_password(
+    body: ChangePasswordRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    user, _, _ = auth
+    if user.role_code not in ("super_admin", "owner"):
+        raise HTTPException(
+            status_code=403,
+            detail="Əməkdaş şifrə yeniləməsi üçün əvvəlcə Şirkət Sahibkarının icazəsi tələb olunur. Zəhmət olmasa «Şifrə Yeniləmə Tələbi Göndər» düyməsindən istifadə edin.",
+        )
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Cari şifrə yanlışdır.")
+    user.password_hash = hash_password(body.new_password)
+    await _log_auth(
+        db,
+        action="PASSWORD_CHANGED",
+        summary=f"{user.full_name} öz şifrəsini yenilədi.",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/change-password",
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
+    return {"changed": True}
+
+
+@router.post("/logout")
+async def logout(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, _, sess = auth
+    sess.is_revoked = True
+    await _log_auth(
+        db,
+        action="LOGOUT",
+        summary=f"Sistemdən çıxış etdi: {user.full_name}",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/logout",
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
+    return {"logged_out": True}
+
+
+@router.post("/logout-all")
+async def logout_all_devices(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, _, _ = auth
+    rows = (
+        await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == user.id))
+    ).scalars().all()
+    for s in rows:
+        s.is_revoked = True
+    await db.commit()
+    return {"logged_out_all": True, "revoked_count": len(rows)}
+
+
+@router.get("/sessions")
+async def list_my_sessions(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, _, current_sess = auth
+    rows = (
+        await db.execute(
+            select(AdminAuthSession)
+            .where(AdminAuthSession.user_id == user.id, AdminAuthSession.is_revoked == False)  # noqa: E712
+            .order_by(desc(AdminAuthSession.created_at))
+        )
+    ).scalars().all()
+    return {
+        "sessions": [
+            {
+                "id": s.id,
+                "user_agent": s.user_agent,
+                "ip_address": s.ip_address,
+                "is_current": s.id == current_sess.id,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+                "expires_at": s.expires_at.isoformat() if s.expires_at else None,
+            }
+            for s in rows
+        ]
+    }
+
+
+# ============================================================================
+# 3. ACCOUNT MANAGEMENT: SUPER-ADMIN CREATES OWNERS, OWNER CREATES EMPLOYEES
+# ============================================================================
+@router.get("/accounts")
+async def list_accounts(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, role, _ = auth
+    can_owners = bool(role.can_manage_owners) if role else (user.role_code == "super_admin")
+    can_emps = bool(role.can_manage_employees) if role else (user.role_code in ("super_admin", "owner"))
+    if not (can_owners or can_emps):
+        raise HTTPException(status_code=403, detail="Hesabları idarə etmək üçün icazəniz yoxdur.")
+
+    stmt = select(AdminUserAccount)
+    if not can_owners:
+        # Owner only sees their own company accounts (excluding super_admin)
+        stmt = stmt.where(
+            AdminUserAccount.tenant_id == user.tenant_id,
+            AdminUserAccount.role_code != "super_admin",
+        )
+    users = (await db.execute(stmt.order_by(desc(AdminUserAccount.created_at)))).scalars().all()
+
+    out = []
+    for u in users:
+        r = await _get_role(db, u.tenant_id, u.role_code)
+        out.append(_serialize_user(u, r))
+    return {"total": len(out), "accounts": out, "all_services": ALL_ERP_SERVICES}
+
+
+@router.post("/accounts/owner")
+async def create_owner_account(
+    body: CreateOwnerRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    """ONLY Super Admin provisions Company Owner accounts -> sends invite email link to set password."""
+    actor, actor_role, _ = auth
+    if not (actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)):
+        raise HTTPException(status_code=403, detail="Sahibkar hesabı yalnız Əsas Admin Paneldən (Super Admin) yaradıla bilər.")
+
+    email = body.email.strip().lower()
+    dup = (await db.execute(select(AdminUserAccount.id).where(AdminUserAccount.email == email))).first()
+    if dup:
+        raise HTTPException(status_code=409, detail="Bu e-poçt ünvanı ilə hesab artıq mövcuddur.")
+
+    slug = _clean_subdomain(body.subdomain) if body.subdomain.strip() else _clean_subdomain(body.company_name)
+    slug = slug[:36] or "company"
+    if slug in RESERVED_SUBDOMAINS:
+        raise HTTPException(status_code=400, detail=f"'{slug}' sistem tərəfindən qorunan subdomain adıdır. Başqa ad seçin.")
+    dup_sub = (
+        await db.execute(select(AdminUserAccount.id).where(AdminUserAccount.subdomain == slug))
+    ).first()
+    if dup_sub:
+        raise HTTPException(status_code=409, detail=f"'{slug}.{config.base_domain}' subdomain-i artıq başqa şirkət tərəfindən istifadə olunur.")
+
+    new_tenant_id = config.default_tenant_id if slug in ("uyol", "u-yol") else f"tenant-{slug}"
+
+    owner_user = AdminUserAccount(
+        tenant_id=new_tenant_id,
+        company_name=body.company_name.strip(),
+        subdomain=slug,
+        full_name=body.full_name.strip(),
+        email=email,
+        personal_email=body.personal_email.strip().lower() or email,
+        phone=body.phone.strip(),
+        department="Rəhbərlik",
+        position=body.position.strip() or "Təsisçi & Sahibkar",
+        role_code="owner",
+        password_hash="",
+        status="pending_password",
+        email_verified=False,
+        created_by_user_id=actor.id,
+        created_by_name=actor.full_name,
+    )
+    db.add(owner_user)
+    await db.flush()
+
+    owner_role = await _get_role(db, owner_user.tenant_id, "owner")
+    invite_url, outbox = await _issue_invite_and_email(
+        db, user=owner_user, role_label=owner_role.name if owner_role else "Şirkət Sahibkarı", purpose="invite"
+    )
+    await _log_auth(
+        db,
+        action="OWNER_CREATED",
+        summary=f"Yeni Sahibkar hesabı yaradıldı və şifrə linki göndərildi: {owner_user.full_name} ({owner_user.company_name}, {email})",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=email,
+        path="/api/v1/auth/accounts/owner",
+    )
+    await db.commit()
+    return {
+        "account": _serialize_user(owner_user, owner_role),
+        "invite_url": invite_url,
+        "email_delivery_status": outbox.delivery_status,
+    }
+
+
+@router.post("/accounts/employee")
+async def create_employee_account(
+    body: CreateEmployeeRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    """Owner (or Super Admin) creates Employee accounts -> sends exact same email link to set password."""
+    actor, actor_role, _ = auth
+    can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
+    if not can_emps:
+        raise HTTPException(status_code=403, detail="Əməkdaş hesabı yaratmaq üçün Sahibkar icazəsi tələb olunur.")
+
+    if body.role_code in ("super_admin", "owner"):
+        raise HTTPException(status_code=400, detail="Əməkdaş üçün 'super_admin' və ya 'owner' rolu təyin edilə bilməz.")
+
+    email = body.email.strip().lower()
+    dup = (await db.execute(select(AdminUserAccount.id).where(AdminUserAccount.email == email))).first()
+    if dup:
+        raise HTTPException(status_code=409, detail="Bu e-poçt ünvanı ilə hesab artıq mövcuddur.")
+
+    target_role = await _get_role(db, actor.tenant_id, body.role_code)
+    if not target_role:
+        raise HTTPException(status_code=400, detail=f"Naməlum rol kodu: {body.role_code}")
+
+    emp_user = AdminUserAccount(
+        tenant_id=actor.tenant_id,
+        company_name=actor.company_name if actor.role_code == "owner" else "U YOL Logistics MMC",
+        subdomain=actor.subdomain if actor.role_code == "owner" else "uyol",
+        full_name=body.full_name.strip(),
+        email=email,
+        personal_email=body.personal_email.strip().lower(),
+        phone=body.phone.strip(),
+        department=body.department.strip() or "Əməliyyat",
+        position=body.position.strip() or target_role.name,
+        role_code=body.role_code,
+        custom_allowed_services=[s for s in body.custom_allowed_services if s in ALL_SERVICE_IDS],
+        password_hash="",
+        status="pending_password",
+        email_verified=False,
+        created_by_user_id=actor.id,
+        created_by_name=actor.full_name,
+    )
+    db.add(emp_user)
+    await db.flush()
+
+    invite_url, outbox = await _issue_invite_and_email(
+        db, user=emp_user, role_label=target_role.name, purpose="invite"
+    )
+    await _log_auth(
+        db,
+        action="EMPLOYEE_CREATED",
+        summary=f"Yeni əməkdaş hesabı yaradıldı və şifrə linki göndərildi: {emp_user.full_name} ({target_role.name}, {email})",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=email,
+        path="/api/v1/auth/accounts/employee",
+        tenant_id=actor.tenant_id,
+    )
+    await db.commit()
+    return {
+        "account": _serialize_user(emp_user, target_role),
+        "invite_url": invite_url,
+        "email_delivery_status": outbox.delivery_status,
+    }
+
+
+@router.patch("/accounts/{user_id}")
+async def update_account(
+    user_id: str, body: AccountUpdateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    actor, actor_role, _ = auth
+    can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
+    can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
+    if not (can_owners or can_emps):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Hesab tapılmadı.")
+    if not can_owners and (target.tenant_id != actor.tenant_id or target.role_code in ("super_admin", "owner")):
+        raise HTTPException(status_code=403, detail="Bu hesabı redaktə etməyə icazəniz yoxdur.")
+
+    if body.full_name is not None:
+        target.full_name = body.full_name.strip()
+    if body.personal_email is not None:
+        target.personal_email = body.personal_email.strip().lower()
+    if body.phone is not None:
+        target.phone = body.phone.strip()
+    if body.department is not None:
+        target.department = body.department.strip()
+    if body.position is not None:
+        target.position = body.position.strip()
+    if body.role_code is not None:
+        if body.role_code in ("super_admin", "owner") and not can_owners:
+            raise HTTPException(status_code=403, detail="Bu rolu təyin etməyə icazəniz yoxdur.")
+        target.role_code = body.role_code
+    if body.custom_allowed_services is not None:
+        target.custom_allowed_services = [s for s in body.custom_allowed_services if s in ALL_SERVICE_IDS]
+    if body.status in ("active", "suspended"):
+        if target.id == actor.id and body.status == "suspended":
+            raise HTTPException(status_code=400, detail="Öz hesabınızı deaktiv edə bilməzsiniz.")
+        if body.status == "active" and not target.password_hash:
+            target.status = "pending_password"
+        else:
+            target.status = body.status
+        if body.status == "suspended":
+            sess_rows = (
+                await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == target.id))
+            ).scalars().all()
+            for s in sess_rows:
+                s.is_revoked = True
+
+    await _log_auth(
+        db,
+        action="ACCOUNT_UPDATED",
+        summary=f"Hesab yeniləndi: {target.full_name} (Rol: {target.role_code}, Status: {target.status})",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=target.email,
+        path=f"/api/v1/auth/accounts/{user_id}",
+        tenant_id=target.tenant_id,
+    )
+    await db.commit()
+    r = await _get_role(db, target.tenant_id, target.role_code)
+    return {"account": _serialize_user(target, r)}
+
+
+@router.post("/accounts/{user_id}/resend-invite")
+async def resend_invite_or_reset(
+    user_id: str,
+    purpose: str = Query(default="invite"),
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    actor, actor_role, _ = auth
+    can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
+    can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
+    if not (can_owners or can_emps):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Hesab tapılmadı.")
+    if not can_owners and target.tenant_id != actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Bu hesaba giriş icazəniz yoxdur.")
+
+    r = await _get_role(db, target.tenant_id, target.role_code)
+    use_purpose = "reset" if (purpose == "reset" or target.password_hash) else "invite"
+    invite_url, outbox = await _issue_invite_and_email(
+        db, user=target, role_label=r.name if r else target.role_code, purpose=use_purpose
+    )
+    await _log_auth(
+        db,
+        action="INVITE_RESENT",
+        summary=f"Şifrə təyin/sıfırlama linki yenidən göndərildi: {target.full_name} ({target.email})",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=target.email,
+        path=f"/api/v1/auth/accounts/{user_id}/resend-invite",
+        tenant_id=target.tenant_id,
+    )
+    await db.commit()
+    return {"sent": True, "invite_url": invite_url, "email_delivery_status": outbox.delivery_status}
+
+
+@router.post("/accounts/{user_id}/revoke-sessions")
+async def revoke_user_sessions(user_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    actor, actor_role, _ = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+    rows = (
+        await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == user_id))
+    ).scalars().all()
+    for s in rows:
+        s.is_revoked = True
+    await db.commit()
+    return {"revoked": len(rows)}
+
+
+@router.delete("/accounts/{user_id}")
+async def delete_account(user_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    actor, actor_role, _ = auth
+    can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
+    can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
+    if not (can_owners or can_emps):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Hesab tapılmadı.")
+    if target.id == actor.id or target.role_code == "super_admin":
+        raise HTTPException(status_code=400, detail="Bu hesabı silmək olmaz.")
+    if target.role_code == "owner" and not can_owners:
+        raise HTTPException(status_code=403, detail="Sahibkar hesabını yalnız Super Admin silə bilər.")
+
+    email = target.email
+    name = target.full_name
+    await db.delete(target)
+    await _log_auth(
+        db,
+        action="ACCOUNT_DELETED",
+        summary=f"Hesab silindi: {name} ({email})",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=email,
+        path=f"/api/v1/auth/accounts/{user_id}",
+    )
+    await db.commit()
+    return {"deleted": True, "id": user_id}
+
+
+# ============================================================================
+# 4. ROLES & PERMISSIONS MATRIX
+# ============================================================================
+@router.get("/roles")
+async def list_roles(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    rows = (
+        await db.execute(
+            select(AdminRole)
+            .where(AdminRole.tenant_id == config.default_tenant_id)
+            .order_by(desc(AdminRole.is_system), AdminRole.created_at)
+        )
+    ).scalars().all()
+    return {"roles": [_serialize_role(r) for r in rows], "all_services": ALL_ERP_SERVICES}
+
+
+@router.post("/roles")
+async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    actor, actor_role, _ = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_roles)):
+        raise HTTPException(status_code=403, detail="Rol yaratmaq üçün icazəniz yoxdur.")
+    code = re.sub(r"[^a-z0-9_]+", "_", body.code.strip().lower()).strip("_")
+    dup = (
+        await db.execute(
+            select(AdminRole.id).where(AdminRole.tenant_id == config.default_tenant_id, AdminRole.code == code)
+        )
+    ).first()
+    if dup:
+        raise HTTPException(status_code=409, detail="Bu rol kodu artıq mövcuddur.")
+    r = AdminRole(
+        tenant_id=config.default_tenant_id,
+        code=code,
+        name=body.name.strip(),
+        description=body.description.strip(),
+        allowed_services=[s for s in body.allowed_services if s in ALL_SERVICE_IDS],
+        can_manage_owners=False,
+        can_manage_employees=body.can_manage_employees,
+        can_manage_roles=body.can_manage_roles,
+        can_view_audit_logs=body.can_view_audit_logs,
+        can_export_data=body.can_export_data,
+        can_manage_schema=body.can_manage_schema,
+        is_system=False,
+    )
+    db.add(r)
+    await db.commit()
+    await db.refresh(r)
+    return _serialize_role(r)
+
+
+@router.patch("/roles/{role_id}")
+async def update_role(
+    role_id: str, body: RoleUpdateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    actor, actor_role, _ = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_roles)):
+        raise HTTPException(status_code=403, detail="Rolları redaktə etmək üçün icazəniz yoxdur.")
+    r = (await db.execute(select(AdminRole).where(AdminRole.id == role_id))).scalar_one_or_none()
+    if not r:
+        raise HTTPException(status_code=404, detail="Rol tapılmadı.")
+    if r.code == "super_admin" and actor.role_code != "super_admin":
+        raise HTTPException(status_code=403, detail="Super Admin rolunu dəyişmək olmaz.")
+    for k, v in body.model_dump(exclude_none=True).items():
+        if k == "allowed_services":
+            v = [s for s in v if s in ALL_SERVICE_IDS]
+        setattr(r, k, v)
+    await db.commit()
+    await db.refresh(r)
+    return _serialize_role(r)
+
+
+@router.delete("/roles/{role_id}")
+async def delete_role(role_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    actor, actor_role, _ = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_roles)):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+    r = (await db.execute(select(AdminRole).where(AdminRole.id == role_id))).scalar_one_or_none()
+    if not r:
+        raise HTTPException(status_code=404, detail="Rol tapılmadı.")
+    if r.is_system:
+        raise HTTPException(status_code=400, detail="Sistem rollarını silmək olmaz.")
+    await db.delete(r)
+    await db.commit()
+    return {"deleted": True}
+
+
+# ============================================================================
+# 5. SENT EMAIL OUTBOX (Invite & Password-Reset Links Preview)
+# ============================================================================
+@router.get("/outbox")
+async def list_email_outbox(
+    limit: int = Query(default=40, le=100), auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    actor, actor_role, _ = auth
+    can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
+    can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
+    if not (can_owners or can_emps):
+        raise HTTPException(status_code=403, detail="E-poçt jurnalına baxmaq üçün icazəniz yoxdur.")
+
+    stmt = select(AdminEmailOutbox)
+    if not can_owners:
+        stmt = stmt.where(AdminEmailOutbox.tenant_id == actor.tenant_id)
+    rows = (await db.execute(stmt.order_by(desc(AdminEmailOutbox.created_at)).limit(limit))).scalars().all()
+    return {
+        "smtp_configured": bool(config.smtp_host),
+        "total": len(rows),
+        "emails": [
+            {
+                "id": e.id,
+                "recipient_email": e.recipient_email,
+                "recipient_name": e.recipient_name,
+                "recipient_role": e.recipient_role,
+                "subject": e.subject,
+                "action_url": e.action_url,
+                "body_text": e.body_text,
+                "delivery_status": e.delivery_status,
+                "delivery_error": e.delivery_error,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in rows
+        ],
+    }
