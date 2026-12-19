@@ -272,28 +272,9 @@ get_previous_tag() {
   ' "$HISTORY_FILE"
 }
 
-# Production safety warning about demo/seed accounts in README & 00-admin/app/main.py
+# Production safety reminder (demo/seed accounts have been removed from 00-admin)
 warn_production_seed_accounts() {
-  printf '\n'
-  printf '%b========================================================================%b\n' "${RED}${BOLD}" "$NC"
-  printf '%b[SECURITY WARNING — PRODUCTION DEMO / SEED ACCOUNTS]%b\n' "${RED}${BOLD}" "$NC"
-  printf '%b------------------------------------------------------------------------%b\n' "$YELLOW" "$NC"
-  printf 'services/00-admin/app/main.py currently calls seed_auth_data() on startup.\n'
-  printf 'On an empty database, these public README demo accounts are created:\n'
-  printf '  * admin@uyol.az   (super_admin) — default password in README!\n'
-  printf '  * elshan@uyol.az  (owner)       — default password in README!\n'
-  printf '  * kamran@uyol.az  (dispatcher)  — default password in README!\n'
-  printf '  * aynura@uyol.az  (accountant)  — default password in README!\n'
-  printf '  * nigar@uyol.az   (legal_broker — pending_password)\n'
-  printf '\n'
-  printf '%bIMMEDIATE ACTION AFTER FIRST DEPLOY:%b\n' "$BOLD" "$NC"
-  printf '  1. Log in to https://%s/login as admin@uyol.az and immediately change\n' "${APP_HOST}"
-  printf '     the password (0. Admin -> Hesablar & Rollar -> Mənim Hesabım -> Şifrəni Dəyişdir).\n'
-  printf '  2. Delete or suspend demo employee/owner accounts (elshan/kamran/aynura/nigar)\n'
-  printf '     and create real Company Owner accounts with strong unique passwords.\n'
-  printf '  3. Approve the proposed APP_ENV=prod seed guard in 00-admin so fresh prod\n'
-  printf '     databases never seed demo users.\n'
-  printf '%b========================================================================%b\n\n' "${RED}${BOLD}" "$NC"
+  info "Production mode: demo accounts are disabled. Manage accounts at https://${APP_HOST}/login."
 }
 
 ghcr_login_if_needed() {

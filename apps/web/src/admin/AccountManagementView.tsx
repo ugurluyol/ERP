@@ -647,10 +647,10 @@ export function AccountManagementView({
           <div className="uyol-card p-3.5 text-[12px] flex flex-wrap items-center justify-between gap-2">
             <span>
               E-poçt Göndəriş Rejimi:{" "}
-              <b>{smtpConfigured ? "Canlı SMTP Serveri Aktivdir ✓" : "Lokal Outbox (SMTP_HOST əlavə edildikdə real mail göndərilir)"}</b>
+              <b>{smtpConfigured ? "SMTP Serveri Aktivdir ✓" : "Outbox (SMTP_HOST təyin edildikdə avtomatik göndərilir)"}</b>
             </span>
             <span className="text-[11px] text-[#555555]">
-              Hər yaradılmış Sahibkar və Əməkdaşın şifrə təyin linkini buradan test edə bilərsiniz.
+              Sahibkar və əməkdaşlara göndərilmiş şifrə təyin linklərinin jurnalı.
             </span>
           </div>
           <div className="uyol-card overflow-x-auto">

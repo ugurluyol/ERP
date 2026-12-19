@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -528,104 +529,49 @@ async def seed_auth_data(db: AsyncSession) -> None:
         db.add_all(roles)
         await db.flush()
 
-    has_users = (await db.execute(select(AdminUserAccount.id))).first()
-    if not has_users:
+    # Remove legacy demo/test accounts if they exist from earlier test deployments
+    demo_emails = ("elshan@uyol.az", "kamran@uyol.az", "aynura@uyol.az", "nigar@uyol.az")
+    demo_rows = (
+        await db.execute(select(AdminUserAccount).where(AdminUserAccount.email.in_(demo_emails)))
+    ).scalars().all()
+    for dr in demo_rows:
+        await db.delete(dr)
+    if demo_rows:
+        await db.flush()
+
+    # Ensure at least one real Super Admin exists (NEVER create demo accounts or hardcoded passwords!)
+    has_super = (
+        await db.execute(select(AdminUserAccount.id).where(AdminUserAccount.role_code == "super_admin"))
+    ).first()
+    if not has_super:
+        admin_email = (config.bootstrap_admin_email or "admin@uyol.app").strip().lower()
+        raw_pw = (config.bootstrap_admin_password or "").strip()
+        generated = False
+        if not raw_pw:
+            raw_pw = secrets.token_urlsafe(15)
+            generated = True
         super_adm = AdminUserAccount(
             tenant_id=tid,
             company_name="U YOL Platforma Administrasiyası",
-            subdomain="admin",
+            subdomain="",
             full_name="U YOL Baş Admin",
-            email="admin@uyol.az",
-            phone="+994 50 100 00 01",
+            email=admin_email,
+            personal_email=admin_email,
+            phone="",
             department="Platforma Admin",
             position="Baş Administrator",
             role_code="super_admin",
-            password_hash=hash_password("Admin123!"),
+            password_hash=hash_password(raw_pw),
             status="active",
             email_verified=True,
             created_by_name="Sistem",
         )
-        owner = AdminUserAccount(
-            tenant_id=tid,
-            company_name="U YOL Logistics MMC",
-            full_name="Elşən Məmmədov",
-            email="elshan@uyol.az",
-            personal_email="elshan.mammadov@gmail.com",
-            phone="+994 50 210 10 10",
-            department="Rəhbərlik",
-            position="Təsisçi & Sahibkar",
-            role_code="owner",
-            password_hash=hash_password("Sahibkar123!"),
-            status="active",
-            email_verified=True,
-            created_by_name="U YOL Baş Admin",
-        )
-        emp1 = AdminUserAccount(
-            tenant_id=tid,
-            company_name="U YOL Logistics MMC",
-            full_name="Kamran Vəliyev",
-            email="kamran@uyol.az",
-            personal_email="kamran.veliyev.personal@gmail.com",
-            phone="+994 50 322 41 18",
-            department="Əməliyyat / Dispetçer",
-            position="Əməliyyat Meneceri",
-            role_code="dispatcher",
-            password_hash=hash_password("Emekdas123!"),
-            status="active",
-            email_verified=True,
-            created_by_name="Elşən Məmmədov",
-        )
-        emp2 = AdminUserAccount(
-            tenant_id=tid,
-            company_name="U YOL Logistics MMC",
-            full_name="Aynurə Kərimova",
-            email="aynura@uyol.az",
-            personal_email="aynura.kerimova.personal@gmail.com",
-            phone="+994 55 418 77 09",
-            department="Maliyyə / Mühasibatlıq",
-            position="Baş Mühasib",
-            role_code="accountant",
-            password_hash=hash_password("Emekdas123!"),
-            status="active",
-            email_verified=True,
-            created_by_name="Elşən Məmmədov",
-        )
-        emp_pending = AdminUserAccount(
-            tenant_id=tid,
-            company_name="U YOL Logistics MMC",
-            full_name="Nigar Sultanova",
-            email="nigar@uyol.az",
-            personal_email="nigar.sultanova.personal@gmail.com",
-            phone="+994 70 502 33 44",
-            department="Gömrük / Hüquq",
-            position="Baş Gömrük Brokeri",
-            role_code="legal_broker",
-            password_hash="",
-            status="pending_password",
-            email_verified=False,
-            created_by_name="Elşən Məmmədov",
-        )
-        db.add_all([super_adm, owner, emp1, emp2, emp_pending])
-        await db.flush()
-        # Generate a real working invite link for the pending employee!
-        await _issue_invite_and_email(
-            db, user=emp_pending, role_label="Hüquqşünas & Gömrük Brokeri", purpose="invite"
-        )
-    else:
-        # Backfill starter personal emails on existing seeded rows if empty
-        defaults = {
-            "admin@uyol.az": "admin.personal@uyol.az",
-            "elshan@uyol.az": "elshan.mammadov@gmail.com",
-            "kamran@uyol.az": "kamran.veliyev.personal@gmail.com",
-            "aynura@uyol.az": "aynura.kerimova.personal@gmail.com",
-            "nigar@uyol.az": "nigar.sultanova.personal@gmail.com",
-        }
-        existing_users = (await db.execute(select(AdminUserAccount))).scalars().all()
-        for eu in existing_users:
-            if not eu.personal_email and eu.email in defaults:
-                eu.personal_email = defaults[eu.email]
-            if not eu.subdomain:
-                eu.subdomain = "admin" if eu.role_code == "super_admin" else "uyol"
+        db.add(super_adm)
+        if generated:
+            print(
+                f"[UYOL BOOTSTRAP] Initial Super Admin created: {admin_email} | One-time password: {raw_pw}",
+                flush=True,
+            )
     await db.commit()
 
 
@@ -989,7 +935,6 @@ async def forgot_password(body: ForgotPasswordRequest, db: AsyncSession = Depend
                 "sent": True,
                 "approval_required": False,
                 "message": f"Şifrə yeniləmə linki e-poçtunuza ({target_mail}) göndərildi.",
-                "dev_preview_url": action_url if outbox.delivery_status != "smtp_sent" else None,
             }
 
         # Employees (and Company Owners) MUST get approval notification first!

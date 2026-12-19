@@ -17,7 +17,6 @@ import {
   CreditCard,
   Database,
   Download,
-  ExternalLink,
   FileBarChart,
   FileSignature,
   FileText,
@@ -31,7 +30,6 @@ import {
   Landmark,
   Layers,
   LayoutDashboard,
-  Lock,
   LogOut,
   Mail,
   Megaphone,
@@ -58,15 +56,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  ADMIN_API_BASE,
-  ANALYTICS_API_BASE,
-  API_BASE,
-  CRM_API_BASE,
-  EMAIL_API_BASE,
-  FINANCE_API_BASE,
-  HR_API_BASE,
-  LEGAL_API_BASE,
-  TASKS_API_BASE,
   apiFetch,
   clearAuthToken,
   getAuthToken,
@@ -98,7 +87,6 @@ import {
 import { TasksChatView } from "@/tasks/TasksChatView";
 import {
   FinanceDashboardView,
-  FinanceRoleBanner,
   FinanceTripPnlView,
 } from "@/finance/FinanceDashboardAndTrips";
 import {
@@ -159,7 +147,6 @@ export default function UYolErpPlatformApp() {
 
   const [activeService, setActiveService] = useState<string>("logistics");
   const [activeTab, setActiveTab] = useState<string>("overview");
-  const [financeRole, setFinanceRole] = useState<string>("finance_admin");
   const [servicesCatalog, setServicesCatalog] = useState<any[]>([]);
   const [adminConfig, setAdminConfig] = useState<any>(null);
   const [logisticsSettings, setLogisticsSettings] = useState<any>(null);
@@ -273,6 +260,12 @@ export default function UYolErpPlatformApp() {
 
   const financeEnabled = Boolean(adminConfig?.finance_service_enabled);
   const hrEnabled = Boolean(adminConfig?.hr_service_enabled);
+  const financeRole =
+    currentUser?.role_code === "super_admin" || currentUser?.role_code === "owner"
+      ? "finance_admin"
+      : currentUser?.role_code === "accountant"
+        ? "accountant"
+        : "operations_manager";
   const allowedServices: string[] = currentUser?.allowed_services || [];
   const canAccessService = (svcId: string) =>
     currentUser?.role_code === "super_admin" ||
@@ -425,24 +418,16 @@ export default function UYolErpPlatformApp() {
           </div>
 
           <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-            {/* Servis 0: Admin Servisi (:8000) */}
+            {/* 1. Admin */}
             <div>
               <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                0. Admin Servisi (:8000)
+                Admin
               </div>
               <nav className="space-y-1">
                 {adminTabs.map((t) => {
                   const Icon = t.icon;
                   const isActive = activeService === "admin" && activeTab === t.id;
-                  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
+                  return (
                     <button
                       key={t.id}
                       onClick={() => {
@@ -464,488 +449,269 @@ export default function UYolErpPlatformApp() {
               </nav>
             </div>
 
-            {/* Servis 1: Lojistika Servisi (:8001) */}
-            {canAccessService("logistics") && (
-            <div>
-              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                1. Lojistika Servisi (:8001)
-              </div>
-              <nav className="space-y-1">
-                {logisticsTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "logistics" && activeTab === t.id;
-                  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("logistics");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            )}
-
-            {/* Servis 2: Tapşırıqlar Servisi (:8002) */}
-            {canAccessService("tasks") && (
-            <div>
-              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                2. Tapşırıqlar Servisi (:8002)
-              </div>
-              <nav className="space-y-1">
-                {tasksTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "tasks" && activeTab === t.id;
-                  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("tasks");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            )}
-
-            {/* Servis 3: Maliyyə Servisi (:8003) */}
-            {canAccessService("finance") && (
-            <div>
-              <div className="px-3 mb-2 flex items-center justify-between">
-                <span className="text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  3. Maliyyə Servisi (:8003)
-                </span>
-                <button
-                  onClick={() => toggleCompanionService("finance_service_enabled", !financeEnabled)}
-                  className={`px-2 py-0.5 rounded-full text-[9px] font-semibold cursor-pointer ${
-                    financeEnabled ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-white/10 text-[#CCCCCC]"
-                  }`}
-                >
-                  {financeEnabled ? "Aktiv" : "Deaktiv"}
-                </button>
-              </div>
-              <nav className="space-y-1">
-                {financeTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "finance" && activeTab === t.id;
-                  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("finance");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            )}
-
-            {/* Servis 4: İnsan Resursları Servisi (:8004) */}
-            {canAccessService("hr") && (
-            <div>
-              <div className="px-3 mb-2 flex items-center justify-between">
-                <span className="text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  4. İnsan Resursları (:8004)
-                </span>
-                <button
-                  onClick={() => toggleCompanionService("hr_service_enabled", !hrEnabled)}
-                  className={`px-2 py-0.5 rounded-full text-[9px] font-semibold cursor-pointer ${
-                    hrEnabled ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-white/10 text-[#CCCCCC]"
-                  }`}
-                >
-                  {hrEnabled ? "Aktiv" : "Deaktiv"}
-                </button>
-              </div>
-              <nav className="space-y-1">
-                {hrTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "hr" && activeTab === t.id;
-                  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("hr");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            )}
-
-            {/* Servis 5: CRM & Sosial Media (:8005) */}
-            {canAccessService("crm") && (
-            <div>
-              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                5. CRM &amp; Sosial Media (:8005)
-              </div>
-              <nav className="space-y-1">
-                {crmTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "crm" && activeTab === t.id;
-                  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("crm");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            )}
-
-            {/* Servis 6: Hüquq & Gömrük (:8006) */}
-            {canAccessService("legal") && (
-            <div>
-              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                6. Hüquq &amp; Gömrük (:8006)
-              </div>
-              <nav className="space-y-1">
-                {legalTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "legal" && activeTab === t.id;
-                  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("legal");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            )}
-
-            {/* Servis 7: Statistika & Analitika (:8007) */}
-            {canAccessService("analytics") && (
-            <div>
-              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                7. Statistika &amp; Analitika (:8007)
-              </div>
-              <nav className="space-y-1">
-                {analyticsTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "analytics" && activeTab === t.id;
-                  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("analytics");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            )}
-
-            {/* Servis 8: Korporativ E-mail (mail.uyol.app) (:8008) */}
+            {/* 2. E-mail (mail.uyol.app) — placed right after Admin */}
             {canAccessService("email") && (
-            <div>
-              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                8. E-mail (mail.uyol.app) (:8008)
-              </div>
-              <nav className="space-y-1">
-                {emailTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "email" && activeTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("email");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            )}
-
-            {/* Digər Servislər (Yol Xəritəsi) */}
-            <div>
-              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#999999] uppercase">
-                Digər Mikroservislər (Yol Xəritəsi)
-              </div>
-              <div className="space-y-1">
-                {servicesCatalog
-                  .filter((s) => s.id !== "logistics" && s.id !== "finance" && s.id !== "hr" && s.id !== "crm" && s.id !== "legal" && s.id !== "analytics")
-                  .map((s) => {
-                    const isFinance = s.id === "finance";
-                    const isHr = s.id === "hr";
-                    const toggledOn = (isFinance && financeEnabled) || (isHr && hrEnabled);
-                    if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-[#1E1E1E] text-[#F2F2F2] flex flex-col items-center justify-center gap-3">
-        <UYolLogo variant="dark" size="lg" subtitle="Sessiya yoxlanılır..." />
-      </div>
-    );
-  }
-
-  return (
-                      <div
-                        key={s.id}
-                        className={`flex items-center justify-between px-3 py-2 rounded-[10px] text-[12px] ${
-                          activeService === s.id ? "bg-white/15 text-white" : "text-[#A3A3A3] hover:bg-white/5"
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  E-mail (mail.uyol.app)
+                </div>
+                <nav className="space-y-1">
+                  {emailTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "email" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("email");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
                         }`}
                       >
-                        <button
-                          onClick={() => {
-                            setActiveService(s.id);
-                            setMobileMenu(false);
-                          }}
-                          className="truncate text-left flex-1 cursor-pointer hover:text-white"
-                        >
-                          {s.order}. {s.name}
-                        </button>
-                        {isFinance || isHr ? (
-                          <button
-                            onClick={() =>
-                              toggleCompanionService(
-                                isFinance ? "finance_service_enabled" : "hr_service_enabled",
-                                !toggledOn
-                              )
-                            }
-                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
-                              toggledOn ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-white/10 text-[#CCCCCC]"
-                            }`}
-                          >
-                            {toggledOn ? "Alınıb" : "Alınmayıb"}
-                          </button>
-                        ) : (
-                          <Lock className="w-3 h-3 shrink-0 opacity-60" />
-                        )}
-                      </div>
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
                     );
                   })}
+                </nav>
               </div>
-            </div>
-          </div>
+            )}
 
-          <div className="p-3 border-t border-white/10 space-y-1.5 text-[11px]">
-            <a
-              href={`${ADMIN_API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>Admin API (:8000/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
-            <a
-              href={`${API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>Lojistika API (:8001/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
-            <a
-              href={`${TASKS_API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>Tapşırıqlar API (:8002/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
-            <a
-              href={`${FINANCE_API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>Maliyyə API (:8003/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
-            <a
-              href={`${HR_API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>HR API (:8004/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
-            <a
-              href={`${CRM_API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>CRM API (:8005/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
-            <a
-              href={`${LEGAL_API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>Hüquq API (:8006/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
-            <a
-              href={`${ANALYTICS_API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>Statistika API (:8007/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
-            <a
-              href={`${EMAIL_API_BASE}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
-            >
-              <span>E-mail API (:8008/docs)</span>
-              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
-            </a>
+            {/* 3. Lojistika */}
+            {canAccessService("logistics") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  Lojistika
+                </div>
+                <nav className="space-y-1">
+                  {logisticsTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "logistics" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("logistics");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
+            {/* 4. Tapşırıqlar */}
+            {canAccessService("tasks") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  Tapşırıqlar
+                </div>
+                <nav className="space-y-1">
+                  {tasksTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "tasks" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("tasks");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
+            {/* 5. Maliyyə */}
+            {canAccessService("finance") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  Maliyyə
+                </div>
+                <nav className="space-y-1">
+                  {financeTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "finance" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("finance");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
+            {/* 6. İnsan Resursları */}
+            {canAccessService("hr") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  İnsan Resursları
+                </div>
+                <nav className="space-y-1">
+                  {hrTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "hr" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("hr");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
+            {/* 7. CRM & Sosial Media */}
+            {canAccessService("crm") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  CRM &amp; Sosial Media
+                </div>
+                <nav className="space-y-1">
+                  {crmTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "crm" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("crm");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
+            {/* 8. Hüquq & Gömrük */}
+            {canAccessService("legal") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  Hüquq &amp; Gömrük
+                </div>
+                <nav className="space-y-1">
+                  {legalTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "legal" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("legal");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
+            {/* 9. Statistika & Analitika */}
+            {canAccessService("analytics") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  Statistika &amp; Analitika
+                </div>
+                <nav className="space-y-1">
+                  {analyticsTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "analytics" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("analytics");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
           </div>
         </div>
       </aside>
@@ -960,7 +726,7 @@ export default function UYolErpPlatformApp() {
             <div>
               <h1 className="text-[18px] font-semibold text-[#333333]">{activeTitle}</h1>
               <div className="text-[11px] text-[#3A3A3A]">
-                Əsas valyuta: <b>{baseCurrency} ({currencySymbol(baseCurrency)})</b> · Maliyyə: <b>{financeEnabled ? "Aktiv" : "Yoxdur"}</b> · HR: <b>{hrEnabled ? "Aktiv" : "Yoxdur"}</b>
+                {currentUser?.company_name || "U YOL ERP"} · Əsas valyuta: <b>{baseCurrency} ({currencySymbol(baseCurrency)})</b>
               </div>
             </div>
           </div>
@@ -1102,7 +868,6 @@ export default function UYolErpPlatformApp() {
             </>
           ) : activeService === "finance" ? (
             <>
-              <FinanceRoleBanner role={financeRole} onChangeRole={setFinanceRole} />
               {activeTab === "dashboard" && (
                 <FinanceDashboardView
                   role={financeRole}

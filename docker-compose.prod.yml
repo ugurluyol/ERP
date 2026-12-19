@@ -43,6 +43,8 @@ services:
       ANALYTICS_SERVICE_URL: http://analytics-service:8007
       EMAIL_SERVICE_URL: http://email-service:8008
       INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@uyol.app}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       # Optional SMTP (enable later when email server / Amazon SES is ready)
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

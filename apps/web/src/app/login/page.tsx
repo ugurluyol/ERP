@@ -6,13 +6,6 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, ShieldChe
 import { UYolLogo } from "@/design-system/UYolLogo";
 import { apiFetch, setAuthToken } from "@/lib/api";
 
-const DEMO_ACCOUNTS = [
-  { label: "Platforma Baş Admini (Sahibkar yaradır)", email: "admin@uyol.az", pass: "Admin123!", badge: "Super Admin" },
-  { label: "Şirkət Sahibkarı (Əməkdaş yaradır)", email: "elshan@uyol.az", pass: "Sahibkar123!", badge: "Sahibkar" },
-  { label: "Dispetçer (Lojistika & Tapşırıq)", email: "kamran@uyol.az", pass: "Emekdas123!", badge: "Əməkdaş" },
-  { label: "Baş Mühasib (Maliyyə & Statistika)", email: "aynura@uyol.az", pass: "Emekdas123!", badge: "Əməkdaş" },
-];
-
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -29,7 +22,6 @@ export default function LoginPage() {
   const [forgotRes, setForgotRes] = useState<{
     message: string;
     approval_required?: boolean;
-    dev_preview_url?: string;
   } | null>(null);
   const [forgotLoading, setForgotLoading] = useState(false);
 
@@ -91,31 +83,18 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-white/10 space-y-2.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#DDF32C]">
-            Sürətli Test Hesabları (1 kliklə doldur)
+        <div className="mt-10 pt-6 border-t border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11.5px]">
+          <div className="p-3 rounded-[10px] bg-white/5 border border-white/10">
+            <div className="font-bold text-[#DDF32C]">Dəvət Əsaslı Giriş</div>
+            <div className="text-[#BDBDBD] mt-1">Hesablar yalnız Admin və Şirkət Sahibkarı tərəfindən açılır.</div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.email}
-                type="button"
-                onClick={() => {
-                  setEmail(acc.email);
-                  setPassword(acc.pass);
-                  setErr(null);
-                }}
-                className="p-2.5 rounded-[10px] bg-white/5 hover:bg-white/10 border border-white/10 text-left transition-colors cursor-pointer"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11.5px] font-semibold text-white">{acc.email}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-[#DDF32C] text-[#1E1E1E] text-[9.5px] font-bold">
-                    {acc.badge}
-                  </span>
-                </div>
-                <div className="text-[10.5px] text-[#B8B8B8] mt-0.5">{acc.label}</div>
-              </button>
-            ))}
+          <div className="p-3 rounded-[10px] bg-white/5 border border-white/10">
+            <div className="font-bold text-[#DDF32C]">Korporativ E-mail</div>
+            <div className="text-[#BDBDBD] mt-1">Vahid girişlə mail.uyol.app poçt qutunuz avtomatik aktiv olur.</div>
+          </div>
+          <div className="p-3 rounded-[10px] bg-white/5 border border-white/10">
+            <div className="font-bold text-[#DDF32C]">Rol Əsaslı İcazə</div>
+            <div className="text-[#BDBDBD] mt-1">Hər əməkdaş yalnız öz şöbəsinin modullarını görür.</div>
           </div>
         </div>
       </div>
@@ -270,14 +249,6 @@ export default function LoginPage() {
                   <div className="flex items-start gap-1.5 font-medium">
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> <span>{forgotRes.message}</span>
                   </div>
-                  {forgotRes.dev_preview_url && (
-                    <a
-                      href={forgotRes.dev_preview_url}
-                      className="inline-block px-3 py-1.5 rounded-[8px] bg-[#1E1E1E] text-[#DDF32C] text-[11.5px] font-semibold"
-                    >
-                      Lokal Test Linkini Aç →
-                    </a>
-                  )}
                 </div>
               )}
               <button

@@ -79,68 +79,9 @@ async def create_notification(
 
 
 async def seed_notifications(db: AsyncSession) -> None:
-    has_any = (await db.execute(select(AdminNotification.id))).first()
-    if has_any:
-        return
-
-    users = (await db.execute(select(AdminUserAccount))).scalars().all()
-    by_email = {u.email: u for u in users}
-    owner = by_email.get("elshan@uyol.az")
-    super_adm = by_email.get("admin@uyol.az")
-    kamran = by_email.get("kamran@uyol.az")
-
-    if owner:
-        db.add_all(
-            [
-                AdminNotification(
-                    tenant_id=owner.tenant_id,
-                    recipient_user_id=owner.id,
-                    category="security",
-                    severity="info",
-                    title="Bildiriş Mərkəzi aktivləşdirildi",
-                    message="Bütün təhlükəsizlik, əməkdaş şifrə yeniləmə təsdiqləri və əməliyyat xəbərdarlıqları artıq bu bölmədə canlı görünəcək.",
-                    actor_name="U YOL Sistem",
-                    actor_email="system@uyol.az",
-                ),
-                AdminNotification(
-                    tenant_id=owner.tenant_id,
-                    recipient_user_id=owner.id,
-                    category="account",
-                    severity="warning",
-                    title="Aktivləşmə gözləyən əməkdaş: Nigar Sultanova",
-                    message="Nigar Sultanova (nigar@uyol.az) üçün göndərilən şifrə təyin linki hələ tamamlanmayıb.",
-                    actor_name="Hesab Sistemi",
-                    actor_email="nigar@uyol.az",
-                ),
-            ]
-        )
-    if super_adm:
-        db.add(
-            AdminNotification(
-                tenant_id=super_adm.tenant_id,
-                recipient_user_id=super_adm.id,
-                category="system",
-                severity="success",
-                title="8 Mikroservis sağlam işləyir",
-                message="Admin, Lojistika, Tapşırıqlar, Maliyyə, HR, CRM, Hüquq və Statistika servisləri sinxron aktivdir.",
-                actor_name="Platforma Monitorinq",
-                actor_email="system@uyol.az",
-            )
-        )
-    if kamran:
-        db.add(
-            AdminNotification(
-                tenant_id=kamran.tenant_id,
-                recipient_user_id=kamran.id,
-                category="security",
-                severity="info",
-                title="Şifrə təhlükəsizliyi qaydası",
-                message="Şifrənizi yeniləmək istədikdə tələbiniz Sahibkara bildiriş kimi gedəcək; təsdiq edildikdən sonra yeniləmə linki şəxsi e-poçtunuza göndəriləcək.",
-                actor_name="Elşən Məmmədov",
-                actor_email="elshan@uyol.az",
-            )
-        )
-    await db.commit()
+    """No demo/test notifications seeded in production."""
+    _ = db
+    return None
 
 
 class BroadcastNotificationRequest(BaseModel):

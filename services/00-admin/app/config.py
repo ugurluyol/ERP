@@ -25,6 +25,8 @@ class AdminServiceConfig(BaseSettings):
     analytics_service_url: str = "http://127.0.0.1:8007"
     email_service_url: str = "http://127.0.0.1:8008"
     internal_sync_secret: str = "uyol-internal-sync-change-in-prod"
+    bootstrap_admin_email: str = "admin@uyol.app"
+    bootstrap_admin_password: str = ""
     frontend_base_url: str = "http://localhost:3000"
     base_domain: str = "uyol.app"
     url_scheme: str = "https"
