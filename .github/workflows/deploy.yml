@@ -138,7 +138,7 @@ jobs:
           file: deploy/Dockerfile.web
           push: true
           build-args: |
-            NEXT_PUBLIC_BASE_DOMAIN=${{ vars.BASE_DOMAIN || 'uyol.app' }}
+            NEXT_PUBLIC_APP_HOST=${{ vars.APP_HOST || 'erp.uyol.app' }}
           tags: |
             ${{ env.IMAGE_PREFIX }}-web:${{ github.sha }}
           cache-from: type=gha,scope=web

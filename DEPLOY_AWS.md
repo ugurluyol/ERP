@@ -1,8 +1,11 @@
-# U YOL ERP — AWS EC2 Manual Deploy, Rollback və Backup Bələdçisi
+# U YOL ERP — AWS EC2 Manual Deploy, Rollback və Backup Bələdçisi (Tək Hostname: `APP_HOST`)
 
-Bu sənəd **U YOL ERP** platformasının (8 mikroservis + Next.js Frontend + PostgreSQL 16 + Caddy Wildcard `*.uyol.app` HTTPS) tək bir **AWS EC2** serverində təhlükəsiz, təkrarlanabilir manual deploy prosesini təsvir edir.
+Bu sənəd **U YOL ERP** platformasının (8 mikroservis + Next.js Frontend + PostgreSQL 16 + Caddy standart avtomatik HTTPS) tək bir **AWS EC2** serverində və **tək bir domen/hostname** (`APP_HOST`, məsələn `erp.uyol.app`) üzərindən təhlükəsiz, təkrarlanabilir manual deploy prosesini təsvir edir.
 
-> **Təhlükəsizlik modeli:** GitHub Actions (`.github/workflows/deploy.yml`) **yalnız Docker image-lərini build edib GHCR-ə (`ghcr.io/ugurluyol/erp-*`) push edir**. GitHub-da heç bir `EC2_SSH_KEY` və ya AWS açarı saxlanılmır — serverdə bütün yenilənmələri özünüz yoxladıqdan sonra `./scripts/deploy.sh` skripti ilə icra edirsiniz.
+> **Vacib Qaydalar:**
+> - **Subdomain və Wildcard DNS yoxdur:** Bütün ERP və bütün şirkətlər yalnız `https://<APP_HOST>` (məs: `https://erp.uyol.app`) üzərindən işləyir.
+> - **`uyol.app` və `api.uyol.app` domenlərinə toxunmayın** — onlar digər layihələrə aiddir.
+> - **Təhlükəsizlik modeli:** GitHub Actions (`.github/workflows/deploy.yml`) **yalnız Docker image-lərini build edib GHCR-ə (`ghcr.io/ugurluyol/erp-*`) push edir**. GitHub-da heç bir `EC2_SSH_KEY` və ya AWS açarı saxlanılmır — serverdə bütün yenilənmələri özünüz yoxladıqdan sonra `./scripts/deploy.sh` ilə icra edirsiniz.
 
 ---
 
@@ -16,7 +19,7 @@ Bu sənəd **U YOL ERP** platformasının (8 mikroservis + Next.js Frontend + Po
    - **IAM Instance Profile *(istəyə bağlı — yalnız S3 backup istifadə edəcəksinizsə)*:** EC2 instansiyasına yalnız həmin S3 bucket-ə `s3:PutObject`, `s3:ListBucket` icazəsi olan IAM Role bağlayın (serverə heç vaxt static AWS Access Key yazmayın).
 2. **Security Group (Inbound Rules):**
    - `22` (TCP) — SSH *(mümkünsə yalnız öz IP ünvanınıza məhdudlaşdırın)*
-   - `80` (TCP) — `0.0.0.0/0` (HTTP / Let's Encrypt ACME)
+   - `80` (TCP) — `0.0.0.0/0` (HTTP → HTTPS 301 yönləndirmə və Let's Encrypt ACME)
    - `443` (TCP + UDP) — `0.0.0.0/0` (HTTPS & HTTP/3)
 3. **Elastic IP:** EC2 → **Elastic IPs → Allocate → Associate** ilə sabit IP bağlayın.
 
@@ -36,44 +39,49 @@ bash deploy/ec2-setup.sh
 
 ---
 
-## 2. DNS Tənzimləməsi (`*.uyol.app`)
+## 2. DNS Tənzimləməsi (Yalnız 1 `A` Qeydi)
 
-Domen DNS panelinizdə (Route 53, Cloudflare, Namecheap və s.) **2 ədəd `A` qeydi** əlavə edin:
+Domen DNS panelinizdə (Route 53, Cloudflare, Namecheap və s.) **yalnız 1 ədəd `A` qeydi** əlavə edin (**wildcard `*` əlavə etməyin**, `@` (`uyol.app`) və `api.uyol.app` qeydlərinə **toxunmayın**):
 
 | Type | Name | Value | Cloudflare istifadə edirsinizsə |
 |---|---|---|---|
-| `A` | `@` (`uyol.app`) | `<EC2_ELASTIC_IP>` | **DNS Only** (boz bulud) |
-| `A` | `*` (`*.uyol.app`) | `<EC2_ELASTIC_IP>` | **DNS Only** (boz bulud) |
+| `A` | `erp` (`erp.uyol.app`) | `<EC2_ELASTIC_IP>` | **DNS Only** (boz bulud — Caddy özü Let's Encrypt HTTPS verir) |
 
-Caddy `On-Demand TLS` vasitəsilə `uyol.app`, `admin.uyol.app` və Super Admin panelindən yaratdığınız hər şirkət subdomain-i (`ab-logistics.uyol.app`) üçün avtomatik pulsuz HTTPS sertifikatı verir.
+Caddy `{$APP_HOST}` üçün standart avtomatik HTTPS sertifikatı alır (on-demand TLS yoxdur, `admin-service`-dən asılı deyil) və `http://erp.uyol.app` sorğularını avtomatik `https://erp.uyol.app` ünvanına yönləndirir.
 
 ---
 
-## 3. GHCR (GitHub Container Registry) Girişi
+## 3. GitHub Repository Variable & GHCR Girişi
 
+### A. GitHub Repository Variable (`APP_HOST`)
+`apps/web` image-ində `NEXT_PUBLIC_*` dəyişənləri **Docker build zamanı** JS fayllarına yazılır (bake olunur):
+1. GitHub → **Settings → Secrets and variables → Actions → Variables → New repository variable**:
+   - Name: `APP_HOST`
+   - Value: `erp.uyol.app` *(fərqli domen seçsəniz onu yazın; default `erp.uyol.app`-dır)*
+2. **Diqqət:** Gələcəkdə `APP_HOST` domenini dəyişsəniz, yalnız `.env.prod` faylını dəyişmək kifayət deyil — **`web` image-ini yenidən build etməlisiniz** (GitHub Actions-da `APP_HOST` variable-ını yeniləyib workflow-nu işə salın, yaxud serverdə `./scripts/deploy.sh --build deploy web` icra edin).
+
+### B. GHCR (GitHub Container Registry) Girişi
 CI bütün image-ləri `ghcr.io/ugurluyol/erp-<servis>:<git-sha>` ünvanına push edir. Serverin bu image-ləri çəkməsi (`docker pull`) üçün **2 seçim** var:
-
 - **Seçim A — Paketləri Public etmək (ən sadə, token lazım deyil):**
-  GitHub → `ugurluyol` hesabında **Packages** bölməsində `erp-admin`, `erp-logistics`, ..., `erp-web` paketlərinin görünüşünü **Public** edin (kod reposu Private qala bilər). Bu halda `.env.prod` faylında `GHCR_TOKEN` boş qalır.
+  GitHub → `ugurluyol` hesabında **Packages** bölməsində `erp-admin` .. `erp-web` paketlərini **Public** edin (kod reposu Private qala bilər). `.env.prod`-da `GHCR_TOKEN` boş qalır.
 - **Seçim B — Paketləri Private saxlamaq (Read-Only PAT ilə):**
-  GitHub → **Settings → Developer settings → Personal access tokens (Classic)** bölməsindən yalnız `read:packages` icazəli token yaradın və EC2 serverdə `/opt/uyol-erp/.env.prod` faylına yazın:
+  GitHub → **Settings → Developer settings → Personal access tokens (Classic)** bölməsindən yalnız `read:packages` icazəli token yaradın və serverdə `/opt/uyol-erp/.env.prod` faylına yazın:
   ```env
   GHCR_USERNAME=ugurluyol
   GHCR_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
   ```
-  `deploy.sh` bu tokeni görəndə avtomatik `docker login ghcr.io` edir.
 
-> **İlk dəfə bütün 9 image-in GHCR-də olması üçün:** GitHub → **Actions → U YOL ERP — Build & Push Images to GHCR → Run workflow** (`build_all = true`) işə salın və bitməsini gözləyin (və ya GHCR əlçatan deyilsə serverdə `--build` bayrağından istifadə edin).
+> **İlk dəfə bütün 9 image-in GHCR-də olması üçün:** GitHub → **Actions → U YOL ERP — Build & Push Images to GHCR → Run workflow** (`build_all = true`) işə salın (və ya GHCR əlçatan deyilsə serverdə `--build` bayrağından istifadə edin).
 
 ---
 
 ## 4. İlk Deploy (`first-run`)
 
-Əvvəlcə `/opt/uyol-erp/.env.prod` faylını yoxlayın (`POSTGRES_PASSWORD` boş olarsa `docker-compose.prod.yml` start verməyəcək):
+Əvvəlcə `/opt/uyol-erp/.env.prod` faylını yoxlayın (`POSTGRES_PASSWORD` və ya `APP_HOST` boş olarsa `docker-compose.prod.yml` start verməyəcək):
 
 ```bash
 cd /opt/uyol-erp
-nano .env.prod   # BASE_DOMAIN=uyol.app, ACME_EMAIL, istəyə görə GHCR_TOKEN və S3_BACKUP_BUCKET
+nano .env.prod   # APP_HOST=erp.uyol.app, ACME_EMAIL, istəyə görə GHCR_TOKEN və S3_BACKUP_BUCKET
 ```
 
 Əvvəlcə dry-run ilə nə baş verəcəyini görün, sonra ilk deploy-u icra edin:
@@ -87,7 +95,7 @@ nano .env.prod   # BASE_DOMAIN=uyol.app, ACME_EMAIL, istəyə görə GHCR_TOKEN 
 
 ### İlk Deploy-dan Dərhal Sonra Təhlükəsizlik Addımı!
 `services/00-admin/app/main.py` hazırda boş bazada README-dəki test hesablarını (`admin@uyol.az`, `elshan@uyol.az`, `kamran@uyol.az`, `aynura@uyol.az`, `nigar@uyol.az`) yaradır. Sistem qalxan kimi:
-1. `https://admin.uyol.app` ünvanına `admin@uyol.az` ilə daxil olub **0. Admin → Hesablar & Rollar → Mənim Hesabım → Şifrəni Dəyişdir** bölməsindən şifrəni dərhal dəyişin.
+1. `https://erp.uyol.app/login` ünvanına `admin@uyol.az` ilə daxil olub **0. Admin → Hesablar & Rollar → Mənim Hesabım → Şifrəni Dəyişdir** bölməsindən şifrəni dərhal dəyişin.
 2. Demo hesabları (`elshan@uyol.az`, `kamran@uyol.az`, `aynura@uyol.az`, `nigar@uyol.az`) silin və ya deaktiv edin.
 
 ---
@@ -119,15 +127,8 @@ cd /opt/uyol-erp
 ```bash
 ./scripts/deploy.sh status
 ./scripts/deploy.sh logs admin 200
-./scripts/deploy.sh logs postgres 100
+./scripts/deploy.sh logs caddy 100
 ```
-
-**`deploy.sh` necə işləyir?**
-- Eyni anda iki deploy-un toqquşmaması üçün `/var/lib/uyol-erp/deploy.lock` (`flock`) istifadə edir.
-- Hər sessiyada ilk servis yenilənməzdən əvvəl bütün 8 PostgreSQL bazasının `pg_dump` nüsxəsini çıxarır.
-- Heç vaxt kor-koranə `:latest` çəkmir — default olaraq həmin servisə toxunan son `origin/main` commit SHA-sını (və ya sizin verdiyiniz SHA-nı) çəkir.
-- Yalnız seçilmiş servisi `--no-deps --force-recreate` ilə bir-bir yeniləyir və healthcheck-i gözləyir; healthcheck uğursuz olarsa son 40 sətir logu göstərib servisi **avtomatik əvvəlki tag-a geri qaytarır**.
-- `postgres` konteynerinə və onun volume-una heç vaxt toxunmur.
 
 ---
 
@@ -148,23 +149,16 @@ cd /opt/uyol-erp
 Bütün 8 bazanı (`uyol_admin` ... `uyol_analytics`) ayrı-ayrı `pg_dump | gzip -9` ilə `/var/backups/uyol-erp/` qovluğuna yığır, `gzip -t` və `SHA256SUMS` ilə yoxlayır, **14 gündən köhnə** nüsxələri silir. `.env.prod` faylında `S3_BACKUP_BUCKET` təyin olunubsa, EC2 IAM Role vasitəsilə S3-ə də sinxron edir.
 
 ```bash
-# Manual test:
 ./scripts/backup.sh --dry-run
 ./scripts/backup.sh
 ```
 
-**Gündəlik Cron (hər gecə 03:00 UTC):**
-```bash
-crontab -e
-```
-Aşağıdakı sətri əlavə edin:
+**Gündəlik Cron (`crontab -e`, hər gecə 03:00 UTC):**
 ```cron
 0 3 * * * /opt/uyol-erp/scripts/backup.sh >> /var/log/uyol-backup.log 2>&1
 ```
 
 ### Bərpa (`scripts/restore.sh`)
-Bərpadan əvvəl hədəf servisi dayandırır, təhlükəsizlik üçün pre-restore backup alır, arxivin bütövlüyünü (`gzip -t`) yoxlayır, bazanı bərpa edir və servisi yenidən işə salır:
-
 ```bash
 # Tək bir bazanı bərpa etmək:
 ./scripts/restore.sh uyol_finance /var/backups/uyol-erp/daily-2026-12-19_030000/uyol_finance.sql.gz

@@ -9,10 +9,13 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY apps/web ./
 
-ARG NEXT_PUBLIC_BASE_DOMAIN=uyol.app
+# NOTE: NEXT_PUBLIC_* values are baked into the client bundle at BUILD time.
+# Changing APP_HOST requires rebuilding this image (pass --build-arg NEXT_PUBLIC_APP_HOST=...).
+ARG NEXT_PUBLIC_APP_HOST=erp.uyol.app
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NEXT_PUBLIC_USE_GATEWAY=true \
-    NEXT_PUBLIC_BASE_DOMAIN=${NEXT_PUBLIC_BASE_DOMAIN}
+    NEXT_PUBLIC_APP_HOST=${NEXT_PUBLIC_APP_HOST} \
+    NEXT_PUBLIC_BASE_DOMAIN=${NEXT_PUBLIC_APP_HOST}
 
 RUN npm run build
 

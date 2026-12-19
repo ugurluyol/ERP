@@ -165,6 +165,9 @@ load_env_file() {
   if [[ -z "${POSTGRES_PASSWORD:-}" ]]; then
     die "POSTGRES_PASSWORD is empty in $ENV_FILE. Refusing to continue."
   fi
+  if [[ -z "${APP_HOST:-}" ]]; then
+    die "APP_HOST is empty in $ENV_FILE (e.g. APP_HOST=erp.uyol.app). Refusing to continue."
+  fi
 }
 
 ensure_state_files() {
@@ -279,7 +282,7 @@ warn_production_seed_accounts() {
   printf '  * nigar@uyol.az   (legal_broker — pending_password)\n'
   printf '\n'
   printf '%bIMMEDIATE ACTION AFTER FIRST DEPLOY:%b\n' "$BOLD" "$NC"
-  printf '  1. Log in to https://admin.%s as admin@uyol.az and immediately change\n' "${BASE_DOMAIN:-uyol.app}"
+  printf '  1. Log in to https://%s/login as admin@uyol.az and immediately change\n' "${APP_HOST}"
   printf '     the password (0. Admin -> Hesablar & Rollar -> Mənim Hesabım -> Şifrəni Dəyişdir).\n'
   printf '  2. Delete or suspend demo employee/owner accounts (elshan/kamran/aynura/nigar)\n'
   printf '     and create real Company Owner accounts with strong unique passwords.\n'
@@ -552,7 +555,7 @@ cmd_first_run() {
     deploy_single_service "$svc" "$requested_tag" "first-run"
   done
 
-  info "Starting Caddy reverse proxy (HTTPS *.${BASE_DOMAIN:-uyol.app})..."
+  info "Starting Caddy reverse proxy (HTTPS https://${APP_HOST})..."
   deploy_single_service "caddy" "" "first-run"
 
   ok "Initial deployment complete! Run './scripts/deploy.sh status' to inspect."
