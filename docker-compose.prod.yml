@@ -1,5 +1,6 @@
 # U YOL Logistics ERP — Production Docker Compose (AWS EC2 Variant A)
 # Supports 8 isolated microservices + Next.js standalone + PostgreSQL 16 + Caddy On-Demand Wildcard HTTPS (*.uyol.app)
+# Refuses to start if POSTGRES_PASSWORD is missing (no insecure default fallback).
 
 services:
   postgres:
@@ -7,7 +8,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-uyol}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}
       POSTGRES_DB: uyol_platform
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -20,7 +21,7 @@ services:
 
   # Servis 0: Admin, Auth, Roles, Notifications & Multi-Tenant Subdomains (:8000)
   admin-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-admin:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-admin:${ADMIN_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or ADMIN_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.service
@@ -29,7 +30,8 @@ services:
         SERVICE_PORT: 8000
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_admin
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_admin
       BASE_DOMAIN: ${BASE_DOMAIN:-uyol.app}
       URL_SCHEME: ${URL_SCHEME:-https}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-https://admin.uyol.app}
@@ -54,7 +56,7 @@ services:
 
   # Servis 1: Lojistika (:8001)
   logistics-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-logistics:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-logistics:${LOGISTICS_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or LOGISTICS_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.service
@@ -63,7 +65,8 @@ services:
         SERVICE_PORT: 8001
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_logistics
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_logistics
       ADMIN_SERVICE_URL: http://admin-service:8000
     volumes:
       - logistics_storage:/app/service/storage
@@ -73,7 +76,7 @@ services:
 
   # Servis 2: Tapşırıqlar & Komanda Çatı (:8002)
   tasks-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-tasks:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-tasks:${TASKS_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or TASKS_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.service
@@ -82,7 +85,8 @@ services:
         SERVICE_PORT: 8002
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_tasks
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_tasks
       ADMIN_SERVICE_URL: http://admin-service:8000
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       HR_SERVICE_URL: http://hr-service:8004
@@ -94,7 +98,7 @@ services:
 
   # Servis 3: Maliyyə 1C (:8003)
   finance-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-finance:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-finance:${FINANCE_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or FINANCE_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.service
@@ -103,7 +107,8 @@ services:
         SERVICE_PORT: 8003
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_finance
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_finance
       ADMIN_SERVICE_URL: http://admin-service:8000
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       TASKS_SERVICE_URL: http://tasks-service:8002
@@ -115,7 +120,7 @@ services:
 
   # Servis 4: İnsan Resursları (:8004)
   hr-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-hr:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-hr:${HR_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or HR_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.service
@@ -124,7 +129,8 @@ services:
         SERVICE_PORT: 8004
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_hr
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_hr
       ADMIN_SERVICE_URL: http://admin-service:8000
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       TASKS_SERVICE_URL: http://tasks-service:8002
@@ -137,7 +143,7 @@ services:
 
   # Servis 5: CRM & Sosial Media (:8005)
   crm-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-crm:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-crm:${CRM_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or CRM_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.service
@@ -146,7 +152,8 @@ services:
         SERVICE_PORT: 8005
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_crm
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_crm
       ADMIN_SERVICE_URL: http://admin-service:8000
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       FINANCE_SERVICE_URL: http://finance-service:8003
@@ -158,7 +165,7 @@ services:
 
   # Servis 6: Hüquq & Gömrük (:8006)
   legal-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-legal:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-legal:${LEGAL_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or LEGAL_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.service
@@ -167,7 +174,8 @@ services:
         SERVICE_PORT: 8006
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_legal
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_legal
       ADMIN_SERVICE_URL: http://admin-service:8000
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       CRM_SERVICE_URL: http://crm-service:8005
@@ -180,7 +188,7 @@ services:
 
   # Servis 7: Statistika & Analitika (:8007)
   analytics-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-analytics:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-analytics:${ANALYTICS_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or ANALYTICS_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.service
@@ -189,7 +197,10 @@ services:
         SERVICE_PORT: 8007
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:-ChangeMeStrongPgPass2026!}@postgres:5432/uyol_analytics
+      APP_ENV: ${APP_ENV:-prod}
+      # 07-analytics reads ANALYTICS_DATABASE_URL (also expose DATABASE_URL for consistency)
+      ANALYTICS_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_analytics
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_analytics
       ADMIN_SERVICE_URL: http://admin-service:8000
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       TASKS_SERVICE_URL: http://tasks-service:8002
@@ -205,13 +216,19 @@ services:
 
   # Frontend: Next.js 15 Standalone Web Platform (:3000)
   web:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-web:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-web:${WEB_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or WEB_IMAGE_TAG must be set}}
     build:
       context: .
       dockerfile: deploy/Dockerfile.web
       args:
         NEXT_PUBLIC_BASE_DOMAIN: ${BASE_DOMAIN:-uyol.app}
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 20s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     depends_on:
       - admin-service
 
@@ -230,6 +247,12 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null 2>&1 || exit 1"]
+      interval: 20s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     depends_on:
       - web
       - admin-service

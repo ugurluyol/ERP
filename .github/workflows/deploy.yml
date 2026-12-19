@@ -1,12 +1,12 @@
-name: U YOL ERP — Build & Auto-Deploy to AWS EC2
+name: U YOL ERP — Build & Push Images to GHCR
 
 on:
   push:
     branches: ["main"]
   workflow_dispatch:
     inputs:
-      deploy_all:
-        description: "Build and deploy all 9 services (true/false)"
+      build_all:
+        description: "Build and push all 9 images (true/false)"
         required: false
         default: "true"
 
@@ -19,20 +19,11 @@ env:
   IMAGE_PREFIX: ghcr.io/ugurluyol/erp
 
 jobs:
-  # 1. Detect which microservices changed (only changed services are built & deployed!)
+  # 1. Detect which microservices changed (CI ONLY builds and pushes images; server deploy is manual via scripts/deploy.sh)
   detect-changes:
     runs-on: ubuntu-latest
     outputs:
-      admin: ${{ steps.filter.outputs.admin }}
-      logistics: ${{ steps.filter.outputs.logistics }}
-      tasks: ${{ steps.filter.outputs.tasks }}
-      finance: ${{ steps.filter.outputs.finance }}
-      hr: ${{ steps.filter.outputs.hr }}
-      crm: ${{ steps.filter.outputs.crm }}
-      legal: ${{ steps.filter.outputs.legal }}
-      analytics: ${{ steps.filter.outputs.analytics }}
       web: ${{ steps.filter.outputs.web }}
-      infra: ${{ steps.filter.outputs.infra }}
       matrix: ${{ steps.build-matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
@@ -76,24 +67,20 @@ jobs:
             web:
               - 'apps/web/**'
               - 'deploy/Dockerfile.web'
-            infra:
-              - 'docker-compose.prod.yml'
-              - 'deploy/Caddyfile'
-              - 'deploy/postgres-init.sql'
 
       - id: build-matrix
         shell: bash
         run: |
-          FORCE_ALL="${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all == 'true' }}"
+          FORCE_ALL="${{ github.event_name == 'workflow_dispatch' && inputs.build_all == 'true' }}"
           SERVICES=()
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.admin }}" == "true" ]] && SERVICES+=('{"name":"admin","dir":"00-admin","port":"8000","compose":"admin-service"}')
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.logistics }}" == "true" ]] && SERVICES+=('{"name":"logistics","dir":"01-logistics","port":"8001","compose":"logistics-service"}')
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.tasks }}" == "true" ]] && SERVICES+=('{"name":"tasks","dir":"02-tasks","port":"8002","compose":"tasks-service"}')
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.finance }}" == "true" ]] && SERVICES+=('{"name":"finance","dir":"03-finance","port":"8003","compose":"finance-service"}')
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.hr }}" == "true" ]] && SERVICES+=('{"name":"hr","dir":"04-hr","port":"8004","compose":"hr-service"}')
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.crm }}" == "true" ]] && SERVICES+=('{"name":"crm","dir":"05-crm","port":"8005","compose":"crm-service"}')
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.legal }}" == "true" ]] && SERVICES+=('{"name":"legal","dir":"06-legal","port":"8006","compose":"legal-service"}')
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.analytics }}" == "true" ]] && SERVICES+=('{"name":"analytics","dir":"07-analytics","port":"8007","compose":"analytics-service"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.admin }}" == "true" ]] && SERVICES+=('{"name":"admin","dir":"00-admin","port":"8000"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.logistics }}" == "true" ]] && SERVICES+=('{"name":"logistics","dir":"01-logistics","port":"8001"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.tasks }}" == "true" ]] && SERVICES+=('{"name":"tasks","dir":"02-tasks","port":"8002"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.finance }}" == "true" ]] && SERVICES+=('{"name":"finance","dir":"03-finance","port":"8003"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.hr }}" == "true" ]] && SERVICES+=('{"name":"hr","dir":"04-hr","port":"8004"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.crm }}" == "true" ]] && SERVICES+=('{"name":"crm","dir":"05-crm","port":"8005"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.legal }}" == "true" ]] && SERVICES+=('{"name":"legal","dir":"06-legal","port":"8006"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.analytics }}" == "true" ]] && SERVICES+=('{"name":"analytics","dir":"07-analytics","port":"8007"}')
 
           if [ ${#SERVICES[@]} -eq 0 ]; then
             echo "matrix=[]" >> "$GITHUB_OUTPUT"
@@ -128,7 +115,6 @@ jobs:
             SERVICE_DIR=${{ matrix.svc.dir }}
             SERVICE_PORT=${{ matrix.svc.port }}
           tags: |
-            ${{ env.IMAGE_PREFIX }}-${{ matrix.svc.name }}:latest
             ${{ env.IMAGE_PREFIX }}-${{ matrix.svc.name }}:${{ github.sha }}
           cache-from: type=gha,scope=svc-${{ matrix.svc.name }}
           cache-to: type=gha,mode=max,scope=svc-${{ matrix.svc.name }}
@@ -136,7 +122,7 @@ jobs:
   # 3. Build & Push Next.js Web Frontend to GHCR
   build-web:
     needs: detect-changes
-    if: needs.detect-changes.outputs.web == 'true' || (github.event_name == 'workflow_dispatch' && inputs.deploy_all == 'true')
+    if: needs.detect-changes.outputs.web == 'true' || (github.event_name == 'workflow_dispatch' && inputs.build_all == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -154,46 +140,6 @@ jobs:
           build-args: |
             NEXT_PUBLIC_BASE_DOMAIN=${{ vars.BASE_DOMAIN || 'uyol.app' }}
           tags: |
-            ${{ env.IMAGE_PREFIX }}-web:latest
             ${{ env.IMAGE_PREFIX }}-web:${{ github.sha }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
-
-  # 4. Zero-Downtime Auto-Deploy to AWS EC2 via SSH
-  deploy-ec2:
-    needs: [detect-changes, build-backend, build-web]
-    if: always() && (needs.build-backend.result == 'success' || needs.build-backend.result == 'skipped') && (needs.build-web.result == 'success' || needs.build-web.result == 'skipped')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check if AWS EC2 secrets are configured
-        id: check-secrets
-        env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-        run: |
-          if [ -z "$EC2_HOST" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "INFO: EC2_HOST secret is not set yet. Images were built & pushed to GHCR; skipping SSH deploy until EC2 is configured (see DEPLOY_AWS.md)."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Deploy updated containers on AWS EC2
-        if: steps.check-secrets.outputs.configured == 'true'
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER || 'ubuntu' }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          port: ${{ secrets.EC2_PORT || 22 }}
-          script: |
-            set -e
-            cd /opt/uyol-erp
-            git fetch origin main
-            git reset --hard origin/main
-
-            echo "${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-            docker compose --env-file .env.prod -f docker-compose.prod.yml pull
-            docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
-            docker image prune -f
-            docker compose --env-file .env.prod -f docker-compose.prod.yml ps
