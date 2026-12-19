@@ -22,7 +22,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { BASE_DOMAIN, apiFetch } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { triggerNotificationsRefresh } from "@/components/NotificationsCenter";
 
 export function AccountManagementView({
@@ -57,7 +57,6 @@ export function AccountManagementView({
   // Create Owner Modal (Super Admin ONLY)
   const [showCreateOwner, setShowCreateOwner] = useState(false);
   const [ownerCompany, setOwnerCompany] = useState("");
-  const [ownerSubdomain, setOwnerSubdomain] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [ownerPersonalEmail, setOwnerPersonalEmail] = useState("");
@@ -137,7 +136,6 @@ export function AccountManagementView({
         method: "POST",
         body: JSON.stringify({
           company_name: ownerCompany,
-          subdomain: ownerSubdomain,
           full_name: ownerName,
           email: ownerEmail,
           personal_email: ownerPersonalEmail,
@@ -152,7 +150,6 @@ export function AccountManagementView({
         role: "Şirkət Sahibkarı (Owner)",
       });
       setOwnerCompany("");
-      setOwnerSubdomain("");
       setOwnerName("");
       setOwnerEmail("");
       setOwnerPersonalEmail("");
@@ -480,11 +477,6 @@ export function AccountManagementView({
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-medium text-[#1E1E1E]">{acc.company_name}</div>
-                    {acc.subdomain && (
-                      <div className="text-[10.5px] font-mono text-[#1E1E1E] bg-[#DDF32C]/40 px-1.5 py-0.5 rounded inline-block mt-0.5">
-                        {acc.subdomain}.{BASE_DOMAIN}
-                      </div>
-                    )}
                     <div className="text-[11px] text-[#555555]">
                       {acc.department} {acc.position ? `· ${acc.position}` : ""}
                     </div>
@@ -890,37 +882,11 @@ export function AccountManagementView({
               </p>
               <input
                 value={ownerCompany}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setOwnerCompany(val);
-                  if (!ownerSubdomain) {
-                    const auto = val.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32);
-                    setOwnerSubdomain(auto);
-                  }
-                }}
+                onChange={(e) => setOwnerCompany(e.target.value)}
                 placeholder="Şirkətin adı (məs: AB Logistics MMC) *"
                 className="uyol-input w-full px-3 py-2"
                 required
               />
-              <div>
-                <label className="block text-[11px] font-semibold text-[#555555] mb-1">
-                  Şirkət Subdomain-i (avtomatik işləyəcək)
-                </label>
-                <div className="flex items-center">
-                  <input
-                    value={ownerSubdomain}
-                    onChange={(e) =>
-                      setOwnerSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
-                    }
-                    placeholder="ab-logistics"
-                    className="uyol-input flex-1 px-3 py-2 rounded-r-none font-mono"
-                    required
-                  />
-                  <span className="px-3 py-2 bg-[#1E1E1E] text-[#DDF32C] text-[12px] font-mono font-semibold rounded-r-[10px] border border-[#1E1E1E]">
-                    .{BASE_DOMAIN}
-                  </span>
-                </div>
-              </div>
               <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Sahibkarın Ad Soyadı *" className="uyol-input w-full px-3 py-2" required />
               <input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="Sahibkarın Korporativ E-poçtu *" className="uyol-input w-full px-3 py-2" required />
               <input type="email" value={ownerPersonalEmail} onChange={(e) => setOwnerPersonalEmail(e.target.value)} placeholder="Sahibkarın Şəxsi E-poçtu (şifrə yeniləmə üçün)" className="uyol-input w-full px-3 py-2" />

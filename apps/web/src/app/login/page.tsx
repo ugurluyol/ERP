@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Building2, CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, X } from "lucide-react";
 import { UYolLogo } from "@/design-system/UYolLogo";
-import { BASE_DOMAIN, apiFetch, getCurrentSubdomain, setAuthToken } from "@/lib/api";
+import { apiFetch, setAuthToken } from "@/lib/api";
 
 const DEMO_ACCOUNTS = [
   { label: "Platforma Baş Admini (Sahibkar yaradır)", email: "admin@uyol.az", pass: "Admin123!", badge: "Super Admin" },
@@ -20,15 +20,6 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [tenantInfo, setTenantInfo] = useState<any>(null);
-
-  useEffect(() => {
-    const sub = getCurrentSubdomain();
-    const qs = sub ? `?subdomain=${encodeURIComponent(sub)}` : "";
-    apiFetch<any>(`/api/v1/auth/tenant-info${qs}`)
-      .then((info) => setTenantInfo(info))
-      .catch(() => {});
-  }, []);
 
   // Forgot password modal (Owner-approved flow for employees)
   const [showForgot, setShowForgot] = useState(false);
@@ -133,13 +124,6 @@ export default function LoginPage() {
       <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
         <div className="w-full max-w-md bg-[#FCFCFC] rounded-[16px] border border-[#E6E6E6] shadow-sm p-7 space-y-5">
           <div>
-            {tenantInfo?.subdomain && tenantInfo.subdomain !== "admin" && tenantInfo.found && (
-              <div className="mb-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[11px] font-bold">
-                <Building2 className="w-3.5 h-3.5" />
-                <span>{tenantInfo.company_name}</span>
-                <span className="opacity-75 font-mono">· {tenantInfo.subdomain}.{BASE_DOMAIN}</span>
-              </div>
-            )}
             <h2 className="text-[22px] font-bold text-[#1E1E1E]">Sistemə Daxil Olun</h2>
             <p className="text-[12.5px] text-[#555555] mt-1">
               Sizə təqdim edilmiş korporativ e-poçt və şifrənizi daxil edin.

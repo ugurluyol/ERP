@@ -1,6 +1,6 @@
 const USE_GATEWAY = process.env.NEXT_PUBLIC_USE_GATEWAY === "true";
 
-export const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || "uyol.app";
+export const APP_HOST = process.env.NEXT_PUBLIC_APP_HOST || "erp.uyol.app";
 export const ADMIN_API_BASE = process.env.NEXT_PUBLIC_ADMIN_API_URL || (USE_GATEWAY ? "/svc/admin" : "http://127.0.0.1:8000");
 export const API_BASE = process.env.NEXT_PUBLIC_LOGISTICS_API_URL || (USE_GATEWAY ? "/svc/logistics" : "http://127.0.0.1:8001");
 export const TASKS_API_BASE = process.env.NEXT_PUBLIC_TASKS_API_URL || (USE_GATEWAY ? "/svc/tasks" : "http://127.0.0.1:8002");
@@ -9,16 +9,6 @@ export const HR_API_BASE = process.env.NEXT_PUBLIC_HR_API_URL || (USE_GATEWAY ? 
 export const CRM_API_BASE = process.env.NEXT_PUBLIC_CRM_API_URL || (USE_GATEWAY ? "/svc/crm" : "http://127.0.0.1:8005");
 export const LEGAL_API_BASE = process.env.NEXT_PUBLIC_LEGAL_API_URL || (USE_GATEWAY ? "/svc/legal" : "http://127.0.0.1:8006");
 export const ANALYTICS_API_BASE = process.env.NEXT_PUBLIC_ANALYTICS_API_URL || (USE_GATEWAY ? "/svc/analytics" : "http://127.0.0.1:8007");
-
-export function getCurrentSubdomain(): string {
-  if (typeof window === "undefined") return "";
-  const host = window.location.hostname.toLowerCase();
-  const suffix = `.${BASE_DOMAIN.toLowerCase()}`;
-  if (host.endsWith(suffix)) {
-    return host.slice(0, -suffix.length).split(".")[0] || "";
-  }
-  return "";
-}
 
 export const AUTH_TOKEN_KEY = "uyol_auth_token";
 

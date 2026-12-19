@@ -28,7 +28,8 @@ AsyncSessionLocal = async_sessionmaker(bind=engine, class_=AsyncSession, expire_
 
 
 def schema_args() -> dict:
-    return {"schema": "crm"} if config.is_postgres else {}
+    # Dedicated per-service DB (uyol_crm): keep tables in `public` schema for FK & DDL compatibility.
+    return {}
 
 
 async def init_db() -> None:

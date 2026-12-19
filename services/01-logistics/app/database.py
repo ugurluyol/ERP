@@ -28,7 +28,10 @@ AsyncSessionLocal = async_sessionmaker(bind=engine, class_=AsyncSession, expire_
 
 
 def schema_args(schema_name: str = "logistics") -> dict:
-    return {"schema": schema_name} if config.is_postgres else {}
+    # Each microservice has its own dedicated PostgreSQL database (uyol_logistics),
+    # so tables live in the default `public` schema (keeps ForeignKeys & ALTER TABLE DDL portable).
+    _ = schema_name
+    return {}
 
 
 async def init_db() -> None:

@@ -134,11 +134,7 @@ def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, An
         "tenant_id": u.tenant_id,
         "company_name": u.company_name,
         "subdomain": u.subdomain or "",
-        "portal_url": (
-            f"{config.url_scheme}://{u.subdomain}.{config.base_domain}"
-            if u.subdomain
-            else config.frontend_base_url
-        ),
+        "portal_url": config.frontend_base_url.rstrip("/"),
         "full_name": u.full_name,
         "email": u.email,
         "personal_email": u.personal_email or "",
@@ -189,11 +185,7 @@ async def _issue_invite_and_email(
         )
     )
     target_email = (override_email or user.email).strip().lower()
-    is_local_frontend = "localhost" in config.frontend_base_url or "127.0.0.1" in config.frontend_base_url
-    if not is_local_frontend and user.subdomain:
-        base_url = f"{config.url_scheme}://{user.subdomain}.{config.base_domain}"
-    else:
-        base_url = config.frontend_base_url.rstrip("/")
+    base_url = config.frontend_base_url.rstrip("/")
     action_url = f"{base_url}/set-password?token={raw_token}"
     subject, body_text, delivery_status, delivery_error = send_password_setup_email(
         recipient_email=target_email,
@@ -1381,22 +1373,18 @@ async def create_owner_account(
     if dup:
         raise HTTPException(status_code=409, detail="Bu e-poçt ünvanı ilə hesab artıq mövcuddur.")
 
-    slug = _clean_subdomain(body.subdomain) if body.subdomain.strip() else _clean_subdomain(body.company_name)
-    slug = slug[:36] or "company"
-    if slug in RESERVED_SUBDOMAINS:
-        raise HTTPException(status_code=400, detail=f"'{slug}' sistem tərəfindən qorunan subdomain adıdır. Başqa ad seçin.")
-    dup_sub = (
-        await db.execute(select(AdminUserAccount.id).where(AdminUserAccount.subdomain == slug))
-    ).first()
-    if dup_sub:
-        raise HTTPException(status_code=409, detail=f"'{slug}.{config.base_domain}' subdomain-i artıq başqa şirkət tərəfindən istifadə olunur.")
-
+    slug = _clean_subdomain(body.company_name)[:36] or "company"
     new_tenant_id = config.default_tenant_id if slug in ("uyol", "u-yol") else f"tenant-{slug}"
+    dup_tenant = (
+        await db.execute(select(AdminUserAccount.id).where(AdminUserAccount.tenant_id == new_tenant_id))
+    ).first()
+    if dup_tenant and new_tenant_id != config.default_tenant_id:
+        new_tenant_id = f"{new_tenant_id}-{int(_utcnow().timestamp())}"
 
     owner_user = AdminUserAccount(
         tenant_id=new_tenant_id,
         company_name=body.company_name.strip(),
-        subdomain=slug,
+        subdomain="",
         full_name=body.full_name.strip(),
         email=email,
         personal_email=body.personal_email.strip().lower() or email,
