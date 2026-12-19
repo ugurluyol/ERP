@@ -7,3 +7,4 @@ CREATE DATABASE uyol_hr;
 CREATE DATABASE uyol_crm;
 CREATE DATABASE uyol_legal;
 CREATE DATABASE uyol_analytics;
+CREATE DATABASE uyol_email;

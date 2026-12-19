@@ -41,6 +41,8 @@ services:
       CRM_SERVICE_URL: http://crm-service:8005
       LEGAL_SERVICE_URL: http://legal-service:8006
       ANALYTICS_SERVICE_URL: http://analytics-service:8007
+      EMAIL_SERVICE_URL: http://email-service:8008
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       # Optional SMTP (enable later when email server / Amazon SES is ready)
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -220,6 +222,42 @@ services:
       postgres:
         condition: service_healthy
 
+  # Servis 8: Korporativ E-mail — mail.uyol.app (IMAP 993 / SMTP 587) (:8008)
+  email-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-email:${EMAIL_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or EMAIL_IMAGE_TAG must be set}}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 08-email
+        SERVICE_PORT: 8008
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_email
+      CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-mail.uyol.app}
+      MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
+      MAIL_IMAP_SSL: ${MAIL_IMAP_SSL:-true}
+      MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-mail.uyol.app}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-true}
+      MAIL_DEFAULT_DOMAIN: ${MAIL_DEFAULT_DOMAIN:-uyol.app}
+      MAIL_SERVER_MX: ${MAIL_SERVER_MX:-mail.uyol.app}
+      MAIL_CREDENTIAL_SECRET: ${MAIL_CREDENTIAL_SECRET:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
+      MAIL_PROVISIONER_TYPE: ${MAIL_PROVISIONER_TYPE:-manual}
+      MAIL_PROVISIONER_URL: ${MAIL_PROVISIONER_URL:-https://mail.uyol.app}
+      MAIL_PROVISIONER_API_KEY: ${MAIL_PROVISIONER_API_KEY:-}
+      MAIL_PROVISIONER_USER: ${MAIL_PROVISIONER_USER:-}
+      MAIL_PROVISIONER_PASSWORD: ${MAIL_PROVISIONER_PASSWORD:-}
+    volumes:
+      - email_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Frontend: Next.js 15 Standalone Web Platform (:3000)
   # NOTE: NEXT_PUBLIC_* env vars are baked into the JS bundle at Docker BUILD time.
   # Changing APP_HOST requires rebuilding the web image (CI rebuild or `deploy.sh --build deploy web`).
@@ -274,3 +312,4 @@ volumes:
   crm_storage:
   legal_storage:
   analytics_storage:
+  email_storage:

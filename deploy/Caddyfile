@@ -33,6 +33,9 @@
 	handle_path /svc/analytics/* {
 		reverse_proxy analytics-service:8007
 	}
+	handle_path /svc/email/* {
+		reverse_proxy email-service:8008
+	}
 
 	# Next.js Frontend (default)
 	handle {

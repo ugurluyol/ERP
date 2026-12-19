@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select, text
@@ -40,8 +41,40 @@ ALL_ERP_SERVICES = [
     {"id": "crm", "label": "5. CRM & Sosial Media"},
     {"id": "legal", "label": "6. Hüquq & Gömrük"},
     {"id": "analytics", "label": "7. Statistika & BI"},
+    {"id": "email", "label": "8. E-mail (mail.uyol.app)"},
 ]
 ALL_SERVICE_IDS = [s["id"] for s in ALL_ERP_SERVICES]
+
+
+async def _sync_email_service(
+    user: AdminUserAccount,
+    *,
+    event: str,
+    raw_password: str | None = None,
+) -> dict[str, Any]:
+    """Best-effort sync of account / password to 08-email (mail.uyol.app) so 1 ERP login unlocks Webmail."""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.post(
+                f"{config.email_service_url.rstrip('/')}/api/v1/email/internal/sync-account",
+                headers={"X-Internal-Sync-Secret": config.internal_sync_secret},
+                json={
+                    "event": event,
+                    "tenant_id": user.tenant_id,
+                    "user_id": user.id,
+                    "company_name": user.company_name,
+                    "full_name": user.full_name,
+                    "email": user.email,
+                    "role_code": user.role_code,
+                    "raw_password": raw_password,
+                    "is_active": user.status != "suspended",
+                },
+            )
+            if r.status_code < 300:
+                return r.json()
+    except Exception:
+        pass
+    return {"synced": False}
 
 
 def _utcnow() -> datetime:
@@ -116,9 +149,13 @@ def _serialize_role(r: AdminRole) -> dict[str, Any]:
 
 
 def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, Any]:
-    allowed = u.custom_allowed_services if (u.custom_allowed_services and len(u.custom_allowed_services) > 0) else (
-        role.allowed_services if role else ["logistics", "tasks"]
+    allowed = list(
+        u.custom_allowed_services
+        if (u.custom_allowed_services and len(u.custom_allowed_services) > 0)
+        else (role.allowed_services if role else ["logistics", "tasks", "email"])
     )
+    if "email" not in allowed:
+        allowed.append("email")
     if u.role_code in ("super_admin", "owner"):
         allowed = list(ALL_SERVICE_IDS)
     perms = {
@@ -824,6 +861,7 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
         tenant_id=user.tenant_id,
     )
     await db.commit()
+    await _sync_email_service(user, event="login_sync", raw_password=body.password)
     return {"access_token": token, "token_type": "bearer", "user": _serialize_user(user, role)}
 
 
@@ -911,6 +949,7 @@ async def set_password_from_link(body: SetPasswordRequest, request: Request, db:
         tenant_id=user.tenant_id,
     )
     await db.commit()
+    await _sync_email_service(user, event="password_updated", raw_password=body.new_password)
     return {
         "activated": True,
         "access_token": access_token,
@@ -1274,6 +1313,7 @@ async def change_password(
         tenant_id=user.tenant_id,
     )
     await db.commit()
+    await _sync_email_service(user, event="password_updated", raw_password=body.new_password)
     return {"changed": True}
 
 
@@ -1415,10 +1455,12 @@ async def create_owner_account(
         path="/api/v1/auth/accounts/owner",
     )
     await db.commit()
+    mail_sync = await _sync_email_service(owner_user, event="account_created")
     return {
         "account": _serialize_user(owner_user, owner_role),
         "invite_url": invite_url,
         "email_delivery_status": outbox.delivery_status,
+        "mailbox_sync": mail_sync,
     }
 
 
@@ -1479,10 +1521,12 @@ async def create_employee_account(
         tenant_id=actor.tenant_id,
     )
     await db.commit()
+    mail_sync = await _sync_email_service(emp_user, event="account_created")
     return {
         "account": _serialize_user(emp_user, target_role),
         "invite_url": invite_url,
         "email_delivery_status": outbox.delivery_status,
+        "mailbox_sync": mail_sync,
     }
 
 

@@ -33,6 +33,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Mail,
   Megaphone,
   Menu,
   MessageCircle,
@@ -61,6 +62,7 @@ import {
   ANALYTICS_API_BASE,
   API_BASE,
   CRM_API_BASE,
+  EMAIL_API_BASE,
   FINANCE_API_BASE,
   HR_API_BASE,
   LEGAL_API_BASE,
@@ -148,6 +150,7 @@ import {
   AnalyticsDataExplorerView,
   AnalyticsExportStudioView,
 } from "@/analytics/AnalyticsExportAndExplorerViews";
+import { EmailHeaderShortcut, EmailWorkspaceView } from "@/email/EmailWorkspace";
 
 export default function UYolErpPlatformApp() {
   const router = useRouter();
@@ -369,6 +372,13 @@ export default function UYolErpPlatformApp() {
     { id: "explorer", label: "Bütün Datalar (Cədvəllər)", icon: Table2 },
   ];
 
+  // Servis 8: Korporativ E-mail (:8008) — Native U YOL Webmail (mail.uyol.app) + Company Domains
+  const emailTabs = [
+    { id: "inbox", label: "Poçt Qutusu (Webmail)", icon: Mail },
+    { id: "templates", label: "Şablonlar & İmza", icon: FileText },
+    { id: "domains", label: "Domenlər & Poçt Qutuları", icon: Globe2 },
+  ];
+
   const activeTitle =
     activeService === "admin"
       ? `Admin · ${adminTabs.find((t) => t.id === activeTab)?.label || "Statistika"}`
@@ -386,7 +396,9 @@ export default function UYolErpPlatformApp() {
                   ? `Hüquq & Gömrük · ${legalTabs.find((t) => t.id === activeTab)?.label || "Hüquq İcmal"}`
                   : activeService === "analytics"
                     ? `Statistika & Analitika · ${analyticsTabs.find((t) => t.id === activeTab)?.label || "Əsas Ekran"}`
-                    : `${selectedPlannedSvc?.order}. ${selectedPlannedSvc?.name}`;
+                    : activeService === "email"
+                      ? `Korporativ E-mail · ${emailTabs.find((t) => t.id === activeTab)?.label || "Poçt Qutusu"}`
+                      : `${selectedPlannedSvc?.order}. ${selectedPlannedSvc?.name}`;
 
   if (!authChecked) {
     return (
@@ -759,6 +771,39 @@ export default function UYolErpPlatformApp() {
             </div>
             )}
 
+            {/* Servis 8: Korporativ E-mail (mail.uyol.app) (:8008) */}
+            {canAccessService("email") && (
+            <div>
+              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                8. E-mail (mail.uyol.app) (:8008)
+              </div>
+              <nav className="space-y-1">
+                {emailTabs.map((t) => {
+                  const Icon = t.icon;
+                  const isActive = activeService === "email" && activeTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => {
+                        setActiveService("email");
+                        setActiveTab(t.id);
+                        setMobileMenu(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                        isActive
+                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{t.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+            )}
+
             {/* Digər Servislər (Yol Xəritəsi) */}
             <div>
               <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#999999] uppercase">
@@ -892,6 +937,15 @@ export default function UYolErpPlatformApp() {
               <span>Statistika API (:8007/docs)</span>
               <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
             </a>
+            <a
+              href={`${EMAIL_API_BASE}/docs`}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full flex items-center justify-between px-3 py-1.5 rounded-[8px] bg-white/5 hover:bg-white/10 text-[#F2F2F2]"
+            >
+              <span>E-mail API (:8008/docs)</span>
+              <ExternalLink className="w-3 h-3 text-[#DDF32C]" />
+            </a>
           </div>
         </div>
       </aside>
@@ -934,6 +988,14 @@ export default function UYolErpPlatformApp() {
                 </button>
               </>
             )}
+
+            {/* Corporate Email Quick Shortcut (mail.uyol.app live unread count) */}
+            <EmailHeaderShortcut
+              onOpenEmail={() => {
+                setActiveService("email");
+                setActiveTab("inbox");
+              }}
+            />
 
             {/* Notifications Bell (Platform-Wide, Live Badge & Owner Approval Actions) */}
             <NotificationsBell
@@ -1132,6 +1194,8 @@ export default function UYolErpPlatformApp() {
               {activeTab === "export" && <AnalyticsExportStudioView onNotify={notify} />}
               {activeTab === "explorer" && <AnalyticsDataExplorerView onNotify={notify} />}
             </>
+          ) : activeService === "email" ? (
+            <EmailWorkspaceView activeTab={activeTab} currentUser={currentUser} onNotify={notify} />
           ) : selectedPlannedSvc ? (
             <div className="uyol-card p-10 max-w-2xl mx-auto text-center space-y-4">
               <div className="inline-flex px-3 py-1 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[11.5px] font-semibold">

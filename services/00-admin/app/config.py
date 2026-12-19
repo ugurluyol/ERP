@@ -23,6 +23,8 @@ class AdminServiceConfig(BaseSettings):
     crm_service_url: str = "http://127.0.0.1:8005"
     legal_service_url: str = "http://127.0.0.1:8006"
     analytics_service_url: str = "http://127.0.0.1:8007"
+    email_service_url: str = "http://127.0.0.1:8008"
+    internal_sync_secret: str = "uyol-internal-sync-change-in-prod"
     frontend_base_url: str = "http://localhost:3000"
     base_domain: str = "uyol.app"
     url_scheme: str = "https"

@@ -64,6 +64,10 @@ jobs:
               - 'services/07-analytics/**'
               - 'shared/**'
               - 'deploy/Dockerfile.service'
+            email:
+              - 'services/08-email/**'
+              - 'shared/**'
+              - 'deploy/Dockerfile.service'
             web:
               - 'apps/web/**'
               - 'deploy/Dockerfile.web'
@@ -81,6 +85,7 @@ jobs:
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.crm }}" == "true" ]] && SERVICES+=('{"name":"crm","dir":"05-crm","port":"8005"}')
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.legal }}" == "true" ]] && SERVICES+=('{"name":"legal","dir":"06-legal","port":"8006"}')
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.analytics }}" == "true" ]] && SERVICES+=('{"name":"analytics","dir":"07-analytics","port":"8007"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.email }}" == "true" ]] && SERVICES+=('{"name":"email","dir":"08-email","port":"8008"}')
 
           if [ ${#SERVICES[@]} -eq 0 ]; then
             echo "matrix=[]" >> "$GITHUB_OUTPUT"

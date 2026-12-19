@@ -51,6 +51,7 @@ APP_SERVICES=(
   "crm-service"
   "legal-service"
   "analytics-service"
+  "email-service"
   "web"
 )
 
@@ -68,7 +69,7 @@ Usage:
 Services (short or full names):
   admin (admin-service), logistics (logistics-service), tasks (tasks-service),
   finance (finance-service), hr (hr-service), crm (crm-service),
-  legal (legal-service), analytics (analytics-service), web, caddy, all
+  legal (legal-service), analytics (analytics-service), email (email-service), web, caddy, all
 
 Options:
   --dry-run      Print every action without changing containers, DB, or release history
@@ -98,6 +99,7 @@ normalize_service() {
     crm|crm-service)             printf 'crm-service' ;;
     legal|legal-service)         printf 'legal-service' ;;
     analytics|analytics-service) printf 'analytics-service' ;;
+    email|email-service)         printf 'email-service' ;;
     web)                         printf 'web' ;;
     caddy)                       printf 'caddy' ;;
     all)                         printf 'all' ;;
@@ -120,6 +122,7 @@ service_tag_var() {
     crm-service)       printf 'CRM_IMAGE_TAG' ;;
     legal-service)     printf 'LEGAL_IMAGE_TAG' ;;
     analytics-service) printf 'ANALYTICS_IMAGE_TAG' ;;
+    email-service)     printf 'EMAIL_IMAGE_TAG' ;;
     web)               printf 'WEB_IMAGE_TAG' ;;
     *)                 printf '' ;;
   esac
@@ -135,6 +138,7 @@ service_image_suffix() {
     crm-service)       printf 'crm' ;;
     legal-service)     printf 'legal' ;;
     analytics-service) printf 'analytics' ;;
+    email-service)     printf 'email' ;;
     web)               printf 'web' ;;
     *)                 printf '' ;;
   esac
@@ -151,6 +155,7 @@ service_ci_paths() {
     crm-service)       printf 'services/05-crm shared deploy/Dockerfile.service' ;;
     legal-service)     printf 'services/06-legal shared deploy/Dockerfile.service' ;;
     analytics-service) printf 'services/07-analytics shared deploy/Dockerfile.service' ;;
+    email-service)     printf 'services/08-email shared deploy/Dockerfile.service' ;;
     web)               printf 'apps/web deploy/Dockerfile.web' ;;
     *)                 printf '' ;;
   esac
