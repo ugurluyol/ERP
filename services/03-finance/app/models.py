@@ -32,6 +32,8 @@ class FinanceSettings(Base):
     low_margin_threshold_pct: Mapped[Decimal] = mapped_column(ExactMoney, default=Decimal("12.0000"))
     pod_invoice_policy: Mapped[str] = mapped_column(String(16), default="warn")  # warn | block | none
     default_fuel_norm_l_100km: Mapped[Decimal] = mapped_column(ExactMoney, default=Decimal("30.0000"))
+    monthly_fixed_overhead_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=Decimal("8500.0000"))
+    customs_brokerage_revenue_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
@@ -106,6 +108,13 @@ class FinanceTripCard(Base):
     vehicle_plate: Mapped[str] = mapped_column(String(48), default="")
     driver_name: Mapped[str] = mapped_column(String(140), default="")
 
+    # Multi-company / Holding / Cash-desk split, Partner-truck profit share & Manager commission
+    company_entity: Mapped[str] = mapped_column(String(100), default="U YOL Logistics MMC")
+    ownership_kind: Mapped[str] = mapped_column(String(20), default="oz")  # oz | ortaq | kenar
+    partner_share_pct: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    manager_name: Mapped[str] = mapped_column(String(120), default="")
+    manager_commission_pct: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+
     trip_date: Mapped[date] = mapped_column(Date, default=date.today)
     pod_uploaded: Mapped[bool] = mapped_column(Boolean, default=False)
     pod_document_ref: Mapped[str] = mapped_column(String(160), default="")
@@ -166,6 +175,9 @@ class FinanceInvoice(Base):
 
     issue_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
     due_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    cmr_submitted_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    payment_term_days_after_cmr: Mapped[int] = mapped_column(Integer, default=0)
+    groupage_split_label: Mapped[str] = mapped_column(String(140), default="")
 
     currency: Mapped[str] = mapped_column(String(10), default="AZN")
     exchange_rate_snapshot: Mapped[Decimal] = mapped_column(ExactRate, nullable=False, default=ONE)

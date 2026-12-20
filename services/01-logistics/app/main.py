@@ -20,6 +20,7 @@ from app.routers.core import router as core_router
 from app.routers.governance import router as governance_router
 from app.routers.operations import router as ops_router
 from app.routers.shipments import router as shipments_router
+from app.routers.tir_carnets import router as tir_router
 from app.routers.vehicles import router as vehicles_router
 from app.seed import seed_logistics_data
 from uyol_sdk.currency import currency_service
@@ -32,6 +33,7 @@ LOGISTICS_ENTITY_TABLES = {
     "wms_items": "logistics_wms_items",
     "carrier_rates": "logistics_carrier_rates",
     "drivers": "logistics_drivers",
+    "tir_carnets": "logistics_tir_carnets",
     "exceptions": "logistics_exceptions",
     "audit_logs": "logistics_audit_logs",
 }
@@ -73,6 +75,7 @@ app.include_router(governance_router)
 app.include_router(vehicles_router)
 app.include_router(shipments_router)
 app.include_router(ops_router)
+app.include_router(tir_router)
 app.include_router(
     create_dynamic_columns_router(
         service_name="01-logistics",

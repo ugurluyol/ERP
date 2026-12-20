@@ -315,3 +315,29 @@ class TableViewPreference(Base):
     hidden_columns: Mapped[list] = mapped_column(JSON, default=list)
     column_order: Mapped[list] = mapped_column(JSON, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsTirCarnet(Base):
+    """TIR Carnet kitabçalarının beynəlxalq yükdaşıma dövriyyəsi (Anbar → Sürücü → Reys → Qaytarılıb → ABADA / İtib)."""
+
+    __tablename__ = "logistics_tir_carnets"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "carnet_no", name="uq_log_tenant_tir_no"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    carnet_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    pages_count: Mapped[int] = mapped_column(Integer, default=14)  # 6 | 14 | 20 vərəq
+    valid_until: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="anbar")  # anbar | sur | reys | qay | done | itib
+    driver_name: Mapped[str] = mapped_column(String(120), default="")
+    vehicle_plate: Mapped[str] = mapped_column(String(48), default="")
+    shipment_code: Mapped[str] = mapped_column(String(40), default="")
+    lost_note: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    history: Mapped[list] = mapped_column(JSON, default=list)
+    custom_fields: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

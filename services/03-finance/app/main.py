@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import config
 from app.database import AsyncSessionLocal, engine, get_db, init_db
+from app.routers.company_pnl import router as company_pnl_router
 from app.routers.counterparties import router as counterparties_router
 from app.routers.dashboard import router as dashboard_router
 from app.routers.fleet_finance import router as fleet_router
@@ -85,6 +86,7 @@ async def health():
 
 
 app.include_router(dashboard_router)
+app.include_router(company_pnl_router)
 app.include_router(trip_pnl_router)
 app.include_router(counterparties_router)
 app.include_router(invoices_router)

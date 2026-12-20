@@ -43,6 +43,7 @@ ALL_ERP_SERVICES = [
     {"id": "legal", "label": "6. Hüquq & Gömrük"},
     {"id": "analytics", "label": "7. Statistika & BI"},
     {"id": "email", "label": "8. E-mail (mail.uyol.app)"},
+    {"id": "road", "label": "9. Road (Situasiya Reysləri)"},
 ]
 ALL_SERVICE_IDS = [s["id"] for s in ALL_ERP_SERVICES]
 
@@ -145,6 +146,7 @@ def _serialize_role(r: AdminRole) -> dict[str, Any]:
         "can_view_audit_logs": r.can_view_audit_logs,
         "can_export_data": r.can_export_data,
         "can_manage_schema": r.can_manage_schema,
+        "can_view_trips_readonly": bool(getattr(r, "can_view_trips_readonly", False)),
         "is_system": r.is_system,
     }
 
@@ -166,6 +168,7 @@ def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, An
         "can_view_audit_logs": bool(role.can_view_audit_logs) if role else (u.role_code in ("super_admin", "owner")),
         "can_export_data": bool(role.can_export_data) if role else True,
         "can_manage_schema": bool(role.can_manage_schema) if role else (u.role_code in ("super_admin", "owner")),
+        "can_view_trips_readonly": bool(getattr(role, "can_view_trips_readonly", False)) if role else False,
     }
     return {
         "id": u.id,
@@ -662,6 +665,7 @@ class RoleCreateRequest(BaseModel):
     can_view_audit_logs: bool = False
     can_export_data: bool = True
     can_manage_schema: bool = False
+    can_view_trips_readonly: bool = False
 
 
 class RoleUpdateRequest(BaseModel):
@@ -673,6 +677,7 @@ class RoleUpdateRequest(BaseModel):
     can_view_audit_logs: Optional[bool] = None
     can_export_data: Optional[bool] = None
     can_manage_schema: Optional[bool] = None
+    can_view_trips_readonly: Optional[bool] = None
 
 
 RESERVED_SUBDOMAINS = {"www", "api", "mail", "smtp", "imap", "pop", "ftp", "ns1", "ns2", "cdn", "static", "admin"}
@@ -1660,6 +1665,7 @@ async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), d
         can_view_audit_logs=body.can_view_audit_logs,
         can_export_data=body.can_export_data,
         can_manage_schema=body.can_manage_schema,
+        can_view_trips_readonly=body.can_view_trips_readonly,
         is_system=False,
     )
     db.add(r)
@@ -1680,10 +1686,30 @@ async def update_role(
         raise HTTPException(status_code=404, detail="Rol tapılmadı.")
     if r.code == "super_admin" and actor.role_code != "super_admin":
         raise HTTPException(status_code=403, detail="Super Admin rolunu dəyişmək olmaz.")
+    diffs: dict[str, dict[str, Any]] = {}
     for k, v in body.model_dump(exclude_none=True).items():
         if k == "allowed_services":
             v = [s for s in v if s in ALL_SERVICE_IDS]
-        setattr(r, k, v)
+        old_val = getattr(r, k, None)
+        if old_val != v:
+            diffs[k] = {"old": old_val, "new": v}
+            setattr(r, k, v)
+    if diffs:
+        db.add(
+            AdminAuditLog(
+                tenant_id=actor.tenant_id,
+                source_service="00-admin",
+                actor_name=actor.full_name,
+                actor_role=actor.role_code,
+                action="UPDATE",
+                entity_type="Rol (RBAC)",
+                entity_ref=r.code,
+                summary=f"Rol yeniləndi: {r.name} ({r.code})",
+                http_method="PATCH",
+                path=f"/api/v1/auth/roles/{role_id}",
+                field_diffs=diffs,
+            )
+        )
     await db.commit()
     await db.refresh(r)
     return _serialize_role(r)

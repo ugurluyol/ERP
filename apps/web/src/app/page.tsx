@@ -6,6 +6,7 @@ import {
   Award,
   BarChart3,
   Bell,
+  BookOpen,
   Briefcase,
   Building2,
   Cake,
@@ -14,6 +15,7 @@ import {
   CheckCircle2,
   Clock,
   Coins,
+  Compass,
   CreditCard,
   Database,
   Download,
@@ -38,7 +40,9 @@ import {
   Package,
   PhoneCall,
   PieChart,
+  PlusCircle,
   Receipt,
+  Route,
   Scale,
   Settings2,
   ShieldAlert,
@@ -89,6 +93,7 @@ import {
   FinanceDashboardView,
   FinanceTripPnlView,
 } from "@/finance/FinanceDashboardAndTrips";
+import { FinanceCompanyPnlView } from "@/finance/FinanceCompanyPnlView";
 import {
   FinanceArApView,
   FinanceInvoicesView,
@@ -109,6 +114,7 @@ import {
   HrPayrollView,
   HrRecruitmentAndSafetyView,
 } from "@/hr/HrOperationsViews";
+import { HrPayrollExtendedPanel } from "@/hr/HrPayrollExtendedPanel";
 import { HrContractsView } from "@/hr/HrDocumentsAndContractsViews";
 import { HrBirthdaysView } from "@/hr/HrBirthdaysView";
 import {
@@ -133,12 +139,15 @@ import {
   LegalCustomsView,
   LegalPermitsView,
 } from "@/legal/LegalCustomsAndCasesViews";
+import { LegalDamageAndSigningView } from "@/legal/LegalDamageAndSigningView";
 import { AnalyticsDashboardView } from "@/analytics/AnalyticsDashboardView";
 import {
   AnalyticsDataExplorerView,
   AnalyticsExportStudioView,
 } from "@/analytics/AnalyticsExportAndExplorerViews";
 import { EmailHeaderShortcut, EmailWorkspaceView } from "@/email/EmailWorkspace";
+import { LogisticsTirCarnetWorkspace } from "@/logistics/TirCarnetWorkspace";
+import { RoadWorkspace } from "@/road/RoadWorkspace";
 
 export default function UYolErpPlatformApp() {
   const router = useRouter();
@@ -292,6 +301,7 @@ export default function UYolErpPlatformApp() {
     { id: "shipments", label: "Daşımalar & Deadline", icon: Package },
     { id: "expenses", label: "Əlavə Xərclər", icon: Receipt },
     { id: "vehicles", label: "Nəqliyyat Vasitələri (TIR)", icon: Truck },
+    { id: "tir", label: "TIR Carnet", icon: BookOpen },
     ...(!hrEnabled ? [{ id: "drivers", label: "Sürücülər", icon: Users }] : []),
     { id: "consolidation", label: "Yük Birləşdirmə & Dispetçer", icon: Layers },
     { id: "wms", label: "Anbar (WMS)", icon: Warehouse },
@@ -312,9 +322,10 @@ export default function UYolErpPlatformApp() {
     { id: "settings", label: "Parametrlər", icon: Settings2 },
   ];
 
-  // Servis 3: Maliyyə Servisi (:8003) — 7 1C-grade financial screens
+  // Servis 3: Maliyyə Servisi (:8003) — 8 1C-grade financial screens
   const financeTabs = [
     { id: "dashboard", label: "Maliyyə Paneli", icon: Wallet },
+    { id: "company_pnl", label: "Şirkət P&L & Paylar", icon: BarChart3 },
     { id: "trips", label: "Reys Rentabelliyi (P&L)", icon: TrendingUp },
     { id: "invoices", label: "Fakturalar & e-Qaimə", icon: FileText },
     { id: "arap", label: "Debitor / Kreditor & Akt", icon: Scale },
@@ -347,7 +358,7 @@ export default function UYolErpPlatformApp() {
     { id: "activities", label: "Aktivliklər & SLA", icon: PhoneCall },
   ];
 
-  // Servis 6: Hüquq & Gömrük (:8006) — 7 Legal, Document Vault, Templates, E-İmza & DGK Customs modules
+  // Servis 6: Hüquq & Gömrük (:8006) — 8 Legal, Document Vault, Templates, E-İmza, Zərər Aktı & DGK Customs modules
   const legalTabs = [
     { id: "dashboard", label: "Hüquq İcmal", icon: Scale },
     { id: "documents", label: "Sənəd Arxivi & E-İmza", icon: FolderArchive },
@@ -355,7 +366,8 @@ export default function UYolErpPlatformApp() {
     { id: "customs", label: "Gömrük (DGK)", icon: Globe2 },
     { id: "contracts", label: "Kommersiya Müqavilələri", icon: FileSignature },
     { id: "claims", label: "Yük İddiaları (CMR)", icon: Gavel },
-    { id: "permits", label: "DOZVOL & İcazələr", icon: ShieldAlert },
+    { id: "damage_signing", label: "Zərər Aktı & İmza", icon: ShieldAlert },
+    { id: "permits", label: "DOZVOL & İcazələr", icon: ShieldCheck },
   ];
 
   // Servis 7: Statistika & Analitika (:8007) — Customizable BI Dashboard, Charts & Selective Excel/PDF Export
@@ -372,12 +384,25 @@ export default function UYolErpPlatformApp() {
     { id: "domains", label: "Domenlər & Poçt Qutuları", icon: Globe2 },
   ];
 
+  // Servis 9: Road (:8009) — Situasiya Əsaslı Reys, TIR Carnet & Avtopark
+  const roadTabs = [
+    { id: "home", label: "Ana səhifə", icon: Compass },
+    { id: "yeni", label: "Yeni reys", icon: PlusCircle },
+    { id: "reysler", label: "Reyslər", icon: Route },
+    { id: "tir", label: "TIR Carnet", icon: BookOpen },
+    { id: "avtopark", label: "Avtopark", icon: Truck },
+    { id: "mesajlar", label: "Mesajlar", icon: MessageCircle },
+    { id: "soraqca", label: "Soraqçalar", icon: Settings2 },
+  ];
+
   const activeTitle =
     activeService === "admin"
       ? `Admin · ${adminTabs.find((t) => t.id === activeTab)?.label || "Statistika"}`
       : activeService === "logistics"
         ? `Lojistika · ${logisticsTabs.find((t) => t.id === activeTab)?.label || "İcmal"}`
-        : activeService === "tasks"
+        : activeService === "road"
+          ? `Road · ${roadTabs.find((t) => t.id === activeTab)?.label || "Ana səhifə"}`
+          : activeService === "tasks"
           ? `Tapşırıqlar · ${tasksTabs.find((t) => t.id === activeTab)?.label || "Kanban"}`
           : activeService === "finance"
             ? `Maliyyə · ${financeTabs.find((t) => t.id === activeTab)?.label || "Maliyyə Paneli"}`
@@ -497,6 +522,39 @@ export default function UYolErpPlatformApp() {
                         key={t.id}
                         onClick={() => {
                           setActiveService("logistics");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
+            {/* 4. Road (Situasiya Əsaslı Reyslər) */}
+            {canAccessService("road") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  Road
+                </div>
+                <nav className="space-y-1">
+                  {roadTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "road" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("road");
                           setActiveTab(t.id);
                           setMobileMenu(false);
                         }}
@@ -849,6 +907,7 @@ export default function UYolErpPlatformApp() {
               {activeTab === "vehicles" && (
                 <VehiclesWorkspace hrEnabled={hrEnabled} onNotify={notify} />
               )}
+              {activeTab === "tir" && <LogisticsTirCarnetWorkspace onNotify={notify} />}
               {activeTab === "drivers" && !hrEnabled && <DriversWorkspace onNotify={notify} />}
               {activeTab === "consolidation" && <ConsolidationAndDispatchWorkspace />}
               {activeTab === "wms" && (
@@ -877,6 +936,7 @@ export default function UYolErpPlatformApp() {
                   }}
                 />
               )}
+              {activeTab === "company_pnl" && <FinanceCompanyPnlView role={financeRole} onNotify={notify} />}
               {activeTab === "trips" && <FinanceTripPnlView role={financeRole} onNotify={notify} />}
               {activeTab === "invoices" && <FinanceInvoicesView role={financeRole} onNotify={notify} />}
               {activeTab === "arap" && <FinanceArApView role={financeRole} onNotify={notify} />}
@@ -908,7 +968,12 @@ export default function UYolErpPlatformApp() {
               {activeTab === "contracts" && <HrContractsView onNotify={notify} />}
               {activeTab === "attendance" && <HrAttendanceView onNotify={notify} />}
               {activeTab === "leaves" && <HrLeavesView onNotify={notify} />}
-              {activeTab === "payroll" && <HrPayrollView onNotify={notify} />}
+              {activeTab === "payroll" && (
+                <div className="space-y-6">
+                  <HrPayrollView onNotify={notify} />
+                  <HrPayrollExtendedPanel onNotify={notify} />
+                </div>
+              )}
               {activeTab === "recruitment" && <HrRecruitmentAndSafetyView onNotify={notify} />}
             </>
           ) : activeService === "crm" ? (
@@ -943,6 +1008,7 @@ export default function UYolErpPlatformApp() {
               {activeTab === "customs" && <LegalCustomsView onNotify={notify} />}
               {activeTab === "contracts" && <LegalCommercialContractsView onNotify={notify} />}
               {activeTab === "claims" && <LegalClaimsView onNotify={notify} />}
+              {activeTab === "damage_signing" && <LegalDamageAndSigningView onNotify={notify} />}
               {activeTab === "permits" && <LegalPermitsView onNotify={notify} />}
             </>
           ) : activeService === "analytics" ? (
@@ -961,6 +1027,14 @@ export default function UYolErpPlatformApp() {
             </>
           ) : activeService === "email" ? (
             <EmailWorkspaceView activeTab={activeTab} currentUser={currentUser} onNotify={notify} />
+          ) : activeService === "road" ? (
+            <RoadWorkspace
+              activeTab={activeTab}
+              onSelectTab={(tb) => setActiveTab(tb)}
+              userName={currentUser?.full_name || "Dispetçer"}
+              readOnly={Boolean(currentUser?.permissions?.can_view_trips_readonly)}
+              onNotify={notify}
+            />
           ) : selectedPlannedSvc ? (
             <div className="uyol-card p-10 max-w-2xl mx-auto text-center space-y-4">
               <div className="inline-flex px-3 py-1 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[11.5px] font-semibold">

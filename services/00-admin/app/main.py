@@ -198,6 +198,7 @@ class IngestLogRequest(BaseModel):
     http_method: str = "POST"
     path: str = ""
     details: dict[str, Any] = Field(default_factory=dict)
+    field_diffs: dict[str, Any] = Field(default_factory=dict)
     ip_address: str = "127.0.0.1"
 
 
@@ -447,6 +448,7 @@ async def list_admin_logs(
                 "http_method": r.http_method,
                 "path": r.path,
                 "details": r.details or {},
+                "field_diffs": r.field_diffs or {},
                 "ip_address": r.ip_address,
                 "created_at": r.created_at.isoformat() if r.created_at else "",
             }

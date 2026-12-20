@@ -107,6 +107,13 @@ class CustomsDeclaration(Base):
     status: Mapped[str] = mapped_column(String(24), default="preparing")  # preparing|submitted|inspection|released|held
     submitted_date: Mapped[date] = mapped_column(Date, default=date.today)
     released_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    # Standalone Commercial Customs Brokerage Service Income (feeds into Company P&L)
+    is_standalone_brokerage: Mapped[bool] = mapped_column(Boolean, default=False)
+    service_fee_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    service_cost_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    service_profit_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
@@ -131,6 +138,10 @@ class CommercialContract(Base):
     auto_renew: Mapped[bool] = mapped_column(Boolean, default=True)
     status: Mapped[str] = mapped_column(String(24), default="active")  # draft|under_review|active|terminated
     esign_status: Mapped[str] = mapped_column(String(32), default="pending_signature")
+    our_role: Mapped[str] = mapped_column(String(24), default="İcraçı")  # İcraçı | Sifarişçi
+    sign_prepared_at: Mapped[str] = mapped_column(String(32), default="")
+    sign_downloaded_at: Mapped[str] = mapped_column(String(32), default="")
+    sign_uploaded_at: Mapped[str] = mapped_column(String(32), default="")
     document_id: Mapped[str] = mapped_column(String(64), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -195,4 +206,37 @@ class LegalAuditLog(Base):
     entity_ref: Mapped[str] = mapped_column(String(120), default="")
     summary: Mapped[str] = mapped_column(String(400), nullable=False)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class LegalDamageProtocol(Base):
+    """Bilingual (AZ/EN) Cargo Damage Protocol (Zərər Aktı) — Seal, Tent, Damage Types, Damaged Packages & Printable Act."""
+
+    __tablename__ = "legal_damage_protocols"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    protocol_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
+    shipment_code: Mapped[str] = mapped_column(String(48), index=True, default="")
+    contract_ref: Mapped[str] = mapped_column(String(80), default="")
+    cmr_number: Mapped[str] = mapped_column(String(64), default="")
+    vehicle_plate: Mapped[str] = mapped_column(String(48), default="")
+    driver_name: Mapped[str] = mapped_column(String(120), default="")
+    receiver_company: Mapped[str] = mapped_column(String(200), default="")
+    incident_date: Mapped[str] = mapped_column(String(20), default="")
+    incident_time: Mapped[str] = mapped_column(String(16), default="")
+    location: Mapped[str] = mapped_column(String(180), default="")
+
+    seal_number: Mapped[str] = mapped_column(String(64), default="")
+    seal_status: Mapped[str] = mapped_column(String(24), default="tam")  # tam | zədələnib
+    tent_status: Mapped[str] = mapped_column(String(24), default="qaydasında")  # qaydasında | zədə
+    actual_pcs: Mapped[int] = mapped_column(Integer, default=0)
+    actual_kg: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    # ["mex", "nem", "oks", "qab", "cat"]
+    damage_types: Mapped[list] = mapped_column(JSON, default=list)
+    # [{pkg: "P-12", desc: "Qutu əzilib", kg: 45}]
+    damaged_items: Mapped[list] = mapped_column(JSON, default=list)
+    total_damaged_kg: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

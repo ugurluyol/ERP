@@ -48,6 +48,9 @@ class HrEmployee(Base):
 
     base_salary_azn: Mapped[Decimal] = mapped_column(ExactMoney, nullable=False, default=Decimal("1200.0000"))
     salary_currency: Mapped[str] = mapped_column(String(10), default="AZN")
+    # Pay model: 'monthly_salary' (office) | 'trip_based' (drivers: route trip fees minus trip advances)
+    pay_model: Mapped[str] = mapped_column(String(24), default="monthly_salary")
+    manager_commission_pct: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
     bank_iban: Mapped[str] = mapped_column(String(64), default="")
     annual_leave_balance_days: Mapped[int] = mapped_column(Integer, default=21)
 
@@ -162,6 +165,9 @@ class HrPayrollRecord(Base):
 
     base_salary_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
     trip_bonus_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    manager_profit_share_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    trip_fees_total_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    trip_advances_paid_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
     overtime_pay_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
     per_diem_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)  # tax-exempt business trip allowance
     deductions_fines_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
@@ -172,6 +178,11 @@ class HrPayrollRecord(Base):
     unemployment_employee_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
     income_tax_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
     net_payable_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+
+    # Partial payment installments: [{date, amount_azn, method, note}]
+    partial_payments: Mapped[list] = mapped_column(JSON, default=list)
+    paid_total_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
+    remaining_payable_azn: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
 
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|approved|paid
     notes: Mapped[str] = mapped_column(String(240), default="")

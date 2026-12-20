@@ -36,6 +36,9 @@
 	handle_path /svc/email/* {
 		reverse_proxy email-service:8008
 	}
+	handle_path /svc/road/* {
+		reverse_proxy road-service:8009
+	}
 
 	# Next.js Frontend (default)
 	handle {

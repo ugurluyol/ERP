@@ -17,6 +17,7 @@ from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.routers.documents_and_contracts import router as docs_contracts_router
 from app.routers.employees import router as employees_router
 from app.routers.operations import router as operations_router
+from app.routers.payroll_extended import router as payroll_extended_router
 from app.seed import seed_hr_data
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 
@@ -78,6 +79,7 @@ async def health():
 app.include_router(employees_router)
 app.include_router(operations_router)
 app.include_router(docs_contracts_router)
+app.include_router(payroll_extended_router)
 app.include_router(
     create_dynamic_columns_router(
         service_name="04-hr",

@@ -247,6 +247,16 @@ export function AccountManagementView({
     }
   };
 
+  const toggleRoleTripRo = async (role: any) => {
+    const next = !role.can_view_trips_readonly;
+    await apiFetch(`/api/v1/auth/roles/${role.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ can_view_trips_readonly: next }),
+    });
+    onNotify(`${role.name}: Reyslərə yalnız baxış (${next ? "aktiv" : "deaktiv"}) yeniləndi.`);
+    loadAll();
+  };
+
   const toggleRoleService = async (role: any, svcId: string) => {
     const cur: string[] = role.allowed_services || [];
     const next = cur.includes(svcId) ? cur.filter((x) => x !== svcId) : [...cur, svcId];
@@ -576,6 +586,9 @@ export function AccountManagementView({
                       {s.label.split(".")[0]}. {s.id}
                     </th>
                   ))}
+                  <th className="px-3 py-3 text-center whitespace-nowrap" title="Reyslərə yalnız baxış (redaktə qadağan)">
+                    👁 Yalnız baxış
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ECECF2]">
@@ -602,6 +615,17 @@ export function AccountManagementView({
                         </td>
                       );
                     })}
+                    <td className="px-3 py-3 text-center">
+                      <button
+                        disabled={r.code === "super_admin" || r.code === "owner"}
+                        onClick={() => toggleRoleTripRo(r)}
+                        className={`px-2 py-1 rounded-[6px] text-[10.5px] font-bold cursor-pointer disabled:opacity-50 ${
+                          r.can_view_trips_readonly ? "bg-amber-100 text-amber-900 border border-amber-300" : "bg-[#EFEFF5] text-[#777]"
+                        }`}
+                      >
+                        {r.can_view_trips_readonly ? "Yalnız baxış" : "Tam"}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

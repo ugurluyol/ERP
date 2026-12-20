@@ -489,7 +489,7 @@ export function AuditLogsWorkspace() {
       {/* Filters */}
       <div className="uyol-card p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {["ALL", "00-admin", "01-logistics", "02-tasks"].map((sv) => (
+          {["ALL", "00-admin", "01-logistics", "09-road", "03-finance", "04-hr", "06-legal"].map((sv) => (
             <button
               key={sv}
               onClick={() => setServiceFilter(sv)}
@@ -558,7 +558,18 @@ export function AuditLogsWorkspace() {
                     </span>
                   </td>
                   <td className="px-4 py-2.5 whitespace-nowrap font-medium">{l.entity_type}</td>
-                  <td className="px-4 py-2.5 text-[#333333]">{l.summary}</td>
+                  <td className="px-4 py-2.5 text-[#333333]">
+                    <div>{l.summary}</div>
+                    {l.field_diffs && Object.keys(l.field_diffs).length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {Object.entries(l.field_diffs).map(([k, v]: [string, any]) => (
+                          <span key={k} className="px-1.5 py-0.5 rounded bg-[#F2F2F7] border border-[#E5E7EB] text-[10px] font-mono text-[#1E1E1E]">
+                            {k}: <span className="text-red-600 line-through">{String(v?.old ?? "—")}</span> → <span className="text-emerald-700 font-bold">{String(v?.new ?? "—")}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </td>
                   <SchemaTdCells schema={logsSchema} rowId={l.id} className="px-4 py-2.5" />
                   <td className="px-4 py-2.5 whitespace-nowrap">
                     <span className="inline-flex items-center gap-1 text-[10.5px] text-[#666666]">

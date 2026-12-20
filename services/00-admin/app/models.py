@@ -70,6 +70,7 @@ class AdminAuditLog(Base):
     http_method: Mapped[str] = mapped_column(String(12), default="POST")
     path: Mapped[str] = mapped_column(String(240), default="")
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+    field_diffs: Mapped[dict] = mapped_column(JSON, default=dict)  # {field: {"old": ..., "new": ...}}
     ip_address: Mapped[str] = mapped_column(String(64), default="127.0.0.1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
@@ -99,6 +100,7 @@ class AdminRole(Base):
     can_view_audit_logs: Mapped[bool] = mapped_column(Boolean, default=False)
     can_export_data: Mapped[bool] = mapped_column(Boolean, default=True)
     can_manage_schema: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_trips_readonly: Mapped[bool] = mapped_column(Boolean, default=False)  # trip_ro: view trips without editing
     is_system: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 

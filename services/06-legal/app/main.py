@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import config
 from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.routers.customs_and_cases import router as customs_cases_router
+from app.routers.damage_and_signing import router as damage_signing_router
 from app.routers.documents_and_templates import router as docs_templates_router
 from app.seed import seed_legal_data
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
@@ -25,6 +26,7 @@ LEGAL_ENTITY_TABLES = {
     "legal_customs": "legal_customs_declarations",
     "legal_contracts": "legal_commercial_contracts",
     "legal_claims": "legal_claims",
+    "legal_damage_protocols": "legal_damage_protocols",
     "legal_permits": "legal_permits",
 }
 
@@ -72,6 +74,7 @@ async def health():
 
 app.include_router(docs_templates_router)
 app.include_router(customs_cases_router)
+app.include_router(damage_signing_router)
 app.include_router(
     create_dynamic_columns_router(
         service_name="06-legal",
