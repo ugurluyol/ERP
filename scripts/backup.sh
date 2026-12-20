@@ -83,12 +83,16 @@ if [[ -z "${POSTGRES_PASSWORD:-}" ]]; then
 fi
 
 run_compose() {
+  local fallback_tag="${IMAGE_TAG:-}"
+  if [[ -z "$fallback_tag" ]]; then
+    fallback_tag="$(git -C "$APP_DIR" rev-parse HEAD 2>/dev/null || printf 'bootstrap')"
+  fi
   local args=(--env-file "$ENV_FILE")
   if [[ -f "$CURRENT_ENV_FILE" ]]; then
     args+=(--env-file "$CURRENT_ENV_FILE")
   fi
   args+=(-f "$COMPOSE_FILE")
-  docker compose "${args[@]}" "$@"
+  IMAGE_TAG="$fallback_tag" docker compose "${args[@]}" "$@"
 }
 
 if [[ "$DRY_RUN" == "false" ]]; then
