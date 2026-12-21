@@ -27,6 +27,15 @@ class AdminServiceConfig(BaseSettings):
     internal_sync_secret: str = "uyol-internal-sync-change-in-prod"
     bootstrap_admin_email: str = "admin@uyol.app"
     bootstrap_admin_password: str = ""
+    # Live mail.uyol.app IMAP Authentication (Primary Source of Truth for login credentials)
+    mail_auth_enabled: bool = True
+    mail_imap_host: str = "mail.uyol.app"
+    mail_imap_port: int = 993
+    mail_imap_ssl: bool = True
+    mail_auth_allow_local_fallback: bool = True
+    # Comma-separated emails on mail.uyol.app that map to platform tiers on first IMAP login
+    super_admin_emails: str = ""
+    business_admin_emails: str = ""
     frontend_base_url: str = "http://localhost:3000"
     base_domain: str = "uyol.app"
     url_scheme: str = "https"

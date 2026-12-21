@@ -71,6 +71,7 @@ export function AccountManagementView({
   const [empDept, setEmpDept] = useState("Əməliyyat");
   const [empPos, setEmpPos] = useState("");
   const [empRole, setEmpRole] = useState("dispatcher");
+  const [empInitialPw, setEmpInitialPw] = useState("");
   const [empServices, setEmpServices] = useState<string[]>([]);
 
   // New Role form
@@ -174,24 +175,33 @@ export function AccountManagementView({
           department: empDept,
           position: empPos,
           role_code: empRole,
+          initial_password: empInitialPw.trim(),
           custom_allowed_services: empServices,
         }),
       });
       setShowCreateEmp(false);
-      setLatestInvite({
-        name: res.account.full_name,
-        email: res.account.email,
-        url: res.invite_url,
-        role: res.account.role_name,
-      });
+      if (res.invite_url) {
+        setLatestInvite({
+          name: res.account.full_name,
+          email: res.account.email,
+          url: res.invite_url,
+          role: res.account.role_name,
+        });
+      }
       setEmpName("");
       setEmpEmail("");
       setEmpPersonalEmail("");
       setEmpPhone("+994 ");
       setEmpPos("");
+      setEmpInitialPw("");
       setEmpServices([]);
       await loadAll();
-      onNotify(`Əməkdaş hesabı yaradıldı və şifrə təyin etmə linki ${res.account.email} ünvanına göndərildi!`);
+      const mbStatus = res.mailbox_sync?.provision_status || "linked";
+      onNotify(
+        res.invite_url
+          ? `Əməkdaş (user) yaradıldı, şifrə linki göndərildi və mail.uyol.app sinxronu başladıldı (${mbStatus}).`
+          : `Əməkdaş (user) və paralel mail.uyol.app e-poçtu aktivləşdirildi (${mbStatus}).`
+      );
     } catch (e: any) {
       onNotify(`Xəta: ${e?.message}`);
     }
@@ -358,28 +368,23 @@ export function AccountManagementView({
                 : "MƏNİM HESABIM & TƏHLÜKƏSİZLİK"}
           </div>
           <h2 className="text-[20px] font-bold text-white mt-0.5">
-            Hesab İdarəetməsi, Rollar və Dəvət Linkləri
+            Hesab İdarəetməsi, Vəzifə Rolları və mail.uyol.app Girişi
           </h2>
           <p className="text-[12px] text-[#CCCCCC] mt-0.5">
-            Açıq qeydiyyat bağlıdır. Həm Sahibkar, həm də Əməkdaş hesabı yaradıldıqda e-poçta birdəfəlik şifrə təyin etmə linki göndərilir.
+            Giriş hesabları <b>mail.uyol.app</b> üzərindən doğrulanır. Şirkət (<b>business</b>) hesabları yalnız əsas admin paneldən açılır; ERP daxilində yalnız <b>user</b> səviyyəli əməkdaş hesabları (paralel e-poçtla) və vəzifə rolları yaradılır.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {canManageOwners && (
-            <button
-              onClick={() => setShowCreateOwner(true)}
-              className="uyol-btn-primary px-4 py-2 text-[12.5px] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Building2 className="w-4 h-4" /> + Yeni Sahibkar Hesabı
-            </button>
-          )}
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="px-3 py-1.5 rounded-[10px] bg-white/10 text-[11px] text-[#DDF32C] font-semibold">
+            Auth: mail.uyol.app (IMAP SSL)
+          </span>
           {canManageEmployees && (
             <button
               onClick={() => setShowCreateEmp(true)}
-              className={`${canManageOwners ? "bg-white/10 hover:bg-white/20 text-white" : "uyol-btn-primary"} px-4 py-2 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer`}
+              className="uyol-btn-primary px-4 py-2 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <UserPlus className="w-4 h-4" /> + Yeni Əməkdaş Hesabı
+              <UserPlus className="w-4 h-4" /> + Yeni Əməkdaş (User) &amp; E-poçt
             </button>
           )}
         </div>
@@ -479,7 +484,18 @@ export function AccountManagementView({
               {accounts.map((acc) => (
                 <tr key={acc.id} className={acc.status === "suspended" ? "opacity-55 bg-red-50/40" : "hover:bg-[#F7F7FB]"}>
                   <td className="px-4 py-3">
-                    <div className="font-semibold text-[#1E1E1E]">{acc.full_name}</div>
+                    <div className="font-semibold text-[#1E1E1E] flex items-center gap-1.5">
+                      <span>{acc.full_name}</span>
+                      <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase ${
+                        acc.account_tier === "super_admin"
+                          ? "bg-[#1E1E1E] text-[#DDF32C]"
+                          : acc.account_tier === "business"
+                            ? "bg-[#DDF32C] text-[#1E1E1E]"
+                            : "bg-[#EFEFF5] text-[#555555]"
+                      }`}>
+                        {acc.account_tier || "user"}
+                      </span>
+                    </div>
                     <div className="text-[11px] font-mono text-[#555555]">{acc.email}</div>
                     {acc.personal_email && (
                       <div className="text-[10.5px] font-mono text-emerald-800">Şəxsi: {acc.personal_email}</div>
@@ -928,25 +944,32 @@ export function AccountManagementView({
         <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
           <form onSubmit={handleCreateEmployee} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-lg overflow-hidden">
             <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
-              <h4 className="text-[14.5px] font-semibold">Yeni Əməkdaş Hesabı Yarat</h4>
+              <h4 className="text-[14.5px] font-semibold">Yeni Əməkdaş (User) Hesabı &amp; Paralel E-poçt Yarat</h4>
               <button type="button" onClick={() => setShowCreateEmp(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-3 text-[12.5px]">
               <p className="text-[11.5px] text-[#555555]">
-                Qeyd olunan e-poçt ünvanına <b>şifrə təyin etmə linki</b> göndəriləcək; əməkdaş linkə basaraq öz şifrəsini seçib daxil olacaq.
+                ERP üzərindən yalnız <b>user</b> səviyyəli əməkdaş yaradılır və paralel olaraq <b>mail.uyol.app</b> poçt qutusu açılır. İlkin şifrə yazsanız dərhal aktivləşir; boş saxlasanız şəxsi e-poçta şifrə təyin etmə linki gedir.
               </p>
               <div className="grid grid-cols-2 gap-2.5">
                 <input value={empName} onChange={(e) => setEmpName(e.target.value)} placeholder="Ad Soyad *" className="uyol-input px-3 py-2" required />
-                <input type="email" value={empEmail} onChange={(e) => setEmpEmail(e.target.value)} placeholder="Korporativ E-poçt *" className="uyol-input px-3 py-2" required />
+                <input type="email" value={empEmail} onChange={(e) => setEmpEmail(e.target.value)} placeholder="Korporativ E-poçt (ad@uyol.app) *" className="uyol-input px-3 py-2" required />
               </div>
-              <div>
+              <div className="grid grid-cols-2 gap-2.5">
                 <input
                   type="email"
                   value={empPersonalEmail}
                   onChange={(e) => setEmpPersonalEmail(e.target.value)}
-                  placeholder="Şəxsi E-poçt (məs: ad.soyad@gmail.com — şifrə yeniləmə linki bura gedir) *"
-                  className="uyol-input w-full px-3 py-2"
+                  placeholder="Şəxsi E-poçt (şifrə yeniləmə üçün) *"
+                  className="uyol-input px-3 py-2"
                   required
+                />
+                <input
+                  type="password"
+                  value={empInitialPw}
+                  onChange={(e) => setEmpInitialPw(e.target.value)}
+                  placeholder="İlkin şifrə (istəyə bağlı, min 8 simvol)"
+                  className="uyol-input px-3 py-2"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2.5">

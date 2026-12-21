@@ -1001,8 +1001,8 @@ async def internal_sync_account(
     prov_detail = "Qeydə alındı."
     if body.raw_password:
         mb.encrypted_password = encrypt_secret(body.raw_password)
-        if body.event == "password_updated":
-            if mb.provision_status == "provisioned":
+        if body.event in ("password_updated", "account_created"):
+            if body.event == "password_updated" and mb.provision_status == "provisioned":
                 res = await sync_password_on_server(email_address=email_addr, new_password=body.raw_password)
             else:
                 res = await provision_mailbox_on_server(
@@ -1014,9 +1014,9 @@ async def internal_sync_account(
             mb.provision_status = res.status
             mb.provision_message = res.message[:290]
             prov_detail = res.message
-        elif body.event == "login_sync" and mb.provision_status == "manual_pending":
-            mb.provision_status = "linked"
-            mb.provision_message = "ERP giriş şifrəsi Webmail ilə sinxron edildi."
+        elif body.event == "login_sync":
+            mb.provision_status = "provisioned"
+            mb.provision_message = "mail.uyol.app girişi ilə təsdiqləndi və Webmail sinxron edildi."
             prov_detail = mb.provision_message
 
     db.add(

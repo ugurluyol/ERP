@@ -45,6 +45,14 @@ services:
       INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@uyol.app}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      # Live mail.uyol.app IMAP Authentication (Primary Source of Truth for login)
+      MAIL_AUTH_ENABLED: ${MAIL_AUTH_ENABLED:-true}
+      MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-mail.uyol.app}
+      MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
+      MAIL_IMAP_SSL: ${MAIL_IMAP_SSL:-true}
+      MAIL_AUTH_ALLOW_LOCAL_FALLBACK: ${MAIL_AUTH_ALLOW_LOCAL_FALLBACK:-true}
+      SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS:-admin@uyol.app}
+      BUSINESS_ADMIN_EMAILS: ${BUSINESS_ADMIN_EMAILS:-}
       # Optional SMTP (enable later when email server / Amazon SES is ready)
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

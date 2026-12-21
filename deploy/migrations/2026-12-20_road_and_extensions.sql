@@ -7,10 +7,13 @@
 SELECT 'CREATE DATABASE uyol_road OWNER uyol'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'uyol_road')\gexec
 
--- 2. Admin (00-admin): field-level audit diffs + trip_ro read-only permission
+-- 2. Admin (00-admin): field-level audit diffs + trip_ro read-only permission + mail.uyol.app account_tier
 \connect uyol_admin
 ALTER TABLE IF EXISTS admin_audit_logs ADD COLUMN IF NOT EXISTS field_diffs JSON DEFAULT '{}'::json;
 ALTER TABLE IF EXISTS admin_roles ADD COLUMN IF NOT EXISTS can_view_trips_readonly BOOLEAN DEFAULT FALSE;
+ALTER TABLE IF EXISTS admin_user_accounts ADD COLUMN IF NOT EXISTS account_tier VARCHAR(24) DEFAULT 'user';
+UPDATE admin_user_accounts SET account_tier = 'super_admin' WHERE role_code = 'super_admin';
+UPDATE admin_user_accounts SET account_tier = 'business' WHERE role_code = 'owner';
 
 -- 3. Finance (03-finance): Company P&L overhead/brokerage, multi-entity/partner/manager rules, CMR due date & groupage label
 \connect uyol_finance

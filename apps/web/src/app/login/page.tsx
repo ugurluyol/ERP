@@ -75,10 +75,10 @@ export default function LoginPage() {
               <ShieldCheck className="w-3.5 h-3.5" /> QAPALI KORPORATİV GİRİŞ (YALNIZ DƏVƏT İLƏ)
             </span>
             <h1 className="text-[28px] lg:text-[34px] font-bold leading-tight text-white">
-              8 Mikroservisli Lojistika ERP İdarəetmə Mərkəzi
+              10 Mikroservisli Lojistika ERP İdarəetmə Mərkəzi
             </h1>
             <p className="text-[13.5px] text-[#CCCCCC] leading-relaxed">
-              Sistemdə açıq qeydiyyat yoxdur. Şirkət sahibkarları əsas admin paneldən, əməkdaş hesabları isə şirkət sahibkarı tərəfindən yaradılır və şifrə e-poçta göndərilən birdəfəlik linklə təyin edilir.
+              Giriş birbaşa <b>mail.uyol.app</b> korporativ mail serveriniz üzərindən doğrulanır. Şirkət (business) hesabları əsas admin paneldən, əməkdaş (user) hesabları və vəzifə rolları isə ERP daxilindən idarə olunur.
             </p>
           </div>
         </div>
@@ -103,9 +103,9 @@ export default function LoginPage() {
       <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
         <div className="w-full max-w-md bg-[#FCFCFC] rounded-[16px] border border-[#E6E6E6] shadow-sm p-7 space-y-5">
           <div>
-            <h2 className="text-[22px] font-bold text-[#1E1E1E]">Sistemə Daxil Olun</h2>
+            <h2 className="text-[22px] font-bold text-[#1E1E1E]">mail.uyol.app ilə Daxil Olun</h2>
             <p className="text-[12.5px] text-[#555555] mt-1">
-              Sizə təqdim edilmiş korporativ e-poçt və şifrənizi daxil edin.
+              <b>mail.uyol.app</b> korporativ e-poçt ünvanınız və şifrənizlə daxil olun.
             </p>
           </div>
 

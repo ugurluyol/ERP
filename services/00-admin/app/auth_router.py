@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+import imaplib
 import re
 import secrets
+import ssl
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -46,6 +49,50 @@ ALL_ERP_SERVICES = [
     {"id": "road", "label": "9. Road (Situasiya Reysləri)"},
 ]
 ALL_SERVICE_IDS = [s["id"] for s in ALL_ERP_SERVICES]
+
+
+def _parse_email_set(raw: str, extra: str = "") -> set[str]:
+    out: set[str] = set()
+    for part in f"{raw},{extra}".split(","):
+        cleaned = part.strip().lower()
+        if cleaned and "@" in cleaned:
+            out.add(cleaned)
+    return out
+
+
+def _verify_imap_credentials_sync(email_addr: str, password: str) -> tuple[bool, str]:
+    """Verify email + password directly against mail.uyol.app IMAP (993 SSL)."""
+    host = (config.mail_imap_host or "mail.uyol.app").strip()
+    port = int(config.mail_imap_port or 993)
+    conn = None
+    try:
+        if config.mail_imap_ssl:
+            ctx = ssl.create_default_context()
+            conn = imaplib.IMAP4_SSL(host, port, ssl_context=ctx, timeout=10)
+        else:
+            conn = imaplib.IMAP4(host, port, timeout=10)
+        conn.login(email_addr, password)
+        try:
+            conn.logout()
+        except Exception:
+            pass
+        return True, "ok"
+    except imaplib.IMAP4.error as exc:
+        return False, f"imap_rejected: {exc}"
+    except Exception as exc:
+        return False, f"imap_unreachable: {exc}"
+    finally:
+        if conn is not None:
+            try:
+                conn.shutdown()
+            except Exception:
+                pass
+
+
+async def _verify_mail_server_login(email_addr: str, password: str) -> tuple[bool, str]:
+    if not config.mail_auth_enabled or not config.mail_imap_host:
+        return False, "mail_auth_disabled"
+    return await asyncio.to_thread(_verify_imap_credentials_sync, email_addr, password)
 
 
 async def _sync_email_service(
@@ -182,8 +229,10 @@ def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, An
         "phone": u.phone,
         "department": u.department,
         "position": u.position,
+        "account_tier": getattr(u, "account_tier", None) or ("super_admin" if u.role_code == "super_admin" else "business" if u.role_code == "owner" else "user"),
         "role_code": u.role_code,
         "role_name": role.name if role else u.role_code,
+        "mail_auth_host": config.mail_imap_host if config.mail_auth_enabled else "",
         "allowed_services": allowed,
         "custom_allowed_services": u.custom_allowed_services or [],
         "permissions": perms,
@@ -641,7 +690,19 @@ class CreateEmployeeRequest(BaseModel):
     department: str = "Əməliyyat"
     position: str = ""
     role_code: str = "dispatcher"
+    initial_password: str = ""  # Optional: if set, activates & opens mail.uyol.app mailbox immediately in parallel
     custom_allowed_services: list[str] = Field(default_factory=list)
+
+
+class InternalMailAccountSyncRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=180)
+    full_name: str = Field(..., min_length=2, max_length=140)
+    company_name: str = "U YOL Logistics MMC"
+    account_tier: str = "business"  # super_admin | business | user
+    role_code: str = ""  # defaults to super_admin / owner / dispatcher based on account_tier
+    tenant_id: str = ""
+    phone: str = ""
+    status: str = "active"  # active | suspended
 
 
 class AccountUpdateRequest(BaseModel):
@@ -768,42 +829,119 @@ async def caddy_on_demand_tls_check(
 # ============================================================================
 @router.post("/login")
 async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    """
+    Live mail.uyol.app IMAP-first Authentication:
+    1. Verifies email + password directly against mail.uyol.app:993 (IMAP SSL).
+    2. Auto-provisions Super Admin (SUPER_ADMIN_EMAILS) and Company Business accounts (BUSINESS_ADMIN_EMAILS)
+       on first valid mail.uyol.app login.
+    3. Syncs verified credentials into 08-email so Webmail unlocks automatically with 1 login.
+    4. Optional local fallback only when MAIL_AUTH_ALLOW_LOCAL_FALLBACK=true (e.g. pending mailbox provisioning).
+    """
     email = body.email.strip().lower()
     user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email))).scalar_one_or_none()
     ip = request.client.host if request.client else "127.0.0.1"
 
-    if not user:
-        raise HTTPException(status_code=401, detail="E-poçt ünvanı və ya şifrə yanlışdır.")
+    imap_ok, imap_reason = await _verify_mail_server_login(email, body.password)
+    auth_via = "mail.uyol.app"
 
-    if user.status == "pending_password":
-        raise HTTPException(
-            status_code=403,
-            detail="Hesabınız hələ aktivləşdirilməyib. E-poçtunuza göndərilən şifrə təyin etmə linkindən istifadə edin.",
-        )
-    if user.status == "suspended":
-        raise HTTPException(status_code=403, detail="Hesabınız bloklanıb. Rəhbərliklə əlaqə saxlayın.")
+    if imap_ok:
+        if not user:
+            super_set = _parse_email_set(config.super_admin_emails, config.bootstrap_admin_email)
+            business_set = _parse_email_set(config.business_admin_emails)
+            local_part, _, domain_part = email.partition("@")
+            pretty_name = " ".join(w.capitalize() for w in re.split(r"[._-]+", local_part) if w) or email
 
-    if not verify_password(body.password, user.password_hash):
-        await _log_auth(
-            db,
-            action="LOGIN_FAILED",
-            summary=f"Yanlış şifrə cəhdi: {email}",
-            actor_name=user.full_name,
-            actor_role=user.role_code,
-            entity_ref=email,
-            path="/api/v1/auth/login",
-            ip_address=ip,
-            tenant_id=user.tenant_id,
-        )
-        await db.commit()
-        raise HTTPException(status_code=401, detail="E-poçt ünvanı və ya şifrə yanlışdır.")
+            if email in super_set:
+                user = AdminUserAccount(
+                    tenant_id=config.default_tenant_id,
+                    company_name="U YOL Platforması",
+                    subdomain="",
+                    full_name=pretty_name,
+                    email=email,
+                    personal_email=email,
+                    department="Platforma İdarəetməsi",
+                    position="Super Admin",
+                    account_tier="super_admin",
+                    role_code="super_admin",
+                    password_hash="",
+                    status="active",
+                    email_verified=True,
+                    created_by_name="mail.uyol.app",
+                )
+                db.add(user)
+                await db.flush()
+            elif email in business_set:
+                slug = _clean_subdomain(domain_part.split(".")[0] if domain_part != "uyol.app" else local_part)[:36] or "company"
+                new_tid = config.default_tenant_id if slug in ("uyol", "u-yol") else f"tenant-{slug}"
+                user = AdminUserAccount(
+                    tenant_id=new_tid,
+                    company_name=f"{pretty_name} MMC",
+                    subdomain="",
+                    full_name=pretty_name,
+                    email=email,
+                    personal_email=email,
+                    department="Rəhbərlik",
+                    position="Şirkət Hesabı (Business)",
+                    account_tier="business",
+                    role_code="owner",
+                    password_hash="",
+                    status="active",
+                    email_verified=True,
+                    created_by_name="mail.uyol.app",
+                )
+                db.add(user)
+                await db.flush()
+            else:
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        "E-poçtunuz mail.uyol.app serverində təsdiqləndi, lakin hələ ERP-də şirkət və ya "
+                        "vəzifə roluna bağlanmayıb. Şirkət rəhbərinizə və ya U YOL əsas admininə müraciət edin."
+                    ),
+                )
+
+        if user.status == "suspended":
+            raise HTTPException(status_code=403, detail="Hesabınız bloklanıb. Rəhbərliklə əlaqə saxlayın.")
+
+        # Mail server verified -> ensure account is active
+        if user.status == "pending_password":
+            user.status = "active"
+            user.email_verified = True
+    else:
+        # Mail server rejected or unreachable -> check local fallback only if permitted
+        if not user:
+            raise HTTPException(status_code=401, detail="E-poçt ünvanı və ya şifrə yanlışdır (mail.uyol.app).")
+        if user.status == "pending_password":
+            raise HTTPException(
+                status_code=403,
+                detail="Hesabınız hələ aktivləşdirilməyib. Şifrə təyin etmə linkindən və ya mail.uyol.app şifrənizdən istifadə edin.",
+            )
+        if user.status == "suspended":
+            raise HTTPException(status_code=403, detail="Hesabınız bloklanıb. Rəhbərliklə əlaqə saxlayın.")
+
+        local_ok = bool(config.mail_auth_allow_local_fallback and user.password_hash and verify_password(body.password, user.password_hash))
+        if not local_ok:
+            await _log_auth(
+                db,
+                action="LOGIN_FAILED",
+                summary=f"Yanlış şifrə cəhdi ({imap_reason}): {email}",
+                actor_name=user.full_name,
+                actor_role=user.role_code,
+                entity_ref=email,
+                path="/api/v1/auth/login",
+                ip_address=ip,
+                tenant_id=user.tenant_id,
+            )
+            await db.commit()
+            raise HTTPException(status_code=401, detail="E-poçt ünvanı və ya şifrə yanlışdır (mail.uyol.app).")
+        auth_via = "local_fallback"
 
     token = await _create_session(db, user, request)
     role = await _get_role(db, user.tenant_id, user.role_code)
     await _log_auth(
         db,
         action="LOGIN",
-        summary=f"Sistemə daxil oldu: {user.full_name} ({user.role_code})",
+        summary=f"Sistemə daxil oldu ({auth_via}): {user.full_name} ({user.role_code})",
         actor_name=user.full_name,
         actor_role=user.role_code,
         entity_ref=user.email,
@@ -813,7 +951,61 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
     )
     await db.commit()
     await _sync_email_service(user, event="login_sync", raw_password=body.password)
-    return {"access_token": token, "token_type": "bearer", "user": _serialize_user(user, role)}
+    return {"access_token": token, "token_type": "bearer", "auth_provider": auth_via, "user": _serialize_user(user, role)}
+
+
+@router.post("/internal/sync-mail-account")
+async def internal_sync_mail_account(
+    body: InternalMailAccountSyncRequest,
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    External Main Admin Panel (mail.uyol.app) sync endpoint:
+    Registers or updates 'super_admin' / 'business' (company) accounts directly in ERP
+    so company accounts are created ONLY in the main U YOL admin panel.
+    """
+    if config.internal_sync_secret and x_internal_sync_secret != config.internal_sync_secret:
+        raise HTTPException(status_code=403, detail="Invalid internal sync secret.")
+
+    email = body.email.strip().lower()
+    tier = body.account_tier if body.account_tier in ("super_admin", "business", "user") else "business"
+    role_code = body.role_code.strip() or ("super_admin" if tier == "super_admin" else "owner" if tier == "business" else "dispatcher")
+
+    user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email))).scalar_one_or_none()
+    if user:
+        user.full_name = body.full_name.strip()
+        user.company_name = body.company_name.strip()
+        user.account_tier = tier
+        user.role_code = role_code
+        user.phone = body.phone.strip() or user.phone
+        user.status = body.status if body.status in ("active", "suspended") else "active"
+    else:
+        slug = _clean_subdomain(body.company_name)[:36] or "company"
+        tid = body.tenant_id.strip() or (config.default_tenant_id if slug in ("uyol", "u-yol") else f"tenant-{slug}")
+        user = AdminUserAccount(
+            tenant_id=tid,
+            company_name=body.company_name.strip(),
+            subdomain="",
+            full_name=body.full_name.strip(),
+            email=email,
+            personal_email=email,
+            phone=body.phone.strip(),
+            department="Rəhbərlik" if tier in ("super_admin", "business") else "Əməliyyat",
+            position="Super Admin" if tier == "super_admin" else "Şirkət Hesabı (Business)" if tier == "business" else "Əməkdaş",
+            account_tier=tier,
+            role_code=role_code,
+            password_hash="",
+            status=body.status if body.status in ("active", "suspended") else "active",
+            email_verified=True,
+            created_by_name="mail.uyol.app (Əsas Admin)",
+        )
+        db.add(user)
+
+    await db.commit()
+    await db.refresh(user)
+    role = await _get_role(db, user.tenant_id, user.role_code)
+    return {"synced": True, "account": _serialize_user(user, role)}
 
 
 @router.get("/invite-info")
@@ -1436,6 +1628,7 @@ async def create_employee_account(
     if not target_role:
         raise HTTPException(status_code=400, detail=f"Naməlum rol kodu: {body.role_code}")
 
+    has_init_pw = bool(body.initial_password and len(body.initial_password.strip()) >= 8)
     emp_user = AdminUserAccount(
         tenant_id=actor.tenant_id,
         company_name=actor.company_name if actor.role_code == "owner" else "U YOL Logistics MMC",
@@ -1446,24 +1639,32 @@ async def create_employee_account(
         phone=body.phone.strip(),
         department=body.department.strip() or "Əməliyyat",
         position=body.position.strip() or target_role.name,
+        account_tier="user",
         role_code=body.role_code,
         custom_allowed_services=[s for s in body.custom_allowed_services if s in ALL_SERVICE_IDS],
-        password_hash="",
-        status="pending_password",
-        email_verified=False,
+        password_hash=hash_password(body.initial_password.strip()) if has_init_pw else "",
+        status="active" if has_init_pw else "pending_password",
+        email_verified=has_init_pw,
         created_by_user_id=actor.id,
         created_by_name=actor.full_name,
     )
     db.add(emp_user)
     await db.flush()
 
-    invite_url, outbox = await _issue_invite_and_email(
-        db, user=emp_user, role_label=target_role.name, purpose="invite"
-    )
+    invite_url = ""
+    delivery_status = "direct_mailbox_provision"
+    if not has_init_pw:
+        invite_url, outbox = await _issue_invite_and_email(
+            db, user=emp_user, role_label=target_role.name, purpose="invite"
+        )
+        delivery_status = outbox.delivery_status
+
     await _log_auth(
         db,
         action="EMPLOYEE_CREATED",
-        summary=f"Yeni əməkdaş hesabı yaradıldı və şifrə linki göndərildi: {emp_user.full_name} ({target_role.name}, {email})",
+        summary=(
+            f"Yeni əməkdaş (user) hesabı və paralel e-poçt yaradıldı: {emp_user.full_name} ({target_role.name}, {email})"
+        ),
         actor_name=actor.full_name,
         actor_role=actor.role_code,
         entity_ref=email,
@@ -1471,11 +1672,15 @@ async def create_employee_account(
         tenant_id=actor.tenant_id,
     )
     await db.commit()
-    mail_sync = await _sync_email_service(emp_user, event="account_created")
+    mail_sync = await _sync_email_service(
+        emp_user,
+        event="account_created",
+        raw_password=body.initial_password.strip() if has_init_pw else None,
+    )
     return {
         "account": _serialize_user(emp_user, target_role),
         "invite_url": invite_url,
-        "email_delivery_status": outbox.delivery_status,
+        "email_delivery_status": delivery_status,
         "mailbox_sync": mail_sync,
     }
 
