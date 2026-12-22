@@ -53,6 +53,7 @@ APP_SERVICES=(
   "analytics-service"
   "email-service"
   "road-service"
+  "webpage-service"
   "web"
 )
 
@@ -70,7 +71,8 @@ Usage:
 Services (short or full names):
   admin (admin-service), logistics (logistics-service), tasks (tasks-service),
   finance (finance-service), hr (hr-service), crm (crm-service),
-  legal (legal-service), analytics (analytics-service), email (email-service), road (road-service), web, caddy, all
+  legal (legal-service), analytics (analytics-service), email (email-service),
+  road (road-service), webpage (webpage-service), web, caddy, all
 
 Options:
   --dry-run      Print every action without changing containers, DB, or release history
@@ -102,6 +104,7 @@ normalize_service() {
     analytics|analytics-service) printf 'analytics-service' ;;
     email|email-service)         printf 'email-service' ;;
     road|road-service)           printf 'road-service' ;;
+    webpage|webpage-service)     printf 'webpage-service' ;;
     web)                         printf 'web' ;;
     caddy)                       printf 'caddy' ;;
     all)                         printf 'all' ;;
@@ -126,6 +129,7 @@ service_tag_var() {
     analytics-service) printf 'ANALYTICS_IMAGE_TAG' ;;
     email-service)     printf 'EMAIL_IMAGE_TAG' ;;
     road-service)      printf 'ROAD_IMAGE_TAG' ;;
+    webpage-service)   printf 'WEBPAGE_IMAGE_TAG' ;;
     web)               printf 'WEB_IMAGE_TAG' ;;
     *)                 printf '' ;;
   esac
@@ -143,6 +147,7 @@ service_image_suffix() {
     analytics-service) printf 'analytics' ;;
     email-service)     printf 'email' ;;
     road-service)      printf 'road' ;;
+    webpage-service)   printf 'webpage' ;;
     web)               printf 'web' ;;
     *)                 printf '' ;;
   esac
@@ -161,6 +166,7 @@ service_ci_paths() {
     analytics-service) printf 'services/07-analytics shared deploy/Dockerfile.service' ;;
     email-service)     printf 'services/08-email shared deploy/Dockerfile.service' ;;
     road-service)      printf 'services/09-road shared deploy/Dockerfile.service' ;;
+    webpage-service)   printf 'services/10-webpage shared deploy/Dockerfile.service' ;;
     web)               printf 'apps/web deploy/Dockerfile.web' ;;
     *)                 printf '' ;;
   esac

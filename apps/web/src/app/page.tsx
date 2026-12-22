@@ -27,11 +27,13 @@ import {
   Gavel,
   Globe2,
   IdCard,
+  Inbox,
   Kanban,
   KeyRound,
   Landmark,
   Layers,
   LayoutDashboard,
+  LayoutTemplate,
   LogOut,
   Mail,
   Megaphone,
@@ -148,6 +150,7 @@ import {
 import { EmailHeaderShortcut, EmailWorkspaceView } from "@/email/EmailWorkspace";
 import { LogisticsTirCarnetWorkspace } from "@/logistics/TirCarnetWorkspace";
 import { RoadWorkspace } from "@/road/RoadWorkspace";
+import { WebPageWorkspace } from "@/webpage/WebPageWorkspace";
 
 export default function UYolErpPlatformApp() {
   const router = useRouter();
@@ -395,6 +398,13 @@ export default function UYolErpPlatformApp() {
     { id: "soraqca", label: "Soraqçalar", icon: Settings2 },
   ];
 
+  // Servis 10: Web Page (:8010) — Sürətli Landing Page Dizayn Studiyası
+  const webpageTabs = [
+    { id: "sites", label: "Səhifələrim & Şablonlar", icon: LayoutTemplate },
+    { id: "builder", label: "Dizayn Studiyası", icon: Sparkles },
+    { id: "leads", label: "Gələn Müraciətlər", icon: Inbox },
+  ];
+
   const activeTitle =
     activeService === "admin"
       ? `Admin · ${adminTabs.find((t) => t.id === activeTab)?.label || "Statistika"}`
@@ -416,7 +426,9 @@ export default function UYolErpPlatformApp() {
                     ? `Statistika & Analitika · ${analyticsTabs.find((t) => t.id === activeTab)?.label || "Əsas Ekran"}`
                     : activeService === "email"
                       ? `Korporativ E-mail · ${emailTabs.find((t) => t.id === activeTab)?.label || "Poçt Qutusu"}`
-                      : `${selectedPlannedSvc?.order}. ${selectedPlannedSvc?.name}`;
+                      : activeService === "webpage"
+                        ? `Web Page · ${webpageTabs.find((t) => t.id === activeTab)?.label || "Səhifələrim"}`
+                        : `${selectedPlannedSvc?.order}. ${selectedPlannedSvc?.name}`;
 
   if (!authChecked) {
     return (
@@ -770,6 +782,39 @@ export default function UYolErpPlatformApp() {
                 </nav>
               </div>
             )}
+
+            {/* 10. Web Page (Landing Page Builder) */}
+            {canAccessService("webpage") && (
+              <div>
+                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  Web Page
+                </div>
+                <nav className="space-y-1">
+                  {webpageTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "webpage" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("webpage");
+                          setActiveTab(t.id);
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
           </div>
         </div>
       </aside>
@@ -1033,6 +1078,12 @@ export default function UYolErpPlatformApp() {
               onSelectTab={(tb) => setActiveTab(tb)}
               userName={currentUser?.full_name || "Dispetçer"}
               readOnly={Boolean(currentUser?.permissions?.can_view_trips_readonly)}
+              onNotify={notify}
+            />
+          ) : activeService === "webpage" ? (
+            <WebPageWorkspace
+              activeTab={activeTab}
+              onSelectTab={(tb) => setActiveTab(tb)}
               onNotify={notify}
             />
           ) : selectedPlannedSvc ? (

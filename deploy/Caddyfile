@@ -39,6 +39,9 @@
 	handle_path /svc/road/* {
 		reverse_proxy road-service:8009
 	}
+	handle_path /svc/webpage/* {
+		reverse_proxy webpage-service:8010
+	}
 
 	# Next.js Frontend (default)
 	handle {

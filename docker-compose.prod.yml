@@ -45,8 +45,15 @@ services:
       INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@uyol.app}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
-      # Live mail.uyol.app IMAP Authentication (Primary Source of Truth for login)
-      MAIL_AUTH_ENABLED: ${MAIL_AUTH_ENABLED:-true}
+      # Central Account & Identity API v2.0.0 (https://accounts.uyol.app — Primary Source of Truth)
+      CENTRAL_ACCOUNT_ENABLED: ${CENTRAL_ACCOUNT_ENABLED:-true}
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      CENTRAL_ACCOUNT_SYSTEM_CODE: ${CENTRAL_ACCOUNT_SYSTEM_CODE:-ERP}
+      CENTRAL_ACCOUNT_WEBHOOK_SECRET: ${CENTRAL_ACCOUNT_WEBHOOK_SECRET:-}
+      CENTRAL_ACCOUNT_ALLOW_LOCAL_FALLBACK: ${CENTRAL_ACCOUNT_ALLOW_LOCAL_FALLBACK:-true}
+      # Legacy/Optional mail.uyol.app IMAP Authentication (disabled when Central Account is active)
+      MAIL_AUTH_ENABLED: ${MAIL_AUTH_ENABLED:-false}
       MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-mail.uyol.app}
       MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
       MAIL_IMAP_SSL: ${MAIL_IMAP_SSL:-true}
@@ -290,6 +297,28 @@ services:
       postgres:
         condition: service_healthy
 
+  # Servis 10: Web Page — Sürətli Landing Page Dizayn Studiyası (:8010)
+  webpage-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-webpage:${WEBPAGE_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or WEBPAGE_IMAGE_TAG must be set}}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 10-webpage
+        SERVICE_PORT: 8010
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_webpage
+      CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      PUBLIC_BASE_URL: https://${APP_HOST:?APP_HOST must be set in .env.prod}
+    volumes:
+      - webpage_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Frontend: Next.js 15 Standalone Web Platform (:3000)
   # NOTE: NEXT_PUBLIC_* env vars are baked into the JS bundle at Docker BUILD time.
   # Changing APP_HOST requires rebuilding the web image (CI rebuild or `deploy.sh --build deploy web`).
@@ -346,3 +375,4 @@ volumes:
   analytics_storage:
   email_storage:
   road_storage:
+  webpage_storage:

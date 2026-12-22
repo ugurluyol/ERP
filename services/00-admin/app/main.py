@@ -131,8 +131,8 @@ async def lifespan(_app: FastAPI):
     await init_dynamic_columns_schema(engine)
     await currency_service.refresh(force=False)
     async with AsyncSessionLocal() as db:
-        await _seed_admin(db)
         await seed_auth_data(db)
+        await _seed_admin(db)
         await seed_notifications(db)
     yield
 

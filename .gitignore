@@ -33,6 +33,9 @@ apps/api/storage/
 *.pem
 *.key
 
+# Private internal architecture & design docs (NEVER push to GitHub)
+private-docs/
+
 # IDE & OS
 .vscode/
 .idea/

@@ -9,3 +9,4 @@ CREATE DATABASE uyol_legal;
 CREATE DATABASE uyol_analytics;
 CREATE DATABASE uyol_email;
 CREATE DATABASE uyol_road;
+CREATE DATABASE uyol_webpage;

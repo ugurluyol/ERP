@@ -21,6 +21,7 @@ from app.auth_security import (
     send_password_setup_email,
     verify_password,
 )
+from app.central_account_client import central_account_client, map_central_account_to_erp
 from app.config import config
 from app.database import get_db
 from app.models import (
@@ -47,6 +48,7 @@ ALL_ERP_SERVICES = [
     {"id": "analytics", "label": "7. Statistika & BI"},
     {"id": "email", "label": "8. E-mail (mail.uyol.app)"},
     {"id": "road", "label": "9. Road (Situasiya Reysləri)"},
+    {"id": "webpage", "label": "10. Web Page (Landing Builder)"},
 ]
 ALL_SERVICE_IDS = [s["id"] for s in ALL_ERP_SERVICES]
 
@@ -217,8 +219,17 @@ def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, An
         "can_manage_schema": bool(role.can_manage_schema) if role else (u.role_code in ("super_admin", "owner")),
         "can_view_trips_readonly": bool(getattr(role, "can_view_trips_readonly", False)) if role else False,
     }
+    tier = getattr(u, "account_tier", None) or (
+        "super_admin" if u.role_code == "super_admin" else "business" if u.role_code == "owner" else "user"
+    )
+    central_erp_role = "ERP_BUSINESS_ADMIN" if tier in ("business", "super_admin") or u.role_code == "owner" else "ERP_USER"
     return {
         "id": u.id,
+        "central_account_uid": getattr(u, "central_account_uid", "") or "",
+        "central_account_enabled": central_account_client.enabled,
+        "central_account_url": central_account_client.base_url if central_account_client.enabled else "",
+        "central_service_key_configured": central_account_client.has_service_key,
+        "central_erp_role": central_erp_role,
         "tenant_id": u.tenant_id,
         "company_name": u.company_name,
         "subdomain": u.subdomain or "",
@@ -226,10 +237,11 @@ def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, An
         "full_name": u.full_name,
         "email": u.email,
         "personal_email": u.personal_email or "",
+        "primary_email": u.personal_email or u.email,
         "phone": u.phone,
         "department": u.department,
         "position": u.position,
-        "account_tier": getattr(u, "account_tier", None) or ("super_admin" if u.role_code == "super_admin" else "business" if u.role_code == "owner" else "user"),
+        "account_tier": tier,
         "role_code": u.role_code,
         "role_name": role.name if role else u.role_code,
         "mail_auth_host": config.mail_imap_host if config.mail_auth_enabled else "",
@@ -238,6 +250,12 @@ def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, An
         "permissions": perms,
         "status": u.status,
         "email_verified": u.email_verified,
+        "phone_verified": bool(getattr(u, "phone_verified", False)),
+        "mfa_enabled": bool(getattr(u, "mfa_enabled", False)),
+        "created_by_user_id": u.created_by_user_id or "",
+        "created_by_uid": getattr(u, "created_by_uid", "") or "",
+        "created_by_email": getattr(u, "created_by_email", "") or "",
+        "created_by_type": getattr(u, "created_by_type", "") or "ADMIN",
         "created_by_name": u.created_by_name,
         "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None,
         "created_at": u.created_at.isoformat() if u.created_at else None,
@@ -452,7 +470,168 @@ async def _create_password_reset_approval_request(
     return req_row, list(approvers)
 
 
-async def _create_session(db: AsyncSession, user: AdminUserAccount, request: Request) -> str:
+def _is_creator_of_target(actor: AdminUserAccount, target: AdminUserAccount) -> bool:
+    """
+    v2.0.0 Rule: ERP_BUSINESS_ADMIN may only delete ERP_USER accounts that THEY created
+    (checked via local user_id, central createdByUid, or createdByEmail).
+    """
+    if actor.role_code == "super_admin":
+        return True
+    if target.created_by_user_id and target.created_by_user_id == actor.id:
+        return True
+    actor_cuid = getattr(actor, "central_account_uid", "") or ""
+    target_cb_uid = getattr(target, "created_by_uid", "") or ""
+    if actor_cuid and target_cb_uid and actor_cuid == target_cb_uid:
+        return True
+    target_cb_email = (getattr(target, "created_by_email", "") or "").strip().lower()
+    if target_cb_email and target_cb_email == (actor.email or "").strip().lower():
+        return True
+    return False
+
+
+async def _call_central_with_refresh(db: AsyncSession, sess: AdminAuthSession, fn):
+    """
+    Executes a central API call with sess.central_access_token.
+    If accounts.uyol.app responds 401 (expired access token) and sess.central_refresh_token exists,
+    automatically calls POST /api/v1/auth/refresh, saves rotated tokens, and retries once.
+    """
+    token = getattr(sess, "central_access_token", "") or ""
+    res = await fn(token)
+    if (
+        isinstance(res, dict)
+        and not res.get("ok")
+        and res.get("status_code") == 401
+        and getattr(sess, "central_refresh_token", "")
+    ):
+        ref = await central_account_client.refresh_session(sess.central_refresh_token)
+        if ref.get("ok") and ref.get("access_token"):
+            sess.central_access_token = ref["access_token"]
+            if ref.get("refresh_token"):
+                sess.central_refresh_token = ref["refresh_token"]
+            await db.commit()
+            res = await fn(sess.central_access_token)
+    return res
+
+
+async def _upsert_user_from_central_account(
+    db: AsyncSession, account_dict: dict[str, Any]
+) -> AdminUserAccount:
+    """Syncs/projects an authenticated accounts.uyol.app v2.0.0 user into local ERP RBAC table."""
+    mapped = map_central_account_to_erp(account_dict, config.default_tenant_id)
+    uid = mapped["uid"]
+    email = mapped["email"]
+
+    user: AdminUserAccount | None = None
+    if uid:
+        user = (
+            await db.execute(select(AdminUserAccount).where(AdminUserAccount.central_account_uid == uid))
+        ).scalar_one_or_none()
+    if user is None and email:
+        user = (
+            await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email))
+        ).scalar_one_or_none()
+
+    if not mapped["is_active"]:
+        if user:
+            user.status = "pending_otp" if not mapped["is_verified"] else "suspended"
+            await db.flush()
+        if not mapped["is_verified"]:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "otp_required",
+                    "email": mapped["primary_email"] or email,
+                    "message": "Hesabınız hələ OTP ilə təsdiqlənməyib. Zəhmət olmasa primaryEmail ünvanınıza gələn 6 rəqəmli OTP kodunu daxil edin.",
+                },
+            )
+        raise HTTPException(status_code=403, detail="Hesabınız Mərkəzi Hesab sistemində (accounts.uyol.app) deaktiv edilib.")
+
+    # STRICT ERP ROLE GATE: ONLY ERP_BUSINESS_ADMIN and ERP_USER may enter ERP (applies to both new AND existing users!)
+    if not mapped["has_erp_access"]:
+        if user:
+            sess_rows = (
+                await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == user.id))
+            ).scalars().all()
+            for s in sess_rows:
+                s.is_revoked = True
+            await db.flush()
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "ERP platformasına giriş icazəniz yoxdur. "
+                "Yalnız «ERP_BUSINESS_ADMIN» və ya «ERP_USER» roluna sahib hesablar daxil ola bilər."
+            ),
+        )
+
+    if user is None:
+        user = AdminUserAccount(
+            central_account_uid=uid,
+            tenant_id=mapped["tenant_id"],
+            company_name=mapped["company_name"],
+            subdomain="",
+            full_name=mapped["full_name"],
+            email=email,
+            personal_email=mapped["primary_email"] or email,
+            phone=mapped["phone"],
+            department="Rəhbərlik" if mapped["account_tier"] == "business" else "Əməliyyat",
+            position="Şirkət Admini (ERP_BUSINESS_ADMIN)" if mapped["account_tier"] == "business" else "Əməkdaş (ERP_USER)",
+            account_tier=mapped["account_tier"],
+            role_code=mapped["role_code"],
+            password_hash="",
+            status="active",
+            email_verified=mapped["is_verified"],
+            phone_verified=mapped["phone_verified"],
+            mfa_enabled=mapped["mfa_enabled"],
+            created_by_uid=mapped["created_by_uid"],
+            created_by_email=mapped["created_by_email"],
+            created_by_type=mapped["created_by_type"] or "ADMIN",
+            created_by_name=mapped["created_by_email"] or "accounts.uyol.app",
+        )
+        db.add(user)
+        await db.flush()
+        return user
+
+    # Existing ERP projection -> keep synced with central identity while preserving ERP job role for ERP_USER
+    if uid and not user.central_account_uid:
+        user.central_account_uid = uid
+    if mapped["full_name"] and "@" not in mapped["full_name"]:
+        user.full_name = mapped["full_name"]
+    if mapped["primary_email"]:
+        user.personal_email = mapped["primary_email"]
+    if mapped["phone"] and not user.phone:
+        user.phone = mapped["phone"]
+    user.email_verified = mapped["is_verified"]
+    user.phone_verified = mapped["phone_verified"]
+    user.mfa_enabled = mapped["mfa_enabled"]
+    if mapped["created_by_uid"] and not getattr(user, "created_by_uid", ""):
+        user.created_by_uid = mapped["created_by_uid"]
+    if mapped["created_by_email"] and not getattr(user, "created_by_email", ""):
+        user.created_by_email = mapped["created_by_email"]
+    if mapped["created_by_type"]:
+        user.created_by_type = mapped["created_by_type"]
+    if mapped["account_tier"] == "business":
+        user.account_tier = "business"
+        user.role_code = "owner"
+    else:
+        user.account_tier = "user"
+        if user.role_code in ("super_admin", "owner"):
+            user.role_code = "dispatcher"
+    if user.status in ("pending_password", "pending_otp"):
+        user.status = "active"
+    if user.status in ("suspended", "deleted"):
+        raise HTTPException(status_code=403, detail="Hesabınız ERP-də bloklanıb və ya silinib. Rəhbərliklə əlaqə saxlayın.")
+    await db.flush()
+    return user
+
+
+async def _create_session(
+    db: AsyncSession,
+    user: AdminUserAccount,
+    request: Request,
+    *,
+    central_access_token: str = "",
+    central_refresh_token: str = "",
+) -> str:
     raw_token, digest = generate_opaque_token()
     ua = (request.headers.get("user-agent") or "Web Browser")[:240]
     ip = request.client.host if request.client else "127.0.0.1"
@@ -460,6 +639,8 @@ async def _create_session(db: AsyncSession, user: AdminUserAccount, request: Req
         AdminAuthSession(
             user_id=user.id,
             token_hash=digest,
+            central_access_token=central_access_token,
+            central_refresh_token=central_refresh_token,
             user_agent=ua,
             ip_address=ip,
             expires_at=_utcnow() + timedelta(days=7),
@@ -504,6 +685,17 @@ async def seed_auth_data(db: AsyncSession) -> None:
     for ddl in (
         "ALTER TABLE admin_user_accounts ADD COLUMN personal_email VARCHAR(180) DEFAULT ''",
         "ALTER TABLE admin_user_accounts ADD COLUMN subdomain VARCHAR(64) DEFAULT ''",
+        "ALTER TABLE admin_user_accounts ADD COLUMN account_tier VARCHAR(24) DEFAULT 'user'",
+        "ALTER TABLE admin_user_accounts ADD COLUMN central_account_uid VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE admin_user_accounts ADD COLUMN phone_verified BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE admin_user_accounts ADD COLUMN mfa_enabled BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE admin_user_accounts ADD COLUMN created_by_uid VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE admin_user_accounts ADD COLUMN created_by_email VARCHAR(180) DEFAULT ''",
+        "ALTER TABLE admin_user_accounts ADD COLUMN created_by_type VARCHAR(24) DEFAULT 'ADMIN'",
+        "ALTER TABLE admin_auth_sessions ADD COLUMN central_access_token TEXT DEFAULT ''",
+        "ALTER TABLE admin_auth_sessions ADD COLUMN central_refresh_token TEXT DEFAULT ''",
+        "ALTER TABLE admin_audit_logs ADD COLUMN field_diffs JSON DEFAULT '{}'",
+        "ALTER TABLE admin_roles ADD COLUMN can_view_trips_readonly BOOLEAN DEFAULT FALSE",
     ):
         try:
             await db.execute(text(ddl))
@@ -631,8 +823,69 @@ async def seed_auth_data(db: AsyncSession) -> None:
 # Schemas
 # ============================================================================
 class LoginRequest(BaseModel):
-    email: str = Field(..., min_length=4, max_length=180)
+    email: str = Field(default="", max_length=180)
+    identifier: str = Field(default="", max_length=180)
     password: str = Field(..., min_length=1, max_length=128)
+
+
+class MfaLoginVerifyRequest(BaseModel):
+    mfa_challenge_token: str = Field(..., min_length=10, max_length=512)
+    code: str = Field(..., min_length=6, max_length=32)
+
+
+class RegistrationVerifyOtpRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=180)
+    code: str = Field(..., min_length=4, max_length=16)
+
+
+class RegistrationResendOtpRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=180)
+
+
+class CentralForgotPasswordRequest(BaseModel):
+    identifier: str = Field(..., min_length=2, max_length=180)
+
+
+class CentralResetPasswordConfirmRequest(BaseModel):
+    email: str = ""
+    otp: str = Field(..., min_length=4, max_length=64)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class AcceptInvitationBody(BaseModel):
+    token: str = Field(..., min_length=6, max_length=256)
+    password: str = Field(..., min_length=6, max_length=128)
+    username: str = ""
+    first_name: str = ""
+    last_name: str = ""
+    phone_number: str = ""
+
+
+class MfaEnableBody(BaseModel):
+    code: str = Field(..., min_length=6, max_length=16)
+
+
+class MfaPasswordCodeBody(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    code: str = Field(..., min_length=6, max_length=32)
+
+
+class ChangeEmailRequestBody(BaseModel):
+    new_email: str = Field(..., min_length=4, max_length=180)
+    current_password: str = Field(..., min_length=1, max_length=128)
+
+
+class OtpConfirmBody(BaseModel):
+    code: str = Field(..., min_length=4, max_length=64)
+
+
+class DeleteMeBody(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+
+
+class AdminResetPasswordBody(BaseModel):
+    new_password: str = Field(..., min_length=6, max_length=128)
+    revoke_sessions: bool = True
 
 
 class SetPasswordRequest(BaseModel):
@@ -825,118 +1078,199 @@ async def caddy_on_demand_tls_check(
 
 
 # ============================================================================
-# 1. PUBLIC LOGIN, INVITE-LINK PASSWORD SETUP & FORGOT PASSWORD (NO SIGNUP!)
+# 1. PUBLIC LOGIN (account.uyol.app + MFA), INVITE-LINK SETUP & WEBHOOK SYNC
 # ============================================================================
 @router.post("/login")
 async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
     """
-    Live mail.uyol.app IMAP-first Authentication:
-    1. Verifies email + password directly against mail.uyol.app:993 (IMAP SSL).
-    2. Auto-provisions Super Admin (SUPER_ADMIN_EMAILS) and Company Business accounts (BUSINESS_ADMIN_EMAILS)
-       on first valid mail.uyol.app login.
-    3. Syncs verified credentials into 08-email so Webmail unlocks automatically with 1 login.
-    4. Optional local fallback only when MAIL_AUTH_ALLOW_LOCAL_FALLBACK=true (e.g. pending mailbox provisioning).
+    Central Account (https://account.uyol.app) Primary Authentication:
+    1. Authenticates identifier (email / username / phone) + password against account.uyol.app.
+       - Supports 2FA / MFA challenge (`mfa_required: true`, `mfa_challenge_token`).
+       - Projects central roles (`SUPER_ADMIN`, `ADMIN`/`OWNER`, `ERP:*`, `EMPLOYEE`) into ERP RBAC.
+       - Stores central access/refresh token on the ERP session so logout & password-change stay synced.
+    2. Optional legacy mail.uyol.app IMAP auth if MAIL_AUTH_ENABLED=true.
+    3. Optional local password fallback only when allowed (for offline/bootstrap accounts without central_account_uid).
+    4. Best-effort syncs credentials to 08-email (mail.uyol.app Webmail) so 1 login unlocks email too.
     """
-    email = body.email.strip().lower()
-    user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email))).scalar_one_or_none()
+    identifier = (body.identifier or body.email or "").strip()
+    if not identifier:
+        raise HTTPException(status_code=422, detail="E-poçt, istifadəçi adı və ya telefon nömrəsi daxil edin.")
+
+    email_lookup = identifier.lower()
+    user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email_lookup))).scalar_one_or_none()
     ip = request.client.host if request.client else "127.0.0.1"
+    ua = (request.headers.get("user-agent") or "U YOL ERP Web")[:120]
 
-    imap_ok, imap_reason = await _verify_mail_server_login(email, body.password)
-    auth_via = "mail.uyol.app"
+    auth_via = "local_fallback"
+    central_access_token = ""
+    central_refresh_token = ""
+    authenticated = False
+    last_reason = "invalid_credentials"
 
-    if imap_ok:
+    # 1. Primary: U-Yol Central Account API v2.0.0 (https://accounts.uyol.app)
+    if central_account_client.enabled:
+        c_res = await central_account_client.login(identifier, body.password, device_name=ua)
+        if c_res.get("ok"):
+            if c_res.get("mfa_required"):
+                return {
+                    "mfa_required": True,
+                    "mfa_challenge_token": c_res.get("mfa_challenge_token") or "",
+                    "expires_in_seconds": c_res.get("expires_in_seconds") or 300,
+                    "auth_provider": "accounts.uyol.app",
+                }
+            account_dict = c_res.get("account") or {}
+            user = await _upsert_user_from_central_account(db, account_dict)
+            central_access_token = c_res.get("access_token") or ""
+            central_refresh_token = c_res.get("refresh_token") or ""
+            auth_via = "accounts.uyol.app"
+            authenticated = True
+        else:
+            last_reason = str(c_res.get("error") or "central_rejected")
+            c_status = c_res.get("status_code")
+            if not c_res.get("unreachable"):
+                if c_status == 423:
+                    raise HTTPException(
+                        status_code=423,
+                        detail="Ardıcıl səhv şifrə cəhdlərinə görə hesabınız müvəqqəti kilidlənib. Bir qədər gözləyin və ya Şirkət Adminindən (ERP_BUSINESS_ADMIN) kilidi açmasını istəyin.",
+                    )
+                if c_status == 429:
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Çox sayda giriş cəhdi edildi. Zəhmət olmasa bir neçə dəqiqə sonra yenidən cəhd edin.",
+                    )
+                if c_status == 403:
+                    # Per v2.0.0 spec: 403 on login means email/OTP not yet verified or account inactive
+                    otp_email = (user.personal_email or user.email) if user else (identifier if "@" in identifier else "")
+                    raise HTTPException(
+                        status_code=403,
+                        detail={
+                            "code": "otp_required",
+                            "email": otp_email,
+                            "message": f"Hesabınız hələ aktiv deyil və ya e-poçt OTP təsdiqi tamamlanmayıb ({last_reason}). Primary e-poçtunuza gələn 6 rəqəmli OTP kodu ilə hesabınızı aktivləşdirin.",
+                        },
+                    )
+                # If account is already linked to central DB and central explicitly rejected credentials, fail fast!
+                if user and getattr(user, "central_account_uid", ""):
+                    await _log_auth(
+                        db,
+                        action="LOGIN_FAILED",
+                        summary=f"Mərkəzi Hesab (accounts.uyol.app) giriş rədd edildi ({last_reason}): {identifier}",
+                        actor_name=user.full_name,
+                        actor_role=user.role_code,
+                        entity_ref=user.email,
+                        path="/api/v1/auth/login",
+                        ip_address=ip,
+                        tenant_id=user.tenant_id,
+                    )
+                    await db.commit()
+                    raise HTTPException(status_code=401, detail="E-poçt/istifadəçi adı və ya şifrə yanlışdır (accounts.uyol.app).")
+
+    # 2. Legacy / Optional: mail.uyol.app IMAP
+    if not authenticated and config.mail_auth_enabled and "@" in email_lookup:
+        imap_ok, imap_reason = await _verify_mail_server_login(email_lookup, body.password)
+        if imap_ok:
+            if not user:
+                super_set = _parse_email_set(config.super_admin_emails, config.bootstrap_admin_email)
+                business_set = _parse_email_set(config.business_admin_emails)
+                local_part, _, domain_part = email_lookup.partition("@")
+                pretty_name = " ".join(w.capitalize() for w in re.split(r"[._-]+", local_part) if w) or email_lookup
+                if email_lookup in super_set:
+                    user = AdminUserAccount(
+                        tenant_id=config.default_tenant_id,
+                        company_name="U YOL Platforması",
+                        subdomain="",
+                        full_name=pretty_name,
+                        email=email_lookup,
+                        personal_email=email_lookup,
+                        department="Platforma İdarəetməsi",
+                        position="Super Admin",
+                        account_tier="super_admin",
+                        role_code="super_admin",
+                        password_hash="",
+                        status="active",
+                        email_verified=True,
+                        created_by_name="mail.uyol.app",
+                    )
+                    db.add(user)
+                    await db.flush()
+                elif email_lookup in business_set:
+                    slug = _clean_subdomain(domain_part.split(".")[0] if domain_part != "uyol.app" else local_part)[:36] or "company"
+                    new_tid = config.default_tenant_id if slug in ("uyol", "u-yol") else f"tenant-{slug}"
+                    user = AdminUserAccount(
+                        tenant_id=new_tid,
+                        company_name=f"{pretty_name} MMC",
+                        subdomain="",
+                        full_name=pretty_name,
+                        email=email_lookup,
+                        personal_email=email_lookup,
+                        department="Rəhbərlik",
+                        position="Şirkət Hesabı (Business)",
+                        account_tier="business",
+                        role_code="owner",
+                        password_hash="",
+                        status="active",
+                        email_verified=True,
+                        created_by_name="mail.uyol.app",
+                    )
+                    db.add(user)
+                    await db.flush()
+                else:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="E-poçtunuz mail.uyol.app serverində təsdiqləndi, lakin ERP roluna bağlanmayıb.",
+                    )
+            if user.status == "suspended":
+                raise HTTPException(status_code=403, detail="Hesabınız bloklanıb. Rəhbərliklə əlaqə saxlayın.")
+            if user.status == "pending_password":
+                user.status = "active"
+                user.email_verified = True
+            auth_via = "mail.uyol.app"
+            authenticated = True
+        else:
+            last_reason = imap_reason
+
+    # 3. Local password fallback (offline dev / bootstrap / invite-set password before central sync)
+    if not authenticated:
+        allow_local = bool(
+            config.central_account_allow_local_fallback if central_account_client.enabled else config.mail_auth_allow_local_fallback
+        )
         if not user:
-            super_set = _parse_email_set(config.super_admin_emails, config.bootstrap_admin_email)
-            business_set = _parse_email_set(config.business_admin_emails)
-            local_part, _, domain_part = email.partition("@")
-            pretty_name = " ".join(w.capitalize() for w in re.split(r"[._-]+", local_part) if w) or email
-
-            if email in super_set:
-                user = AdminUserAccount(
-                    tenant_id=config.default_tenant_id,
-                    company_name="U YOL Platforması",
-                    subdomain="",
-                    full_name=pretty_name,
-                    email=email,
-                    personal_email=email,
-                    department="Platforma İdarəetməsi",
-                    position="Super Admin",
-                    account_tier="super_admin",
-                    role_code="super_admin",
-                    password_hash="",
-                    status="active",
-                    email_verified=True,
-                    created_by_name="mail.uyol.app",
-                )
-                db.add(user)
-                await db.flush()
-            elif email in business_set:
-                slug = _clean_subdomain(domain_part.split(".")[0] if domain_part != "uyol.app" else local_part)[:36] or "company"
-                new_tid = config.default_tenant_id if slug in ("uyol", "u-yol") else f"tenant-{slug}"
-                user = AdminUserAccount(
-                    tenant_id=new_tid,
-                    company_name=f"{pretty_name} MMC",
-                    subdomain="",
-                    full_name=pretty_name,
-                    email=email,
-                    personal_email=email,
-                    department="Rəhbərlik",
-                    position="Şirkət Hesabı (Business)",
-                    account_tier="business",
-                    role_code="owner",
-                    password_hash="",
-                    status="active",
-                    email_verified=True,
-                    created_by_name="mail.uyol.app",
-                )
-                db.add(user)
-                await db.flush()
-            else:
-                raise HTTPException(
-                    status_code=403,
-                    detail=(
-                        "E-poçtunuz mail.uyol.app serverində təsdiqləndi, lakin hələ ERP-də şirkət və ya "
-                        "vəzifə roluna bağlanmayıb. Şirkət rəhbərinizə və ya U YOL əsas admininə müraciət edin."
-                    ),
-                )
-
-        if user.status == "suspended":
-            raise HTTPException(status_code=403, detail="Hesabınız bloklanıb. Rəhbərliklə əlaqə saxlayın.")
-
-        # Mail server verified -> ensure account is active
-        if user.status == "pending_password":
-            user.status = "active"
-            user.email_verified = True
-    else:
-        # Mail server rejected or unreachable -> check local fallback only if permitted
-        if not user:
-            raise HTTPException(status_code=401, detail="E-poçt ünvanı və ya şifrə yanlışdır (mail.uyol.app).")
+            raise HTTPException(
+                status_code=401,
+                detail="E-poçt/istifadəçi adı və ya şifrə yanlışdır.",
+            )
         if user.status == "pending_password":
             raise HTTPException(
                 status_code=403,
-                detail="Hesabınız hələ aktivləşdirilməyib. Şifrə təyin etmə linkindən və ya mail.uyol.app şifrənizdən istifadə edin.",
+                detail="Hesabınız hələ aktivləşdirilməyib. Dəvət linki ilə şifrə təyin edin.",
             )
         if user.status == "suspended":
             raise HTTPException(status_code=403, detail="Hesabınız bloklanıb. Rəhbərliklə əlaqə saxlayın.")
 
-        local_ok = bool(config.mail_auth_allow_local_fallback and user.password_hash and verify_password(body.password, user.password_hash))
+        local_ok = bool(allow_local and user.password_hash and verify_password(body.password, user.password_hash))
         if not local_ok:
             await _log_auth(
                 db,
                 action="LOGIN_FAILED",
-                summary=f"Yanlış şifrə cəhdi ({imap_reason}): {email}",
+                summary=f"Yanlış şifrə cəhdi ({last_reason}): {identifier}",
                 actor_name=user.full_name,
                 actor_role=user.role_code,
-                entity_ref=email,
+                entity_ref=user.email,
                 path="/api/v1/auth/login",
                 ip_address=ip,
                 tenant_id=user.tenant_id,
             )
             await db.commit()
-            raise HTTPException(status_code=401, detail="E-poçt ünvanı və ya şifrə yanlışdır (mail.uyol.app).")
+            raise HTTPException(status_code=401, detail="E-poçt/istifadəçi adı və ya şifrə yanlışdır.")
         auth_via = "local_fallback"
 
-    token = await _create_session(db, user, request)
+    token = await _create_session(
+        db,
+        user,
+        request,
+        central_access_token=central_access_token,
+        central_refresh_token=central_refresh_token,
+    )
     role = await _get_role(db, user.tenant_id, user.role_code)
     await _log_auth(
         db,
@@ -951,7 +1285,269 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
     )
     await db.commit()
     await _sync_email_service(user, event="login_sync", raw_password=body.password)
-    return {"access_token": token, "token_type": "bearer", "auth_provider": auth_via, "user": _serialize_user(user, role)}
+    return {
+        "mfa_required": False,
+        "access_token": token,
+        "token_type": "bearer",
+        "auth_provider": auth_via,
+        "user": _serialize_user(user, role),
+    }
+
+
+@router.post("/login/mfa")
+async def login_verify_mfa(body: MfaLoginVerifyRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    """Completes 2FA / MFA login challenge issued by https://account.uyol.app."""
+    if not central_account_client.enabled:
+        raise HTTPException(status_code=400, detail="Mərkəzi Hesab MFA inteqrasiyası aktiv deyil.")
+    c_res = await central_account_client.verify_mfa(body.mfa_challenge_token, body.code)
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=401, detail=c_res.get("error") or "MFA təsdiqləmə kodu yanlışdır və ya vaxtı bitib.")
+
+    user = await _upsert_user_from_central_account(db, c_res.get("account") or {})
+    token = await _create_session(
+        db,
+        user,
+        request,
+        central_access_token=c_res.get("access_token") or "",
+        central_refresh_token=c_res.get("refresh_token") or "",
+    )
+    role = await _get_role(db, user.tenant_id, user.role_code)
+    ip = request.client.host if request.client else "127.0.0.1"
+    await _log_auth(
+        db,
+        action="LOGIN_MFA",
+        summary=f"MFA ilə sistemə daxil oldu (account.uyol.app): {user.full_name} ({user.role_code})",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/login/mfa",
+        ip_address=ip,
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
+    return {
+        "mfa_required": False,
+        "access_token": token,
+        "token_type": "bearer",
+        "auth_provider": "accounts.uyol.app",
+        "user": _serialize_user(user, role),
+    }
+
+
+@router.post("/registration/verify-otp")
+async def verify_registration_otp(
+    body: RegistrationVerifyOtpRequest, request: Request, db: AsyncSession = Depends(get_db)
+):
+    """
+    v2.0.0 Mandatory Registration OTP Verification for ERP_BUSINESS_ADMIN & ERP_USER:
+    Activates account in https://accounts.uyol.app (`isActive: true`, `emailVerified: true`) and logs in.
+    """
+    c_res = await central_account_client.verify_registration_otp(body.email, body.code)
+    if not c_res.get("ok"):
+        raise HTTPException(
+            status_code=c_res.get("status_code") or 400,
+            detail=c_res.get("error") or "OTP kodu yanlışdır və ya müddəti bitib.",
+        )
+
+    account_dict = c_res.get("account") or {}
+    if account_dict:
+        user = await _upsert_user_from_central_account(db, account_dict)
+        token = await _create_session(
+            db,
+            user,
+            request,
+            central_access_token=c_res.get("access_token") or "",
+            central_refresh_token=c_res.get("refresh_token") or "",
+        )
+        role = await _get_role(db, user.tenant_id, user.role_code)
+        await _log_auth(
+            db,
+            action="OTP_ACTIVATED",
+            summary=f"Hesab qeydiyyat OTP kodu ilə aktivləşdirildi: {user.email}",
+            actor_name=user.full_name,
+            actor_role=user.role_code,
+            entity_ref=user.email,
+            path="/api/v1/auth/registration/verify-otp",
+            tenant_id=user.tenant_id,
+        )
+        await db.commit()
+        return {
+            "activated": True,
+            "access_token": token,
+            "token_type": "bearer",
+            "auth_provider": "accounts.uyol.app",
+            "user": _serialize_user(user, role),
+        }
+
+    # If central API returned ok without embedded account, mark local user active
+    email_low = body.email.strip().lower()
+    local_u = (
+        await db.execute(
+            select(AdminUserAccount).where(
+                (AdminUserAccount.personal_email == email_low) | (AdminUserAccount.email == email_low)
+            )
+        )
+    ).scalars().first()
+    if local_u:
+        local_u.status = "active"
+        local_u.email_verified = True
+        await db.commit()
+    return {"activated": True, "message": "Hesabınız OTP ilə təsdiqləndi. İndi daxil ola bilərsiniz."}
+
+
+@router.post("/registration/resend-otp")
+async def resend_registration_otp(body: RegistrationResendOtpRequest):
+    """Resends 6-digit registration OTP to primaryEmail via https://accounts.uyol.app."""
+    c_res = await central_account_client.resend_registration_otp(body.email)
+    if not c_res.get("ok"):
+        raise HTTPException(
+            status_code=c_res.get("status_code") or 400,
+            detail=c_res.get("error") or "OTP yenidən göndərilə bilmədi.",
+        )
+    return {"sent": True, "message": f"Yeni 6 rəqəmli təsdiq OTP kodu {body.email.strip().lower()} ünvanına göndərildi."}
+
+
+@router.post("/central/forgot-password")
+async def central_forgot_password(body: CentralForgotPasswordRequest):
+    """Triggers 6-digit password-recovery OTP to account's primaryEmail on https://accounts.uyol.app."""
+    c_res = await central_account_client.forgot_password(body.identifier)
+    if not c_res.get("ok"):
+        raise HTTPException(
+            status_code=c_res.get("status_code") or 400,
+            detail=c_res.get("error") or "OTP sorğusu uğursuz oldu.",
+        )
+    return {
+        "sent": True,
+        "message": "6 rəqəmli şifrə bərpa OTP kodu hesabın əsas e-poçt (primaryEmail) ünvanına göndərildi.",
+    }
+
+
+@router.post("/central/reset-password")
+async def central_reset_password(body: CentralResetPasswordConfirmRequest, db: AsyncSession = Depends(get_db)):
+    """Confirms 6-digit OTP & sets new password on https://accounts.uyol.app (unlocks + revokes sessions)."""
+    c_res = await central_account_client.reset_password_with_otp(
+        email=body.email, otp=body.otp, new_password=body.new_password
+    )
+    if not c_res.get("ok"):
+        raise HTTPException(
+            status_code=c_res.get("status_code") or 400,
+            detail=c_res.get("error") or "OTP yanlışdır və ya vaxtı bitib.",
+        )
+    if body.email.strip():
+        em = body.email.strip().lower()
+        u = (
+            await db.execute(
+                select(AdminUserAccount).where((AdminUserAccount.email == em) | (AdminUserAccount.personal_email == em))
+            )
+        ).scalars().first()
+        if u:
+            u.password_hash = hash_password(body.new_password)
+            if u.status in ("pending_password", "pending_otp"):
+                u.status = "active"
+            old_s = (await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == u.id))).scalars().all()
+            for s in old_s:
+                s.is_revoked = True
+            await db.commit()
+    return {"reset": True, "message": "Şifrəniz uğurla yeniləndi. Yeni şifrənizlə daxil ola bilərsiniz."}
+
+
+@router.post("/invitations/accept")
+async def accept_central_invitation(body: AcceptInvitationBody, request: Request, db: AsyncSession = Depends(get_db)):
+    """Accepts an admin invitation token from https://accounts.uyol.app."""
+    c_res = await central_account_client.accept_invitation(
+        token=body.token,
+        password=body.password,
+        username=body.username,
+        first_name=body.first_name,
+        last_name=body.last_name,
+        phone_number=body.phone_number,
+    )
+    if not c_res.get("ok"):
+        raise HTTPException(
+            status_code=c_res.get("status_code") or 400,
+            detail=c_res.get("error") or "Dəvət tokeni etibarsızdır və ya vaxtı bitib.",
+        )
+    data = c_res.get("data") or {}
+    acc = data.get("account") or {}
+    if acc:
+        user = await _upsert_user_from_central_account(db, acc)
+        token = await _create_session(
+            db,
+            user,
+            request,
+            central_access_token=data.get("accessToken") or "",
+            central_refresh_token=data.get("refreshToken") or "",
+        )
+        role = await _get_role(db, user.tenant_id, user.role_code)
+        await db.commit()
+        return {"accepted": True, "access_token": token, "user": _serialize_user(user, role)}
+    return {"accepted": True, "data": data}
+
+
+@router.post("/webhooks/central-account")
+async def central_account_webhook(
+    request: Request,
+    x_webhook_secret: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Webhook receiver for real-time account & role push events from https://account.uyol.app
+    (account.created, account.updated, account.roles_updated, account.suspended, account.deleted).
+    """
+    expected = (config.central_account_webhook_secret or config.internal_sync_secret or "").strip()
+    provided = (x_webhook_secret or x_internal_sync_secret or "").strip()
+    if expected and provided != expected:
+        raise HTTPException(status_code=403, detail="Etibarsız webhook açarı.")
+
+    payload = await request.json()
+    event = str(payload.get("event") or payload.get("type") or "").strip().lower()
+    data = payload.get("data") or payload.get("payload") or payload
+    uid = str(data.get("uid") or data.get("account_uid") or "").strip()
+    email = str(data.get("email") or "").strip().lower()
+
+    target: AdminUserAccount | None = None
+    if uid:
+        target = (
+            await db.execute(select(AdminUserAccount).where(AdminUserAccount.central_account_uid == uid))
+        ).scalar_one_or_none()
+    if target is None and email:
+        target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email))).scalar_one_or_none()
+
+    if event in ("account.deleted", "account.suspended", "account.deactivated"):
+        if target:
+            target.status = "suspended"
+            sess_rows = (
+                await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == target.id))
+            ).scalars().all()
+            for s in sess_rows:
+                s.is_revoked = True
+            await _log_auth(
+                db,
+                action="CENTRAL_WEBHOOK_SUSPEND",
+                summary=f"account.uyol.app webhook ({event}): {target.email} deaktiv edildi və sessiyaları bağlandı.",
+                entity_ref=target.email,
+                path="/api/v1/auth/webhooks/central-account",
+                tenant_id=target.tenant_id,
+            )
+            await db.commit()
+        return {"received": True, "event": event, "affected": bool(target)}
+
+    if event in ("account.created", "account.updated", "account.roles_updated"):
+        acc_obj = data.get("account") if isinstance(data.get("account"), dict) else data
+        if acc_obj and (acc_obj.get("email") or target):
+            if target and not acc_obj.get("email"):
+                acc_obj = {**acc_obj, "email": target.email, "uid": uid or target.central_account_uid}
+            try:
+                synced_user = await _upsert_user_from_central_account(db, acc_obj)
+                await db.commit()
+                return {"received": True, "event": event, "user_id": synced_user.id}
+            except HTTPException:
+                # If roles_updated removed ERP_BUSINESS_ADMIN / ERP_USER, persist the revoked sessions
+                await db.commit()
+                return {"received": True, "event": event, "revoked_or_skipped": "no_erp_role"}
+
+    return {"received": True, "event": event}
 
 
 @router.post("/internal/sync-mail-account")
@@ -1092,6 +1688,23 @@ async def set_password_from_link(body: SetPasswordRequest, request: Request, db:
         tenant_id=user.tenant_id,
     )
     await db.commit()
+    if getattr(user, "central_account_uid", "") and central_account_client.has_service_key:
+        await central_account_client.admin_reset_password(user.central_account_uid, body.new_password, revoke_sessions=True)
+    elif central_account_client.has_service_key:
+        c_sync = await central_account_client.admin_create_account(
+            email=user.email,
+            password=body.new_password,
+            full_name=user.full_name,
+            phone=user.phone,
+            role_code=user.role_code,
+            tenant_id=user.tenant_id,
+            company_name=user.company_name,
+            department=user.department,
+            position=user.position,
+        )
+        if c_sync.get("uid"):
+            user.central_account_uid = c_sync["uid"]
+            await db.commit()
     await _sync_email_service(user, event="password_updated", raw_password=body.new_password)
     return {
         "activated": True,
@@ -1417,7 +2030,7 @@ async def get_me(auth=Depends(get_current_auth)):
 
 @router.patch("/me")
 async def update_me(body: ProfilePatchRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
-    user, role, _ = auth
+    user, role, sess = auth
     if body.full_name is not None and body.full_name.strip():
         user.full_name = body.full_name.strip()
     if body.personal_email is not None:
@@ -1428,21 +2041,249 @@ async def update_me(body: ProfilePatchRequest, auth=Depends(get_current_auth), d
         user.position = body.position.strip()
     await db.commit()
     await db.refresh(user)
+    if central_account_client.enabled and getattr(sess, "central_access_token", ""):
+        from app.central_account_client import split_full_name
+
+        fn, ln = split_full_name(user.full_name)
+        await _call_central_with_refresh(
+            db,
+            sess,
+            lambda tok: central_account_client.update_me(
+                tok,
+                first_name=fn if body.full_name is not None else None,
+                last_name=ln if body.full_name is not None else None,
+                primary_email=user.personal_email if body.personal_email is not None else None,
+                phone_number=user.phone if body.phone is not None else None,
+            ),
+        )
     return {"user": _serialize_user(user, role)}
+
+
+@router.delete("/me")
+async def delete_my_account(body: DeleteMeBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    """v2.0.0 Self soft-delete (DELETE /api/v1/accounts/me) with currentPassword verification."""
+    user, _, sess = auth
+    if central_account_client.enabled and getattr(sess, "central_access_token", ""):
+        c_res = await _call_central_with_refresh(
+            db, sess, lambda tok: central_account_client.delete_me(tok, body.current_password)
+        )
+        if not c_res.get("ok"):
+            raise HTTPException(
+                status_code=c_res.get("status_code") or 400,
+                detail=c_res.get("error") or "Cari şifrə yanlışdır və ya hesab silinə bilmədi.",
+            )
+    elif user.password_hash and not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Cari şifrə yanlışdır.")
+
+    user.status = "deleted"
+    rows = (await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == user.id))).scalars().all()
+    for s in rows:
+        s.is_revoked = True
+    await _log_auth(
+        db,
+        action="SELF_ACCOUNT_DELETED",
+        summary=f"{user.full_name} öz hesabını deaktiv/silindi etdi.",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/me",
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
+    return {"deleted": True}
+
+
+# --- Opt-in 2FA / MFA Management (accounts.uyol.app v2.0.0) ---
+@router.post("/me/mfa/setup")
+async def setup_my_mfa(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    _, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="2FA / MFA quraşdırmaq üçün accounts.uyol.app sessiyası aktiv olmalıdır.")
+    c_res = await _call_central_with_refresh(db, sess, lambda tok: central_account_client.mfa_setup(tok))
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "MFA setup xətası.")
+    return c_res["data"]
+
+
+@router.post("/me/mfa/enable")
+async def enable_my_mfa(body: MfaEnableBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="2FA / MFA aktivləşdirmək üçün accounts.uyol.app sessiyası aktiv olmalıdır.")
+    c_res = await _call_central_with_refresh(db, sess, lambda tok: central_account_client.mfa_enable(tok, body.code))
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "TOTP kodu yanlışdır.")
+    user.mfa_enabled = True
+    await _log_auth(
+        db,
+        action="MFA_ENABLED",
+        summary=f"{user.full_name} 2FA / MFA təhlükəsizliyini aktiv etdi.",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/me/mfa/enable",
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
+    return c_res["data"]
+
+
+@router.post("/me/mfa/disable")
+async def disable_my_mfa(
+    body: MfaPasswordCodeBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    user, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="2FA / MFA söndürmək üçün accounts.uyol.app sessiyası aktiv olmalıdır.")
+    c_res = await _call_central_with_refresh(
+        db, sess, lambda tok: central_account_client.mfa_disable(tok, body.current_password, body.code)
+    )
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "Şifrə və ya MFA kodu yanlışdır.")
+    user.mfa_enabled = False
+    await _log_auth(
+        db,
+        action="MFA_DISABLED",
+        summary=f"{user.full_name} 2FA / MFA təhlükəsizliyini deaktiv etdi.",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/me/mfa/disable",
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
+    return {"mfa_enabled": False, "data": c_res["data"]}
+
+
+@router.post("/me/mfa/backup-codes/regenerate")
+async def regenerate_my_mfa_backup_codes(
+    body: MfaPasswordCodeBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    _, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="accounts.uyol.app sessiyası aktiv deyil.")
+    c_res = await _call_central_with_refresh(
+        db, sess, lambda tok: central_account_client.mfa_regenerate_backup_codes(tok, body.current_password, body.code)
+    )
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "Backup kodları yenilənə bilmədi.")
+    return c_res["data"]
+
+
+# --- Change Email & Email/Phone OTP Verification (accounts.uyol.app v2.0.0) ---
+@router.post("/me/change-email/request")
+async def request_change_my_email(
+    body: ChangeEmailRequestBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    _, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="accounts.uyol.app sessiyası aktiv deyil.")
+    c_res = await _call_central_with_refresh(
+        db, sess, lambda tok: central_account_client.request_change_email(tok, body.new_email, body.current_password)
+    )
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "E-poçt dəyişmə sorğusu alınmadı.")
+    return {"sent": True, "data": c_res["data"]}
+
+
+@router.post("/me/change-email/confirm")
+async def confirm_change_my_email(
+    body: OtpConfirmBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    user, role, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="accounts.uyol.app sessiyası aktiv deyil.")
+    c_res = await _call_central_with_refresh(
+        db, sess, lambda tok: central_account_client.confirm_change_email(tok, body.code)
+    )
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "OTP kodu yanlışdır.")
+    acc = (c_res.get("data") or {}).get("account") or c_res.get("data") or {}
+    if acc.get("email"):
+        user.email = str(acc["email"]).strip().lower()
+    if acc.get("primaryEmail"):
+        user.personal_email = str(acc["primaryEmail"]).strip().lower()
+    user.email_verified = True
+    await db.commit()
+    return {"confirmed": True, "user": _serialize_user(user, role)}
+
+
+@router.post("/me/verify-email/request")
+async def request_verify_my_email(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    _, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="accounts.uyol.app sessiyası aktiv deyil.")
+    c_res = await _call_central_with_refresh(db, sess, lambda tok: central_account_client.verify_email_request(tok))
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "OTP göndərilə bilmədi.")
+    return {"sent": True, "data": c_res["data"]}
+
+
+@router.post("/me/verify-email/confirm")
+async def confirm_verify_my_email(body: OtpConfirmBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="accounts.uyol.app sessiyası aktiv deyil.")
+    c_res = await _call_central_with_refresh(db, sess, lambda tok: central_account_client.verify_email_confirm(tok, body.code))
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "OTP yanlışdır.")
+    user.email_verified = True
+    await db.commit()
+    return {"email_verified": True}
+
+
+@router.post("/me/verify-phone/request")
+async def request_verify_my_phone(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    _, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="accounts.uyol.app sessiyası aktiv deyil.")
+    c_res = await _call_central_with_refresh(db, sess, lambda tok: central_account_client.verify_phone_request(tok))
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "Telefon OTP göndərilə bilmədi.")
+    return {"sent": True, "data": c_res["data"]}
+
+
+@router.post("/me/verify-phone/confirm")
+async def confirm_verify_my_phone(body: OtpConfirmBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, _, sess = auth
+    if not getattr(sess, "central_access_token", ""):
+        raise HTTPException(status_code=400, detail="accounts.uyol.app sessiyası aktiv deyil.")
+    c_res = await _call_central_with_refresh(db, sess, lambda tok: central_account_client.verify_phone_confirm(tok, body.code))
+    if not c_res.get("ok"):
+        raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "Telefon OTP yanlışdır.")
+    user.phone_verified = True
+    await db.commit()
+    return {"phone_verified": True}
 
 
 @router.post("/change-password")
 async def change_password(
     body: ChangePasswordRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
 ):
-    user, _, _ = auth
+    user, _, sess = auth
     if user.role_code not in ("super_admin", "owner"):
         raise HTTPException(
             status_code=403,
             detail="Əməkdaş şifrə yeniləməsi üçün əvvəlcə Şirkət Sahibkarının icazəsi tələb olunur. Zəhmət olmasa «Şifrə Yeniləmə Tələbi Göndər» düyməsindən istifadə edin.",
         )
-    if not verify_password(body.current_password, user.password_hash):
-        raise HTTPException(status_code=400, detail="Cari şifrə yanlışdır.")
+
+    central_changed = False
+    if central_account_client.enabled and getattr(sess, "central_access_token", ""):
+        c_res = await _call_central_with_refresh(
+            db,
+            sess,
+            lambda tok: central_account_client.change_my_password(
+                tok, body.current_password, body.new_password, revoke_other_sessions=True
+            ),
+        )
+        if not c_res.get("ok") and not c_res.get("skipped"):
+            raise HTTPException(status_code=400, detail=c_res.get("error") or "Cari şifrə yanlışdır (accounts.uyol.app).")
+        central_changed = bool(c_res.get("ok"))
+
+    if not central_changed:
+        if not user.password_hash or not verify_password(body.current_password, user.password_hash):
+            raise HTTPException(status_code=400, detail="Cari şifrə yanlışdır.")
+
     user.password_hash = hash_password(body.new_password)
     await _log_auth(
         db,
@@ -1456,7 +2297,7 @@ async def change_password(
     )
     await db.commit()
     await _sync_email_service(user, event="password_updated", raw_password=body.new_password)
-    return {"changed": True}
+    return {"changed": True, "central_synced": central_changed}
 
 
 @router.post("/logout")
@@ -1474,18 +2315,24 @@ async def logout(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_
         tenant_id=user.tenant_id,
     )
     await db.commit()
+    if getattr(sess, "central_access_token", ""):
+        await central_account_client.logout(sess.central_access_token, logout_all=False)
     return {"logged_out": True}
 
 
 @router.post("/logout-all")
 async def logout_all_devices(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
-    user, _, _ = auth
+    user, _, sess = auth
     rows = (
         await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == user.id))
     ).scalars().all()
     for s in rows:
         s.is_revoked = True
     await db.commit()
+    if getattr(sess, "central_access_token", ""):
+        await central_account_client.logout(sess.central_access_token, logout_all=True)
+    elif getattr(user, "central_account_uid", "") and central_account_client.has_service_key:
+        await central_account_client.admin_revoke_sessions(user.central_account_uid)
     return {"logged_out_all": True, "revoked_count": len(rows)}
 
 
@@ -1499,26 +2346,81 @@ async def list_my_sessions(auth=Depends(get_current_auth), db: AsyncSession = De
             .order_by(desc(AdminAuthSession.created_at))
         )
     ).scalars().all()
-    return {
-        "sessions": [
-            {
-                "id": s.id,
-                "user_agent": s.user_agent,
-                "ip_address": s.ip_address,
-                "is_current": s.id == current_sess.id,
-                "created_at": s.created_at.isoformat() if s.created_at else None,
-                "expires_at": s.expires_at.isoformat() if s.expires_at else None,
-            }
-            for s in rows
-        ]
-    }
+    central_sessions: list[dict[str, Any]] = []
+    if central_account_client.enabled and getattr(current_sess, "central_access_token", ""):
+        c_res = await _call_central_with_refresh(
+            db, current_sess, lambda tok: central_account_client.list_my_sessions(tok)
+        )
+        if c_res.get("ok"):
+            d = c_res.get("data") or {}
+            raw_list = d.get("sessions") or d.get("items") or (d if isinstance(d, list) else [])
+            for cs in raw_list:
+                if isinstance(cs, dict):
+                    central_sessions.append(
+                        {
+                            "id": f"central:{cs.get('id')}",
+                            "central_session_id": str(cs.get("id") or ""),
+                            "user_agent": cs.get("deviceName") or cs.get("userAgent") or cs.get("user_agent") or "Cihaz",
+                            "ip_address": cs.get("ipAddress") or cs.get("ip_address") or "",
+                            "system_code": cs.get("systemCode") or cs.get("system_code") or "ERP",
+                            "is_current": bool(cs.get("isCurrent", cs.get("is_current", False))),
+                            "source": "accounts.uyol.app",
+                            "created_at": cs.get("createdAt") or cs.get("created_at"),
+                            "expires_at": cs.get("expiresAt") or cs.get("expires_at"),
+                        }
+                    )
+    local_sessions = [
+        {
+            "id": s.id,
+            "user_agent": s.user_agent,
+            "ip_address": s.ip_address,
+            "is_current": s.id == current_sess.id,
+            "source": "erp",
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+            "expires_at": s.expires_at.isoformat() if s.expires_at else None,
+        }
+        for s in rows
+    ]
+    return {"sessions": central_sessions if central_sessions else local_sessions, "local_sessions": local_sessions}
+
+
+@router.delete("/sessions/{session_id}")
+async def revoke_single_my_session(session_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    """Revokes a single device session (either local ERP session or central accounts.uyol.app session)."""
+    user, _, current_sess = auth
+    if session_id.startswith("central:"):
+        cid = session_id.split("central:", 1)[1]
+        if not getattr(current_sess, "central_access_token", ""):
+            raise HTTPException(status_code=400, detail="accounts.uyol.app sessiyası aktiv deyil.")
+        c_res = await _call_central_with_refresh(
+            db, current_sess, lambda tok: central_account_client.revoke_my_session(tok, cid)
+        )
+        if not c_res.get("ok"):
+            raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "Sessiya ləğv edilə bilmədi.")
+        return {"revoked": True, "session_id": session_id}
+
+    sess_row = (
+        await db.execute(
+            select(AdminAuthSession).where(AdminAuthSession.id == session_id, AdminAuthSession.user_id == user.id)
+        )
+    ).scalar_one_or_none()
+    if not sess_row:
+        raise HTTPException(status_code=404, detail="Sessiya tapılmadı.")
+    sess_row.is_revoked = True
+    await db.commit()
+    return {"revoked": True, "session_id": session_id}
 
 
 # ============================================================================
-# 3. ACCOUNT MANAGEMENT: SUPER-ADMIN CREATES OWNERS, OWNER CREATES EMPLOYEES
+# 3. ACCOUNT MANAGEMENT: ERP_BUSINESS_ADMIN & TENANT-SCOPED ERP_USER OPS
 # ============================================================================
 @router.get("/accounts")
-async def list_accounts(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+async def list_accounts(
+    created_by: Optional[str] = Query(default=None),
+    include_deleted: bool = Query(default=False),
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
     user, role, _ = auth
     can_owners = bool(role.can_manage_owners) if role else (user.role_code == "super_admin")
     can_emps = bool(role.can_manage_employees) if role else (user.role_code in ("super_admin", "owner"))
@@ -1527,17 +2429,38 @@ async def list_accounts(auth=Depends(get_current_auth), db: AsyncSession = Depen
 
     stmt = select(AdminUserAccount)
     if not can_owners:
-        # Owner only sees their own company accounts (excluding super_admin)
+        # ERP_BUSINESS_ADMIN only sees their own tenant accounts (excluding super_admin)
         stmt = stmt.where(
             AdminUserAccount.tenant_id == user.tenant_id,
             AdminUserAccount.role_code != "super_admin",
         )
+    if not include_deleted:
+        stmt = stmt.where(AdminUserAccount.status != "deleted")
+    if created_by and created_by.strip():
+        cb = created_by.strip().lower()
+        if cb == "me":
+            stmt = stmt.where(
+                (AdminUserAccount.created_by_user_id == user.id)
+                | (AdminUserAccount.created_by_email == user.email.lower())
+            )
+        else:
+            stmt = stmt.where(
+                (AdminUserAccount.created_by_email == cb)
+                | (AdminUserAccount.created_by_uid == created_by.strip())
+                | (AdminUserAccount.created_by_type == created_by.strip().upper())
+            )
     users = (await db.execute(stmt.order_by(desc(AdminUserAccount.created_at)))).scalars().all()
 
     out = []
     for u in users:
         r = await _get_role(db, u.tenant_id, u.role_code)
-        out.append(_serialize_user(u, r))
+        item = _serialize_user(u, r)
+        item["can_delete"] = bool(
+            u.id != user.id
+            and u.role_code != "super_admin"
+            and (can_owners or (u.role_code != "owner" and _is_creator_of_target(user, u)))
+        )
+        out.append(item)
     return {"total": len(out), "accounts": out, "all_services": ALL_ERP_SERVICES}
 
 
@@ -1597,11 +2520,29 @@ async def create_owner_account(
         path="/api/v1/auth/accounts/owner",
     )
     await db.commit()
+    central_sync = {"synced": False}
+    if central_account_client.has_service_key:
+        temp_pw = secrets.token_urlsafe(18)
+        central_sync = await central_account_client.admin_create_account(
+            email=owner_user.email,
+            password=temp_pw,
+            full_name=owner_user.full_name,
+            phone=owner_user.phone,
+            role_code="owner",
+            tenant_id=owner_user.tenant_id,
+            company_name=owner_user.company_name,
+            department=owner_user.department,
+            position=owner_user.position,
+        )
+        if central_sync.get("uid"):
+            owner_user.central_account_uid = central_sync["uid"]
+            await db.commit()
     mail_sync = await _sync_email_service(owner_user, event="account_created")
     return {
         "account": _serialize_user(owner_user, owner_role),
         "invite_url": invite_url,
         "email_delivery_status": outbox.delivery_status,
+        "central_sync": central_sync,
         "mailbox_sync": mail_sync,
     }
 
@@ -1610,16 +2551,23 @@ async def create_owner_account(
 async def create_employee_account(
     body: CreateEmployeeRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
 ):
-    """Owner (or Super Admin) creates Employee accounts -> sends exact same email link to set password."""
-    actor, actor_role, _ = auth
+    """
+    ERP_BUSINESS_ADMIN creates ERP_USER employee accounts:
+    - Records creator ownership (created_by_user_id / created_by_uid / created_by_email)
+    - Uses actor's central Bearer token (with auto-refresh -> X-Service-Key fallback) so accounts.uyol.app
+      natively records createdBy and enforces tenant + creator-only delete rules
+    - Sends mandatory primaryEmail -> accounts.uyol.app sends 6-digit registration OTP to primaryEmail
+    """
+    actor, actor_role, actor_sess = auth
     can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
     if not can_emps:
-        raise HTTPException(status_code=403, detail="Əməkdaş hesabı yaratmaq üçün Sahibkar icazəsi tələb olunur.")
+        raise HTTPException(status_code=403, detail="Əməkdaş hesabı yaratmaq üçün ERP_BUSINESS_ADMIN icazəsi tələb olunur.")
 
     if body.role_code in ("super_admin", "owner"):
         raise HTTPException(status_code=400, detail="Əməkdaş üçün 'super_admin' və ya 'owner' rolu təyin edilə bilməz.")
 
     email = body.email.strip().lower()
+    primary_email = (body.personal_email or email).strip().lower()
     dup = (await db.execute(select(AdminUserAccount.id).where(AdminUserAccount.email == email))).first()
     if dup:
         raise HTTPException(status_code=409, detail="Bu e-poçt ünvanı ilə hesab artıq mövcuddur.")
@@ -1635,7 +2583,7 @@ async def create_employee_account(
         subdomain=actor.subdomain if actor.role_code == "owner" else "uyol",
         full_name=body.full_name.strip(),
         email=email,
-        personal_email=body.personal_email.strip().lower(),
+        personal_email=primary_email,
         phone=body.phone.strip(),
         department=body.department.strip() or "Əməliyyat",
         position=body.position.strip() or target_role.name,
@@ -1644,18 +2592,21 @@ async def create_employee_account(
         custom_allowed_services=[s for s in body.custom_allowed_services if s in ALL_SERVICE_IDS],
         password_hash=hash_password(body.initial_password.strip()) if has_init_pw else "",
         status="active" if has_init_pw else "pending_password",
-        email_verified=has_init_pw,
+        email_verified=False,
         created_by_user_id=actor.id,
+        created_by_uid=getattr(actor, "central_account_uid", "") or "",
+        created_by_email=actor.email,
+        created_by_type="ADMIN",
         created_by_name=actor.full_name,
     )
     db.add(emp_user)
     await db.flush()
 
     invite_url = ""
-    delivery_status = "direct_mailbox_provision"
+    delivery_status = "central_otp_sent"
     if not has_init_pw:
         invite_url, outbox = await _issue_invite_and_email(
-            db, user=emp_user, role_label=target_role.name, purpose="invite"
+            db, user=emp_user, role_label=target_role.name, purpose="invite", override_email=primary_email
         )
         delivery_status = outbox.delivery_status
 
@@ -1663,7 +2614,7 @@ async def create_employee_account(
         db,
         action="EMPLOYEE_CREATED",
         summary=(
-            f"Yeni əməkdaş (user) hesabı və paralel e-poçt yaradıldı: {emp_user.full_name} ({target_role.name}, {email})"
+            f"Yeni əməkdaş (ERP_USER) hesabı yaradıldı: {emp_user.full_name} ({target_role.name}, {email}, primaryEmail: {primary_email})"
         ),
         actor_name=actor.full_name,
         actor_role=actor.role_code,
@@ -1672,6 +2623,40 @@ async def create_employee_account(
         tenant_id=actor.tenant_id,
     )
     await db.commit()
+
+    central_sync = {"synced": False}
+    if central_account_client.enabled and (
+        getattr(actor_sess, "central_access_token", "") or central_account_client.has_service_key
+    ):
+        central_pw = body.initial_password.strip() if has_init_pw else secrets.token_urlsafe(18)
+        central_sync = await _call_central_with_refresh(
+            db,
+            actor_sess,
+            lambda tok: central_account_client.admin_create_account(
+                email=emp_user.email,
+                primary_email=primary_email,
+                password=central_pw,
+                full_name=emp_user.full_name,
+                phone=emp_user.phone,
+                role_code="erp_user",
+                tenant_id=emp_user.tenant_id,
+                company_name=emp_user.company_name,
+                department=emp_user.department,
+                position=emp_user.position,
+                actor_bearer_token=tok,
+            ),
+        )
+        if central_sync.get("uid"):
+            emp_user.central_account_uid = central_sync["uid"]
+            if central_sync.get("created_by_uid"):
+                emp_user.created_by_uid = central_sync["created_by_uid"]
+            if central_sync.get("created_by_email"):
+                emp_user.created_by_email = central_sync["created_by_email"]
+            if central_sync.get("otp_required"):
+                emp_user.status = "pending_otp"
+                emp_user.email_verified = False
+            await db.commit()
+
     mail_sync = await _sync_email_service(
         emp_user,
         event="account_created",
@@ -1681,6 +2666,9 @@ async def create_employee_account(
         "account": _serialize_user(emp_user, target_role),
         "invite_url": invite_url,
         "email_delivery_status": delivery_status,
+        "otp_required": bool(central_sync.get("otp_required")),
+        "primary_email": primary_email,
+        "central_sync": central_sync,
         "mailbox_sync": mail_sync,
     }
 
@@ -1689,7 +2677,7 @@ async def create_employee_account(
 async def update_account(
     user_id: str, body: AccountUpdateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
 ):
-    actor, actor_role, _ = auth
+    actor, actor_role, actor_sess = auth
     can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
     can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
     if not (can_owners or can_emps):
@@ -1720,7 +2708,7 @@ async def update_account(
     if body.status in ("active", "suspended"):
         if target.id == actor.id and body.status == "suspended":
             raise HTTPException(status_code=400, detail="Öz hesabınızı deaktiv edə bilməzsiniz.")
-        if body.status == "active" and not target.password_hash:
+        if body.status == "active" and not target.password_hash and not getattr(target, "central_account_uid", ""):
             target.status = "pending_password"
         else:
             target.status = body.status
@@ -1742,6 +2730,21 @@ async def update_account(
         tenant_id=target.tenant_id,
     )
     await db.commit()
+    if getattr(target, "central_account_uid", "") and (
+        getattr(actor_sess, "central_access_token", "") or central_account_client.has_service_key
+    ):
+        await _call_central_with_refresh(
+            db,
+            actor_sess,
+            lambda tok: central_account_client.admin_update_account(
+                target.central_account_uid,
+                full_name=body.full_name,
+                primary_email=body.personal_email,
+                phone=body.phone,
+                is_active=(body.status == "active") if body.status in ("active", "suspended") else None,
+                actor_bearer_token=tok,
+            ),
+        )
     r = await _get_role(db, target.tenant_id, target.role_code)
     return {"account": _serialize_user(target, r)}
 
@@ -1786,21 +2789,171 @@ async def resend_invite_or_reset(
 
 @router.post("/accounts/{user_id}/revoke-sessions")
 async def revoke_user_sessions(user_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
-    actor, actor_role, _ = auth
+    actor, actor_role, actor_sess = auth
     if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)):
         raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Hesab tapılmadı.")
+    if actor.role_code != "super_admin" and target.tenant_id != actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Yalnız öz şirkətinizin hesablarını idarə edə bilərsiniz.")
     rows = (
         await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == user_id))
     ).scalars().all()
     for s in rows:
         s.is_revoked = True
     await db.commit()
+    if getattr(target, "central_account_uid", "") and (
+        getattr(actor_sess, "central_access_token", "") or central_account_client.has_service_key
+    ):
+        await _call_central_with_refresh(
+            db,
+            actor_sess,
+            lambda tok: central_account_client.admin_revoke_sessions(target.central_account_uid, actor_bearer_token=tok),
+        )
     return {"revoked": len(rows)}
+
+
+@router.post("/accounts/{user_id}/unlock")
+async def unlock_user_account(user_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    """v2.0.0: ERP_BUSINESS_ADMIN unlocks a brute-force locked (HTTP 423) ERP_USER in accounts.uyol.app."""
+    actor, actor_role, actor_sess = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Hesab tapılmadı.")
+    if actor.role_code != "super_admin" and target.tenant_id != actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Yalnız öz şirkətinizin hesabının kilidini aça bilərsiniz.")
+    if getattr(target, "central_account_uid", ""):
+        c_res = await _call_central_with_refresh(
+            db,
+            actor_sess,
+            lambda tok: central_account_client.admin_unlock_account(target.central_account_uid, actor_bearer_token=tok),
+        )
+        if not c_res.get("ok"):
+            raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "Kilid açıla bilmədi.")
+    await _log_auth(
+        db,
+        action="ACCOUNT_UNLOCKED",
+        summary=f"Hesabın giriş kilidi açıldı: {target.full_name} ({target.email})",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=target.email,
+        path=f"/api/v1/auth/accounts/{user_id}/unlock",
+        tenant_id=target.tenant_id,
+    )
+    await db.commit()
+    return {"unlocked": True, "id": user_id}
+
+
+@router.post("/accounts/{user_id}/restore")
+async def restore_deleted_account(user_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    """v2.0.0: ERP_BUSINESS_ADMIN restores a soft-deleted ERP_USER account."""
+    actor, actor_role, actor_sess = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Hesab tapılmadı.")
+    if actor.role_code != "super_admin" and target.tenant_id != actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Yalnız öz şirkətinizin hesabını bərpa edə bilərsiniz.")
+    if getattr(target, "central_account_uid", ""):
+        c_res = await _call_central_with_refresh(
+            db,
+            actor_sess,
+            lambda tok: central_account_client.admin_restore_account(target.central_account_uid, actor_bearer_token=tok),
+        )
+        if not c_res.get("ok"):
+            raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "Hesab bərpa edilə bilmədi.")
+    target.status = "active"
+    await _log_auth(
+        db,
+        action="ACCOUNT_RESTORED",
+        summary=f"Silinmiş hesab bərpa edildi: {target.full_name} ({target.email})",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=target.email,
+        path=f"/api/v1/auth/accounts/{user_id}/restore",
+        tenant_id=target.tenant_id,
+    )
+    await db.commit()
+    r = await _get_role(db, target.tenant_id, target.role_code)
+    return {"restored": True, "account": _serialize_user(target, r)}
+
+
+@router.post("/accounts/{user_id}/reset-password")
+async def admin_reset_user_password(
+    user_id: str, body: AdminResetPasswordBody, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+):
+    """v2.0.0: ERP_BUSINESS_ADMIN resets an ERP_USER's password directly in accounts.uyol.app (unlocks + revokes sessions)."""
+    actor, actor_role, actor_sess = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Hesab tapılmadı.")
+    if actor.role_code != "super_admin" and (target.tenant_id != actor.tenant_id or target.role_code in ("super_admin", "owner")):
+        raise HTTPException(status_code=403, detail="Bu hesabın şifrəsini sıfırlamağa icazəniz yoxdur.")
+    if getattr(target, "central_account_uid", ""):
+        c_res = await _call_central_with_refresh(
+            db,
+            actor_sess,
+            lambda tok: central_account_client.admin_reset_password(
+                target.central_account_uid, body.new_password, body.revoke_sessions, actor_bearer_token=tok
+            ),
+        )
+        if not c_res.get("synced"):
+            raise HTTPException(status_code=c_res.get("status_code") or 400, detail=c_res.get("error") or "Şifrə sıfırlana bilmədi.")
+    target.password_hash = hash_password(body.new_password)
+    if body.revoke_sessions:
+        srows = (await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == target.id))).scalars().all()
+        for s in srows:
+            s.is_revoked = True
+    await _log_auth(
+        db,
+        action="ADMIN_PASSWORD_RESET",
+        summary=f"{actor.full_name} {target.full_name} hesabının şifrəsini yenilədi.",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=target.email,
+        path=f"/api/v1/auth/accounts/{user_id}/reset-password",
+        tenant_id=target.tenant_id,
+    )
+    await db.commit()
+    await _sync_email_service(target, event="password_updated", raw_password=body.new_password)
+    return {"reset": True, "id": user_id}
+
+
+@router.get("/central-audit-logs")
+async def list_central_audit_logs(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    """Proxies filtered ERP audit logs from https://accounts.uyol.app for ERP_BUSINESS_ADMIN."""
+    actor, actor_role, actor_sess = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_view_audit_logs)):
+        raise HTTPException(status_code=403, detail="Audit jurnalına baxmaq üçün icazəniz yoxdur.")
+    c_res = await _call_central_with_refresh(
+        db,
+        actor_sess,
+        lambda tok: central_account_client.admin_list_audit_logs(actor_bearer_token=tok, limit=limit, offset=offset),
+    )
+    if not c_res.get("ok"):
+        return {"connected": False, "logs": [], "total": 0, "error": c_res.get("error")}
+    return {"connected": True, **(c_res.get("data") or {})}
 
 
 @router.delete("/accounts/{user_id}")
 async def delete_account(user_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
-    actor, actor_role, _ = auth
+    """
+    v2.0.0 Creator-Ownership Soft-Delete Rule:
+    - ERP_BUSINESS_ADMIN may ONLY delete ERP_USER accounts that THEY created (createdBy check).
+    - Soft-deletes account (`status = 'deleted'`) + revokes all sessions so it can be restored via `/restore`.
+    """
+    actor, actor_role, actor_sess = auth
     can_owners = actor.role_code == "super_admin" or (actor_role and actor_role.can_manage_owners)
     can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
     if not (can_owners or can_emps):
@@ -1812,22 +2965,46 @@ async def delete_account(user_id: str, auth=Depends(get_current_auth), db: Async
     if target.id == actor.id or target.role_code == "super_admin":
         raise HTTPException(status_code=400, detail="Bu hesabı silmək olmaz.")
     if target.role_code == "owner" and not can_owners:
-        raise HTTPException(status_code=403, detail="Sahibkar hesabını yalnız Super Admin silə bilər.")
+        raise HTTPException(status_code=403, detail="ERP_BUSINESS_ADMIN hesabını başqa ERP_BUSINESS_ADMIN silə bilməz.")
+    if not can_owners and target.tenant_id != actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Yalnız öz şirkətiniz daxilindəki hesabları idarə edə bilərsiniz.")
+    if not can_owners and not _is_creator_of_target(actor, target):
+        raise HTTPException(
+            status_code=403,
+            detail="Təhlükəsizlik qaydası: ERP_BUSINESS_ADMIN yalnız öz yaratdığı ERP_USER hesablarını silə bilər.",
+        )
+
+    central_uid = getattr(target, "central_account_uid", "") or ""
+    if central_uid and (getattr(actor_sess, "central_access_token", "") or central_account_client.has_service_key):
+        c_res = await _call_central_with_refresh(
+            db,
+            actor_sess,
+            lambda tok: central_account_client.admin_delete_account(central_uid, actor_bearer_token=tok),
+        )
+        if not c_res.get("ok") and not c_res.get("skipped") and not c_res.get("unreachable"):
+            raise HTTPException(
+                status_code=c_res.get("status_code") or 403,
+                detail=c_res.get("error") or "Mərkəzi Hesab sistemi bu hesabın silinməsinə icazə vermədi.",
+            )
 
     email = target.email
     name = target.full_name
-    await db.delete(target)
+    target.status = "deleted"
+    sess_rows = (await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == target.id))).scalars().all()
+    for s in sess_rows:
+        s.is_revoked = True
     await _log_auth(
         db,
         action="ACCOUNT_DELETED",
-        summary=f"Hesab silindi: {name} ({email})",
+        summary=f"Hesab soft-delete edildi və sessiyaları bağlandı: {name} ({email})",
         actor_name=actor.full_name,
         actor_role=actor.role_code,
         entity_ref=email,
         path=f"/api/v1/auth/accounts/{user_id}",
+        tenant_id=target.tenant_id,
     )
     await db.commit()
-    return {"deleted": True, "id": user_id}
+    return {"deleted": True, "soft_deleted": True, "id": user_id}
 
 
 # ============================================================================

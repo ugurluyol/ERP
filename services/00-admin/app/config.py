@@ -27,13 +27,20 @@ class AdminServiceConfig(BaseSettings):
     internal_sync_secret: str = "uyol-internal-sync-change-in-prod"
     bootstrap_admin_email: str = "admin@uyol.app"
     bootstrap_admin_password: str = ""
-    # Live mail.uyol.app IMAP Authentication (Primary Source of Truth for login credentials)
-    mail_auth_enabled: bool = True
+    # Central Account & Identity API v2.0.0 (https://accounts.uyol.app) — Primary Source of Truth
+    central_account_enabled: bool = True
+    central_account_api_url: str = "https://accounts.uyol.app"
+    central_account_service_key: str = ""
+    central_account_system_code: str = "ERP"
+    central_account_webhook_secret: str = ""
+    central_account_allow_local_fallback: bool = True
+    # Legacy/Optional mail.uyol.app IMAP Authentication (disabled by default once Central Account is active)
+    mail_auth_enabled: bool = False
     mail_imap_host: str = "mail.uyol.app"
     mail_imap_port: int = 993
     mail_imap_ssl: bool = True
     mail_auth_allow_local_fallback: bool = True
-    # Comma-separated emails on mail.uyol.app that map to platform tiers on first IMAP login
+    # Comma-separated fallback emails (only needed if legacy IMAP auth is enabled)
     super_admin_emails: str = ""
     business_admin_emails: str = ""
     frontend_base_url: str = "http://localhost:3000"

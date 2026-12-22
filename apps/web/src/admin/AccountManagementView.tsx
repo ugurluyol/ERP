@@ -12,10 +12,12 @@ import {
   Mail,
   Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   Shield,
   ShieldCheck,
   Trash2,
+  Unlock,
   UserCheck,
   UserPlus,
   UserX,
@@ -24,6 +26,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { triggerNotificationsRefresh } from "@/components/NotificationsCenter";
+import { SecurityMfaPanel } from "@/admin/SecurityMfaPanel";
 
 export function AccountManagementView({
   currentUser,
@@ -52,6 +55,8 @@ export function AccountManagementView({
   const [outbox, setOutbox] = useState<any[]>([]);
   const [smtpConfigured, setSmtpConfigured] = useState(false);
   const [sessions, setSessions] = useState<any[]>([]);
+  const [onlyMyCreated, setOnlyMyCreated] = useState(false);
+  const [showDeleted, setShowDeleted] = useState(false);
   const [latestInvite, setLatestInvite] = useState<{ name: string; email: string; url: string; role: string } | null>(null);
 
   // Create Owner Modal (Super Admin ONLY)
@@ -101,8 +106,12 @@ export function AccountManagementView({
       setMyResetRequests(reqRes.requests || []);
 
       if (canManageEmployees) {
+        const qs = new URLSearchParams();
+        if (onlyMyCreated) qs.set("created_by", "me");
+        if (showDeleted) qs.set("include_deleted", "true");
+        const accPath = `/api/v1/auth/accounts${qs.toString() ? `?${qs.toString()}` : ""}`;
         const [accRes, roleRes, outRes] = await Promise.all([
-          apiFetch<any>("/api/v1/auth/accounts"),
+          apiFetch<any>(accPath),
           apiFetch<any>("/api/v1/auth/roles"),
           apiFetch<any>("/api/v1/auth/outbox"),
         ]);
@@ -115,7 +124,7 @@ export function AccountManagementView({
     } catch (e: any) {
       onNotify(`Yüklənmə xətası: ${e?.message}`);
     }
-  }, [canManageEmployees, onNotify]);
+  }, [canManageEmployees, onlyMyCreated, showDeleted, onNotify]);
 
   useEffect(() => {
     loadAll();
@@ -354,6 +363,48 @@ export function AccountManagementView({
     onLogout();
   };
 
+  const handleRevokeSession = async (sessionId: string) => {
+    try {
+      await apiFetch(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+      await loadAll();
+      onNotify("Seçilmiş sessiya ləğv edildi.");
+    } catch (e: any) {
+      onNotify(`Xəta: ${e?.message}`);
+    }
+  };
+
+  const handleUnlockAccount = async (acc: any) => {
+    try {
+      await apiFetch(`/api/v1/auth/accounts/${acc.id}/unlock`, { method: "POST" });
+      onNotify(`${acc.full_name} hesabının giriş kilidi (423) açıldı.`);
+    } catch (e: any) {
+      onNotify(`Xəta: ${e?.message}`);
+    }
+  };
+
+  const handleRestoreAccount = async (acc: any) => {
+    try {
+      await apiFetch(`/api/v1/auth/accounts/${acc.id}/restore`, { method: "POST" });
+      await loadAll();
+      onNotify(`${acc.full_name} hesabı bərpa edildi!`);
+    } catch (e: any) {
+      onNotify(`Xəta: ${e?.message}`);
+    }
+  };
+
+  const handleResendOtp = async (acc: any) => {
+    try {
+      const targetEmail = acc.primary_email || acc.personal_email || acc.email;
+      await apiFetch("/api/v1/auth/registration/resend-otp", {
+        method: "POST",
+        body: JSON.stringify({ email: targetEmail }),
+      });
+      onNotify(`Yeni 6 rəqəmli qeydiyyat OTP kodu ${targetEmail} ünvanına göndərildi.`);
+    } catch (e: any) {
+      onNotify(`OTP xətası: ${e?.message}`);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Header Banner */}
@@ -368,16 +419,18 @@ export function AccountManagementView({
                 : "MƏNİM HESABIM & TƏHLÜKƏSİZLİK"}
           </div>
           <h2 className="text-[20px] font-bold text-white mt-0.5">
-            Hesab İdarəetməsi, Vəzifə Rolları və mail.uyol.app Girişi
+            Hesab İdarəetməsi, Vəzifə Rolları və Mərkəzi Hesab (accounts.uyol.app)
           </h2>
           <p className="text-[12px] text-[#CCCCCC] mt-0.5">
-            Giriş hesabları <b>mail.uyol.app</b> üzərindən doğrulanır. Şirkət (<b>business</b>) hesabları yalnız əsas admin paneldən açılır; ERP daxilində yalnız <b>user</b> səviyyəli əməkdaş hesabları (paralel e-poçtla) və vəzifə rolları yaradılır.
+            ERP-yə yalnız <b>ERP_BUSINESS_ADMIN</b> və <b>ERP_USER</b> rolları daxil ola bilər. Yeni hesablar <b>primaryEmail</b> OTP təsdiqi ilə açılır; <b>ERP_BUSINESS_ADMIN</b> yalnız öz yaratdığı <b>ERP_USER</b> hesablarını silə bilər.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2 items-center">
           <span className="px-3 py-1.5 rounded-[10px] bg-white/10 text-[11px] text-[#DDF32C] font-semibold">
-            Auth: mail.uyol.app (IMAP SSL)
+            {currentUser?.central_account_enabled
+              ? `Auth: accounts.uyol.app v2.0${currentUser?.central_service_key_configured ? " (Sync Aktiv)" : ""}`
+              : "Auth: Lokal / IMAP"}
           </span>
           {canManageEmployees && (
             <button
@@ -468,124 +521,195 @@ export function AccountManagementView({
 
       {/* TAB 1: ACCOUNTS TABLE */}
       {tab === "accounts" && canManageEmployees && (
-        <div className="uyol-card overflow-x-auto">
-          <table className="w-full text-left text-[12px]">
-            <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
-              <tr>
-                <th className="px-4 py-3">İstifadəçi / E-poçt</th>
-                <th className="px-4 py-3">Şirkət / Şöbə</th>
-                <th className="px-4 py-3">Rol</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Son Giriş</th>
-                <th className="px-4 py-3 text-right">Əməliyyatlar</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#ECECF2]">
-              {accounts.map((acc) => (
-                <tr key={acc.id} className={acc.status === "suspended" ? "opacity-55 bg-red-50/40" : "hover:bg-[#F7F7FB]"}>
-                  <td className="px-4 py-3">
-                    <div className="font-semibold text-[#1E1E1E] flex items-center gap-1.5">
-                      <span>{acc.full_name}</span>
-                      <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase ${
-                        acc.account_tier === "super_admin"
-                          ? "bg-[#1E1E1E] text-[#DDF32C]"
-                          : acc.account_tier === "business"
+        <div className="space-y-3">
+          <div className="uyol-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={onlyMyCreated}
+                  onChange={(e) => setOnlyMyCreated(e.target.checked)}
+                />
+                <span>Yalnız mənim yaratdıqlarım (<code>createdBy</code>)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showDeleted}
+                  onChange={(e) => setShowDeleted(e.target.checked)}
+                />
+                <span>Silinmiş hesabları göstər (Bərpa üçün)</span>
+              </label>
+            </div>
+            <span className="text-[11px] text-[#555555]">
+              <b>ERP_BUSINESS_ADMIN</b> yalnız öz yaratdığı <b>ERP_USER</b> hesablarını silə bilər.
+            </span>
+          </div>
+
+          <div className="uyol-card overflow-x-auto">
+            <table className="w-full text-left text-[12px]">
+              <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
+                <tr>
+                  <th className="px-4 py-3">İstifadəçi / E-poçt</th>
+                  <th className="px-4 py-3">Şirkət / Kim Yaradıb</th>
+                  <th className="px-4 py-3">Rol</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Son Giriş</th>
+                  <th className="px-4 py-3 text-right">Əməliyyatlar</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ECECF2]">
+                {accounts.map((acc) => (
+                  <tr key={acc.id} className={acc.status === "suspended" || acc.status === "deleted" ? "opacity-60 bg-red-50/40" : "hover:bg-[#F7F7FB]"}>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-[#1E1E1E] flex items-center gap-1.5 flex-wrap">
+                        <span>{acc.full_name}</span>
+                        <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase ${
+                          acc.central_erp_role === "ERP_BUSINESS_ADMIN"
                             ? "bg-[#DDF32C] text-[#1E1E1E]"
                             : "bg-[#EFEFF5] text-[#555555]"
-                      }`}>
-                        {acc.account_tier || "user"}
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-mono text-[#555555]">{acc.email}</div>
-                    {acc.personal_email && (
-                      <div className="text-[10.5px] font-mono text-emerald-800">Şəxsi: {acc.personal_email}</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-[#1E1E1E]">{acc.company_name}</div>
-                    <div className="text-[11px] text-[#555555]">
-                      {acc.department} {acc.position ? `· ${acc.position}` : ""}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    {acc.role_code === "super_admin" || (acc.role_code === "owner" && !canManageOwners) ? (
-                      <span className="px-2.5 py-1 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-bold">
-                        {acc.role_name}
-                      </span>
-                    ) : (
-                      <select
-                        value={acc.role_code}
-                        onChange={(e) => handleChangeRole(acc, e.target.value)}
-                        className="uyol-input px-2 py-1 text-[11.5px] bg-white"
-                      >
-                        {roles
-                          .filter((r) => canManageOwners || (r.code !== "super_admin" && r.code !== "owner"))
-                          .map((r) => (
-                            <option key={r.code} value={r.code}>
-                              {r.name}
-                            </option>
-                          ))}
-                      </select>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    {acc.status === "active" ? (
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
-                        Aktiv ✓
-                      </span>
-                    ) : acc.status === "pending_password" ? (
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
-                        Şifrə Gözləyir (Link göndərilib)
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10.5px] font-semibold">
-                        Deaktiv / Bloklu
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-[11px] font-mono text-[#555555]">
-                    {acc.last_login_at ? acc.last_login_at.slice(0, 16).replace("T", " ") : "Heç girməyib"}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="inline-flex flex-wrap justify-end gap-1.5">
-                      <button
-                        onClick={() =>
-                          handleResendLink(acc, acc.status === "pending_password" ? "invite" : "reset")
-                        }
-                        className="uyol-btn-secondary px-2.5 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                        title="E-poçta yeni şifrə təyin/sıfırlama linki göndər"
-                      >
-                        <Send className="w-3 h-3" />
-                        {acc.status === "pending_password" ? "Linki Yenidən Göndər" : "Şifrə Linki"}
-                      </button>
-                      {acc.id !== currentUser?.id && acc.role_code !== "super_admin" && (
-                        <>
-                          <button
-                            onClick={() => handleToggleSuspend(acc)}
-                            className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                            title={acc.status === "suspended" ? "Aktivləşdir" : "Deaktiv et"}
-                          >
-                            {acc.status === "suspended" ? (
-                              <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
-                            ) : (
-                              <UserX className="w-3.5 h-3.5 text-amber-700" />
-                            )}
-                          </button>
-                          <button
-                            onClick={() => handleDeleteAccount(acc)}
-                            className="p-1.5 rounded bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
-                            title="Hesabı sil"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
+                        }`}>
+                          {acc.central_erp_role || "ERP_USER"}
+                        </span>
+                        {acc.mfa_enabled && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">2FA</span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#555555]">{acc.email}</div>
+                      {acc.personal_email && (
+                        <div className="text-[10.5px] font-mono text-emerald-800">Primary: {acc.personal_email}</div>
                       )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-[#1E1E1E]">{acc.company_name}</div>
+                      <div className="text-[11px] text-[#555555]">
+                        {acc.department} {acc.position ? `· ${acc.position}` : ""}
+                      </div>
+                      <div className="text-[10.5px] text-[#666666]">
+                        Yaradan: <b>{acc.created_by_email || acc.created_by_name || "Sistem"}</b>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      {acc.role_code === "super_admin" || (acc.role_code === "owner" && !canManageOwners) ? (
+                        <span className="px-2.5 py-1 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-bold">
+                          {acc.role_name}
+                        </span>
+                      ) : (
+                        <select
+                          value={acc.role_code}
+                          onChange={(e) => handleChangeRole(acc, e.target.value)}
+                          className="uyol-input px-2 py-1 text-[11.5px] bg-white"
+                          disabled={acc.status === "deleted"}
+                        >
+                          {roles
+                            .filter((r) => canManageOwners || (r.code !== "super_admin" && r.code !== "owner"))
+                            .map((r) => (
+                              <option key={r.code} value={r.code}>
+                                {r.name}
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {acc.status === "active" ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
+                          Aktiv ✓
+                        </span>
+                      ) : acc.status === "pending_otp" ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
+                          OTP Təsdiqi Gözləyir
+                        </span>
+                      ) : acc.status === "pending_password" ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
+                          Şifrə Gözləyir
+                        </span>
+                      ) : acc.status === "deleted" ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-800 text-[10.5px] font-semibold">
+                          Silinib (Soft-Delete)
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10.5px] font-semibold">
+                          Deaktiv / Bloklu
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-[11px] font-mono text-[#555555]">
+                      {acc.last_login_at ? acc.last_login_at.slice(0, 16).replace("T", " ") : "Heç girməyib"}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        {acc.status === "deleted" ? (
+                          <button
+                            onClick={() => handleRestoreAccount(acc)}
+                            className="uyol-btn-primary px-2.5 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            title="Soft-delete edilmiş hesabı bərpa et"
+                          >
+                            <RotateCcw className="w-3 h-3" /> Bərpa Et
+                          </button>
+                        ) : (
+                          <>
+                            {acc.status === "pending_otp" && (
+                              <button
+                                onClick={() => handleResendOtp(acc)}
+                                className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                title="primaryEmail-ə yeni 6 rəqəmli OTP göndər"
+                              >
+                                <Send className="w-3 h-3" /> OTP Göndər
+                              </button>
+                            )}
+                            <button
+                              onClick={() =>
+                                handleResendLink(acc, acc.status === "pending_password" ? "invite" : "reset")
+                              }
+                              className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                              title="Şifrə linki göndər"
+                            >
+                              <Send className="w-3 h-3" /> Link
+                            </button>
+                            {acc.id !== currentUser?.id && acc.role_code !== "super_admin" && (
+                              <>
+                                <button
+                                  onClick={() => handleUnlockAccount(acc)}
+                                  className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                  title="Brute-force kilidini (423) aç"
+                                >
+                                  <Unlock className="w-3.5 h-3.5 text-[#1E1E1E]" />
+                                </button>
+                                <button
+                                  onClick={() => handleToggleSuspend(acc)}
+                                  className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                  title={acc.status === "suspended" ? "Aktivləşdir" : "Deaktiv et"}
+                                >
+                                  {acc.status === "suspended" ? (
+                                    <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
+                                  ) : (
+                                    <UserX className="w-3.5 h-3.5 text-amber-700" />
+                                  )}
+                                </button>
+                                <button
+                                  disabled={acc.can_delete === false}
+                                  onClick={() => handleDeleteAccount(acc)}
+                                  className="p-1.5 rounded bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                                  title={
+                                    acc.can_delete === false
+                                      ? "Yalnız öz yaratdığınız ERP_USER hesablarını silə bilərsiniz"
+                                      : "Hesabı sil (soft-delete)"
+                                  }
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -881,6 +1005,9 @@ export function AccountManagementView({
             </form>
           )}
 
+          {/* v2.0.0 Opt-in 2FA/MFA + Email Change & Verification */}
+          <SecurityMfaPanel currentUser={currentUser} onUserUpdated={onUserUpdated} onNotify={onNotify} />
+
           {/* Active Sessions */}
           <div className="lg:col-span-2 uyol-card p-5 space-y-3">
             <h3 className="text-[14.5px] font-semibold text-[#1E1E1E]">Aktiv Sessiyalar ({sessions.length})</h3>
@@ -894,12 +1021,26 @@ export function AccountManagementView({
                           Cari Sessiya
                         </span>
                       )}
-                      {s.ip_address}
+                      {s.ip_address || "IP gizli"}
+                      {s.source && (
+                        <span className="ml-2 text-[10px] font-mono text-[#666666]">({s.source})</span>
+                      )}
                     </div>
                     <div className="text-[11px] text-[#666666] truncate max-w-xl">{s.user_agent}</div>
                   </div>
-                  <div className="text-[11px] font-mono text-[#555555]">
-                    Giriş: {String(s.created_at || "").slice(0, 16).replace("T", " ")}
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-[11px] font-mono text-[#555555]">
+                      Giriş: {String(s.created_at || "").slice(0, 16).replace("T", " ")}
+                    </span>
+                    {!s.is_current && (
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeSession(s.id)}
+                        className="px-2.5 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-semibold cursor-pointer"
+                      >
+                        Bağla
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

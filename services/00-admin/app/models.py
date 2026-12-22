@@ -119,6 +119,7 @@ class AdminUserAccount(Base):
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    central_account_uid: Mapped[str] = mapped_column(String(80), index=True, default="")
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
     subdomain: Mapped[str] = mapped_column(String(64), index=True, default="")
@@ -136,11 +137,16 @@ class AdminUserAccount(Base):
     custom_allowed_services: Mapped[list] = mapped_column(JSON, default=list)
 
     password_hash: Mapped[str] = mapped_column(String(256), default="")
-    # status: pending_password | active | suspended
+    # status: pending_password | pending_otp | active | suspended | deleted
     status: Mapped[str] = mapped_column(String(32), index=True, default="pending_password")
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
 
     created_by_user_id: Mapped[str] = mapped_column(String(64), default="")
+    created_by_uid: Mapped[str] = mapped_column(String(80), index=True, default="")
+    created_by_email: Mapped[str] = mapped_column(String(180), default="")
+    created_by_type: Mapped[str] = mapped_column(String(24), default="ADMIN")  # ADMIN | SERVICE | SELF | SYSTEM
     created_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -158,6 +164,8 @@ class AdminAuthSession(Base):
         String(64), ForeignKey("admin_user_accounts.id", ondelete="CASCADE"), index=True, nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    central_access_token: Mapped[str] = mapped_column(Text, default="")
+    central_refresh_token: Mapped[str] = mapped_column(Text, default="")
     user_agent: Mapped[str] = mapped_column(String(260), default="Web Browser")
     ip_address: Mapped[str] = mapped_column(String(64), default="127.0.0.1")
     is_revoked: Mapped[bool] = mapped_column(Boolean, default=False)
