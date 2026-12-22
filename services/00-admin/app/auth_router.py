@@ -2847,6 +2847,56 @@ async def unlock_user_account(user_id: str, auth=Depends(get_current_auth), db: 
     return {"unlocked": True, "id": user_id}
 
 
+@router.post("/accounts/{user_id}/resend-otp")
+async def admin_resend_user_otp(user_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    """
+    v2.0.0: ERP_BUSINESS_ADMIN resends registration OTP for an unverified ERP_USER via
+    POST /api/v1/admin/accounts/{uid}/resend-otp (invalidates previous OTP & sends fresh 6-digit code).
+    """
+    actor, actor_role, actor_sess = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)):
+        raise HTTPException(status_code=403, detail="İcazə yoxdur.")
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Hesab tapılmadı.")
+    if actor.role_code != "super_admin" and target.tenant_id != actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Yalnız öz şirkətinizin hesabları üçün OTP göndərə bilərsiniz.")
+
+    target_email = (target.personal_email or target.email).strip().lower()
+    if getattr(target, "central_account_uid", ""):
+        c_res = await _call_central_with_refresh(
+            db,
+            actor_sess,
+            lambda tok: central_account_client.admin_resend_otp(target.central_account_uid, actor_bearer_token=tok),
+        )
+    else:
+        c_res = await central_account_client.resend_registration_otp(target_email)
+
+    if not c_res.get("ok"):
+        raise HTTPException(
+            status_code=c_res.get("status_code") or 400,
+            detail=c_res.get("error") or "Qeydiyyat OTP kodu yenidən göndərilə bilmədi.",
+        )
+
+    await _log_auth(
+        db,
+        action="OTP_RESENT",
+        summary=f"Qeydiyyat OTP kodu yenidən göndərildi (köhnə OTP ləğv edildi): {target.full_name} ({target_email})",
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=target_email,
+        path=f"/api/v1/auth/accounts/{user_id}/resend-otp",
+        tenant_id=target.tenant_id,
+    )
+    await db.commit()
+    return {
+        "sent": True,
+        "id": user_id,
+        "email": target_email,
+        "message": f"Yeni 6 rəqəmli qeydiyyat OTP kodu {target_email} ünvanına göndərildi (köhnə OTP ləğv edildi).",
+    }
+
+
 @router.post("/accounts/{user_id}/restore")
 async def restore_deleted_account(user_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
     """v2.0.0: ERP_BUSINESS_ADMIN restores a soft-deleted ERP_USER account."""

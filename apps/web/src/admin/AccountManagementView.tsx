@@ -394,12 +394,13 @@ export function AccountManagementView({
 
   const handleResendOtp = async (acc: any) => {
     try {
-      const targetEmail = acc.primary_email || acc.personal_email || acc.email;
-      await apiFetch("/api/v1/auth/registration/resend-otp", {
+      const res = await apiFetch<any>(`/api/v1/auth/accounts/${acc.id}/resend-otp`, {
         method: "POST",
-        body: JSON.stringify({ email: targetEmail }),
       });
-      onNotify(`Yeni 6 rəqəmli qeydiyyat OTP kodu ${targetEmail} ünvanına göndərildi.`);
+      onNotify(
+        res?.message ||
+          `Yeni 6 rəqəmli qeydiyyat OTP kodu ${acc.primary_email || acc.personal_email || acc.email} ünvanına göndərildi (köhnə OTP ləğv edildi).`
+      );
     } catch (e: any) {
       onNotify(`OTP xətası: ${e?.message}`);
     }

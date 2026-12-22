@@ -689,6 +689,15 @@ class CentralAccountClient:
             headers=self._admin_headers(actor_bearer_token),
         )
 
+    async def admin_resend_otp(self, uid: str, *, actor_bearer_token: str = "") -> dict[str, Any]:
+        if not self._can_admin_call(actor_bearer_token) or not uid:
+            return {"ok": False, "error": "no_admin_auth"}
+        return await self._request(
+            "POST",
+            f"/api/v1/admin/accounts/{uid}/resend-otp",
+            headers=self._admin_headers(actor_bearer_token),
+        )
+
     async def admin_restore_account(self, uid: str, *, actor_bearer_token: str = "") -> dict[str, Any]:
         if not self._can_admin_call(actor_bearer_token) or not uid:
             return {"ok": False, "error": "no_admin_auth"}

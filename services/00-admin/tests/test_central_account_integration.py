@@ -180,6 +180,10 @@ async def test_central_account_v2_erp_business_admin_and_erp_user_full_flow(monk
             calls.append(("unlock", {"uid": uid}))
             return {"ok": True, "data": {"unlocked": True}}
 
+        async def fake_admin_resend_otp(uid: str, actor_bearer_token: str = ""):
+            calls.append(("admin_resend_otp", {"uid": uid, "bearer": actor_bearer_token}))
+            return {"ok": True, "data": {"sent": True}}
+
         async def fake_delete(uid: str, actor_bearer_token: str = ""):
             calls.append(("delete", {"uid": uid, "bearer": actor_bearer_token}))
             return {"ok": True, "data": {"deleted": True}}
@@ -203,6 +207,7 @@ async def test_central_account_v2_erp_business_admin_and_erp_user_full_flow(monk
         monkeypatch.setattr(central_account_client, "refresh_session", fake_refresh)
         monkeypatch.setattr(central_account_client, "mfa_enable", fake_mfa_enable)
         monkeypatch.setattr(central_account_client, "admin_unlock_account", fake_unlock)
+        monkeypatch.setattr(central_account_client, "admin_resend_otp", fake_admin_resend_otp)
         monkeypatch.setattr(central_account_client, "admin_delete_account", fake_delete)
         monkeypatch.setattr(central_account_client, "admin_restore_account", fake_restore)
         monkeypatch.setattr(central_account_client, "logout", fake_logout)
@@ -259,6 +264,18 @@ async def test_central_account_v2_erp_business_admin_and_erp_user_full_flow(monk
             assert r_emp.json()["otp_required"] is True
             assert r_emp.json()["account"]["status"] == "pending_otp"
             assert any(c[0] == "admin_create" and c[1]["bearer"] == "central-jwt-owner1-refreshed" for c in calls)
+
+            # 5b. owner1 resends registration OTP via new v2.0.0 admin endpoint (/admin/accounts/{uid}/resend-otp)
+            r_resend = await client.post(
+                f"/api/v1/auth/accounts/{emp_id}/resend-otp",
+                headers={"Authorization": f"Bearer {owner1_tok}"},
+            )
+            assert r_resend.status_code == 200, r_resend.text
+            assert r_resend.json()["sent"] is True
+            assert any(
+                c[0] == "admin_resend_otp" and c[1]["uid"] == "uid-emp-created-99" and c[1]["bearer"] == "central-jwt-owner1-refreshed"
+                for c in calls
+            )
 
             # 6. Registration OTP verification activates Aynura & logs her in!
             r_otp = await client.post(
