@@ -51,6 +51,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Store,
   Table2,
   Target,
   TrendingUp,
@@ -68,6 +69,8 @@ import {
   getAuthToken,
 } from "@/lib/api";
 import { AccountManagementView } from "@/admin/AccountManagementView";
+import { ServicesMarketplaceView } from "@/admin/ServicesMarketplaceView";
+import { getServiceCatalogItem } from "@/admin/servicesCatalogData";
 import { NotificationsBell, NotificationsPageView } from "@/components/NotificationsCenter";
 import { UYolLogo } from "@/design-system/UYolLogo";
 import { CurrencySelect, DEFAULT_CURRENCIES, currencySymbol } from "@/components/CurrencySelect";
@@ -160,6 +163,7 @@ export default function UYolErpPlatformApp() {
 
   const [activeService, setActiveService] = useState<string>("logistics");
   const [activeTab, setActiveTab] = useState<string>("overview");
+  const [selectedMarketplaceServiceId, setSelectedMarketplaceServiceId] = useState<string | null>(null);
   const [servicesCatalog, setServicesCatalog] = useState<any[]>([]);
   const [adminConfig, setAdminConfig] = useState<any>(null);
   const [logisticsSettings, setLogisticsSettings] = useState<any>(null);
@@ -321,10 +325,11 @@ export default function UYolErpPlatformApp() {
       currentUser?.role_code === "owner"
   );
 
-  // Servis 0: Admin Servisi (:8000) — holds Bildirişlər, Hesablar/Rollar, Statistika, Valyuta (if Finance=OFF), and Loglar!
+  // Servis 0: Admin Servisi (:8000) — holds Bildirişlər, Hesablar/Rollar, Servislər (Marketplace), Statistika, Valyuta (if Finance=OFF), and Loglar!
   const adminTabs = [
     { id: "notifications", label: "Bildirişlər", icon: Bell },
     { id: "accounts", label: canManageAccounts ? "Hesablar & Rollar" : "Mənim Hesabım", icon: KeyRound },
+    { id: "services", label: "Servislər", icon: Store },
     ...(canAccessService("admin") ? [{ id: "statistics", label: "Statistika", icon: BarChart3 }] : []),
     ...(canAccessService("admin") && !financeEnabled ? [{ id: "valyuta", label: "Valyuta", icon: Coins }] : []),
     ...(canAccessService("admin") && currentUser?.permissions?.can_view_audit_logs
@@ -439,9 +444,16 @@ export default function UYolErpPlatformApp() {
     { id: "leads", label: "Gələn Müraciətlər", icon: Inbox },
   ];
 
+  const selectedMarketplaceSvc =
+    activeService === "admin" && activeTab === "services"
+      ? getServiceCatalogItem(selectedMarketplaceServiceId)
+      : undefined;
+
   const activeTitle =
     activeService === "admin"
-      ? `Admin · ${adminTabs.find((t) => t.id === activeTab)?.label || "Statistika"}`
+      ? selectedMarketplaceSvc
+        ? `Admin · Servislər · ${selectedMarketplaceSvc.name}`
+        : `Admin · ${adminTabs.find((t) => t.id === activeTab)?.label || "Statistika"}`
       : activeService === "logistics"
         ? `Lojistika · ${logisticsTabs.find((t) => t.id === activeTab)?.label || "İcmal"}`
         : activeService === "road"
@@ -509,6 +521,9 @@ export default function UYolErpPlatformApp() {
                       onClick={() => {
                         setActiveService("admin");
                         setActiveTab(t.id);
+                        if (t.id === "services") {
+                          setSelectedMarketplaceServiceId(null);
+                        }
                         setMobileMenu(false);
                       }}
                       className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
@@ -750,13 +765,24 @@ export default function UYolErpPlatformApp() {
                   Bitmə tarixi: {String(serviceLicenses[activeService].expiresAt).slice(0, 16).replace("T", " ")} UTC
                 </div>
               )}
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  onClick={() => {
+                    const lockedId = activeService;
+                    setActiveService("admin");
+                    setActiveTab("services");
+                    setSelectedMarketplaceServiceId(lockedId);
+                  }}
+                  className="uyol-btn-primary px-5 py-2.5 text-[13px] cursor-pointer"
+                >
+                  Bu Servis Haqqında Ətraflı
+                </button>
                 <button
                   onClick={() => {
                     setActiveService("admin");
                     setActiveTab("accounts");
                   }}
-                  className="uyol-btn-primary px-5 py-2.5 text-[13px] cursor-pointer"
+                  className="uyol-btn-secondary px-5 py-2.5 text-[13px] cursor-pointer"
                 >
                   Hesabıma Qayıt
                 </button>
@@ -772,6 +798,36 @@ export default function UYolErpPlatformApp() {
                   currentUser={currentUser}
                   onUserUpdated={loadAuth}
                   onLogout={handleLogout}
+                  onNotify={notify}
+                />
+              )}
+              {activeTab === "services" && (
+                <ServicesMarketplaceView
+                  allowedServices={allowedServices}
+                  serviceLicenses={serviceLicenses}
+                  isSuperAdmin={isSuperAdmin}
+                  selectedServiceId={selectedMarketplaceServiceId}
+                  onSelectServiceId={setSelectedMarketplaceServiceId}
+                  onOpenService={(svcId, tabId) => {
+                    if (svcId === "admin" && tabId === "valyuta" && financeEnabled) {
+                      if (canAccessService("finance")) {
+                        setActiveService("finance");
+                        setActiveTab("fx1c");
+                      } else {
+                        notify("Maliyyə servisi aktiv olduğundan valyuta idarəetməsi Maliyyə servisinə köçürülüb.");
+                      }
+                      return;
+                    }
+                    if (svcId === "admin" && tabId === "logs" && !currentUser?.permissions?.can_view_audit_logs) {
+                      notify("Silinməz audit logları yalnız şirkət sahibi üçün açıqdır.");
+                      return;
+                    }
+                    setActiveService(svcId);
+                    setActiveTab(tabId || "dashboard");
+                    if (svcId === "admin" && tabId === "services") {
+                      setSelectedMarketplaceServiceId(null);
+                    }
+                  }}
                   onNotify={notify}
                 />
               )}
