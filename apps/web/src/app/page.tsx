@@ -43,6 +43,7 @@ import {
   Package,
   PhoneCall,
   PieChart,
+  Plus,
   PlusCircle,
   Receipt,
   Route,
@@ -69,6 +70,7 @@ import {
   getAuthToken,
 } from "@/lib/api";
 import { AccountManagementView } from "@/admin/AccountManagementView";
+import { BalanceWorkspaceView } from "@/admin/BalanceWorkspaceView";
 import { ServicesMarketplaceView } from "@/admin/ServicesMarketplaceView";
 import { getServiceCatalogItem } from "@/admin/servicesCatalogData";
 import { NotificationsBell, NotificationsPageView } from "@/components/NotificationsCenter";
@@ -164,6 +166,8 @@ export default function UYolErpPlatformApp() {
   const [activeService, setActiveService] = useState<string>("logistics");
   const [activeTab, setActiveTab] = useState<string>("overview");
   const [selectedMarketplaceServiceId, setSelectedMarketplaceServiceId] = useState<string | null>(null);
+  const [businessBalance, setBusinessBalance] = useState<{ balance: number; currency: string; pending_count: number } | null>(null);
+  const [balanceTopupFocusTick, setBalanceTopupFocusTick] = useState<number>(0);
   const [servicesCatalog, setServicesCatalog] = useState<any[]>([]);
   const [adminConfig, setAdminConfig] = useState<any>(null);
   const [logisticsSettings, setLogisticsSettings] = useState<any>(null);
@@ -317,6 +321,32 @@ export default function UYolErpPlatformApp() {
   const allowedServices: string[] = currentUser?.allowed_services || [];
   const serviceLicenses: Record<string, any> = currentUser?.service_licenses || {};
   const isSuperAdmin = currentUser?.role_code === "super_admin";
+  const isBusinessAdmin =
+    currentUser?.role_code === "owner" || currentUser?.account_tier === "business";
+
+  const loadBusinessBalance = useCallback(async () => {
+    if (!isBusinessAdmin) {
+      setBusinessBalance(null);
+      return;
+    }
+    try {
+      const res = await apiFetch<any>("/api/v1/admin/balance?limit=1");
+      setBusinessBalance({
+        balance: Number(res.balance ?? 0),
+        currency: res.currency || "AZN",
+        pending_count: Number(res.pending_count ?? 0),
+      });
+    } catch {
+      // keep existing or null
+    }
+  }, [isBusinessAdmin]);
+
+  useEffect(() => {
+    if (authChecked && isBusinessAdmin) {
+      loadBusinessBalance();
+    }
+  }, [authChecked, isBusinessAdmin, loadBusinessBalance]);
+
   // ONLY super_admin bypasses license checks; owner (ERP_BUSINESS_ADMIN) & ERP_USER strictly follow active serviceLicenses!
   const canAccessService = (svcId: string) => isSuperAdmin || allowedServices.includes(svcId);
   const canManageAccounts = Boolean(
@@ -325,10 +355,11 @@ export default function UYolErpPlatformApp() {
       currentUser?.role_code === "owner"
   );
 
-  // Servis 0: Admin Servisi (:8000) — holds Bildirişlər, Hesablar/Rollar, Servislər (Marketplace), Statistika, Valyuta (if Finance=OFF), and Loglar!
+  // Servis 0: Admin Servisi (:8000) — holds Bildirişlər, Hesablar/Rollar, Balans (Business Admin), Servislər (Marketplace), Statistika, Valyuta (if Finance=OFF), and Loglar!
   const adminTabs = [
     { id: "notifications", label: "Bildirişlər", icon: Bell },
     { id: "accounts", label: canManageAccounts ? "Hesablar & Rollar" : "Mənim Hesabım", icon: KeyRound },
+    ...(isBusinessAdmin ? [{ id: "balance", label: "Balans", icon: Wallet }] : []),
     { id: "services", label: "Servislər", icon: Store },
     ...(canAccessService("admin") ? [{ id: "statistics", label: "Statistika", icon: BarChart3 }] : []),
     ...(canAccessService("admin") && !financeEnabled ? [{ id: "valyuta", label: "Valyuta", icon: Coins }] : []),
@@ -680,6 +711,44 @@ export default function UYolErpPlatformApp() {
               </>
             )}
 
+            {/* Business Admin Only: Topbar Balance Widget + Quick "+" Button */}
+            {isBusinessAdmin && (
+              <div className="inline-flex items-center rounded-[10px] bg-[#1E1E1E] text-[#F2F2F2] border border-[#1E1E1E] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveService("admin");
+                    setActiveTab("balance");
+                  }}
+                  className="px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5 hover:bg-white/10 transition-colors cursor-pointer"
+                  title="Admin → Balans bölməsini aç"
+                >
+                  <Wallet className="w-3.5 h-3.5 text-[#DDF32C] shrink-0" />
+                  <span className="text-[#CFCFD8]">Balans:</span>
+                  <span className="font-bold text-white tabular-nums">
+                    {(businessBalance?.balance ?? 0).toLocaleString("az-AZ", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{" "}
+                    {businessBalance?.currency || baseCurrency}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveService("admin");
+                    setActiveTab("balance");
+                    setBalanceTopupFocusTick((n) => n + 1);
+                  }}
+                  className="px-2.5 py-1.5 bg-[#DDF32C] text-[#1E1E1E] hover:brightness-95 transition-all inline-flex items-center justify-center cursor-pointer font-bold"
+                  title="Balansı artır (Admin → Balans)"
+                  aria-label="Balansı artır"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              </div>
+            )}
+
             {/* Corporate Email Quick Shortcut (mail.uyol.app live unread count) */}
             <EmailHeaderShortcut
               onOpenEmail={() => {
@@ -801,6 +870,20 @@ export default function UYolErpPlatformApp() {
                   onNotify={notify}
                 />
               )}
+              {activeTab === "balance" && isBusinessAdmin && (
+                <BalanceWorkspaceView
+                  allowedServices={allowedServices}
+                  serviceLicenses={serviceLicenses}
+                  focusTopupTick={balanceTopupFocusTick}
+                  onBalanceUpdated={setBusinessBalance}
+                  onOpenMarketplace={() => {
+                    setActiveService("admin");
+                    setActiveTab("services");
+                    setSelectedMarketplaceServiceId(null);
+                  }}
+                  onNotify={notify}
+                />
+              )}
               {activeTab === "services" && (
                 <ServicesMarketplaceView
                   allowedServices={allowedServices}
@@ -816,6 +899,10 @@ export default function UYolErpPlatformApp() {
                       } else {
                         notify("Maliyyə servisi aktiv olduğundan valyuta idarəetməsi Maliyyə servisinə köçürülüb.");
                       }
+                      return;
+                    }
+                    if (svcId === "admin" && tabId === "balance" && !isBusinessAdmin) {
+                      notify("Balans bölməsi yalnız biznes adminlər (ERP_BUSINESS_ADMIN) üçün açıqdır.");
                       return;
                     }
                     if (svcId === "admin" && tabId === "logs" && !currentUser?.permissions?.can_view_audit_logs) {

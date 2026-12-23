@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base, schema_args
@@ -267,4 +267,44 @@ class AdminNotification(Base):
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
     is_read: Mapped[bool] = mapped_column(Boolean, index=True, default=False)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)
+
+
+class AdminTenantBalance(Base):
+    """Per-company ERP wallet balance (visible & managed strictly by Business Admins)."""
+
+    __tablename__ = "admin_tenant_balances"
+    __table_args__ = schema_args()
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    balance_amount: Mapped[float] = mapped_column(Numeric(14, 2), default=0)
+    currency: Mapped[str] = mapped_column(String(10), default="AZN")
+    total_credited: Mapped[float] = mapped_column(Numeric(14, 2), default=0)
+    total_spent: Mapped[float] = mapped_column(Numeric(14, 2), default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class AdminBalanceTransaction(Base):
+    """Immutable-style ledger of tenant balance top-ups, service payments, and refunds."""
+
+    __tablename__ = "admin_balance_transactions"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    # tx_type: topup | service_payment | refund | adjustment
+    tx_type: Mapped[str] = mapped_column(String(32), index=True, default="topup")
+    # direction: credit | debit
+    direction: Mapped[str] = mapped_column(String(12), default="credit")
+    amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), default="AZN")
+    balance_after: Mapped[float] = mapped_column(Numeric(14, 2), default=0)
+    # payment_method: bank_transfer | bank_card | promo_code | manual
+    payment_method: Mapped[str] = mapped_column(String(40), default="bank_transfer")
+    # status: pending | completed | cancelled
+    status: Mapped[str] = mapped_column(String(24), index=True, default="pending")
+    reference_code: Mapped[str] = mapped_column(String(64), index=True, default="")
+    description: Mapped[str] = mapped_column(String(300), default="")
+    actor_name: Mapped[str] = mapped_column(String(140), default="")
+    actor_email: Mapped[str] = mapped_column(String(180), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)

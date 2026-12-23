@@ -87,6 +87,13 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
           "Əməkdaş hesablarının yaradılması, e-poçt dəvəti ilə şifrə təyini, rol və servis icazələrinin tənzimlənməsi, aktiv sessiyaların idarəedilməsi və iki faktorlu təhlükəsizlik (8 ehtiyat kodu ilə).",
       },
       {
+        title: "Biznes Balansı",
+        tabId: "balance",
+        badge: "Biznes Admin",
+        description:
+          "Şirkətin cari balansının izlənməsi, topbar üzərindən sürətli artırım (+), bank köçürməsi / kart artırım sorğuları və tam ödəniş tarixçəsi (yalnız biznes adminlər üçün).",
+      },
+      {
         title: "Servislər Kataloqu (Marketplace)",
         tabId: "services",
         badge: "Kataloq",
