@@ -7,7 +7,6 @@ import { RoadHomeView, RoadTripDetailView, RoadTripsView } from "./RoadHomeAndTr
 import { RoadNewTripWizardView } from "./RoadNewTripWizard";
 import {
   RoadFleetView,
-  RoadMessagesView,
   RoadReferencesView,
   RoadTirCarnetView,
 } from "./RoadFleetTirMessagesRefs";
@@ -122,7 +121,6 @@ export function RoadWorkspace({ activeTab, onSelectTab, userName, readOnly = fal
 
       {activeTab === "tir" && <RoadTirCarnetView onNotify={onNotify} onUndoChanged={setLastUndo} />}
       {activeTab === "avtopark" && <RoadFleetView onNotify={onNotify} />}
-      {activeTab === "mesajlar" && <RoadMessagesView onNotify={onNotify} />}
       {activeTab === "soraqca" && <RoadReferencesView onNotify={onNotify} />}
 
       {!readOnly && <RoadUndoFab lastUndo={lastUndo} onUndo={handleUndo} />}

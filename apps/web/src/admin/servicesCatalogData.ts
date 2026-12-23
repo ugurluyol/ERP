@@ -285,14 +285,14 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     category: "Əməliyyat",
     defaultTab: "home",
     summary:
-      "Klassik cədvəllərdən fərqli olaraq cari vəziyyətə (situasiyaya) fokuslanan operativ reys idarəetməsi: addım-addım yeni reys ustası, aktiv reyslər, TIR Carnet, avtopark və operativ mesajlaşma.",
+      "Klassik cədvəllərdən fərqli olaraq cari vəziyyətə (situasiyaya) fokuslanan operativ reys idarəetməsi: addım-addım yeni reys ustası, aktiv reyslər, TIR Carnet, avtopark və soraqçalar.",
     fullDescription:
-      "Road servisi dispetçerlərin sürətli qərar qəbul etməsi üçün situasiya əsaslı məntiqlə qurulmuşdur. Ana ekranda dərhal diqqət tələb edən reyslər və vəziyyətlər önə çıxarılır, Yeni Reys Ustası (Wizard) ilə marşrut, nəqliyyat, sürücü və sənədlər bir neçə addımda tam yığılır. Avtopark, TIR Carnet, operativ mesajlar və soraqçalar tək axında idarə olunur.",
+      "Road servisi dispetçerlərin sürətli qərar qəbul etməsi üçün situasiya əsaslı məntiqlə qurulmuşdur. Ana ekranda dərhal diqqət tələb edən reyslər və vəziyyətlər önə çıxarılır, Yeni Reys Ustası (Wizard) ilə marşrut, nəqliyyat, sürücü və sənədlər bir neçə addımda tam yığılır. Avtopark, TIR Carnet və soraqçalar tək axında idarə olunur.",
     highlights: [
       "Situasiya əsaslı operativ Ana Səhifə",
       "Addım-addım Yeni Reys yaratma ustası (Wizard)",
       "Reyslər, TIR Carnet və Avtoparkın vahid izlənməsi",
-      "Operativ dispetçer mesajları və çevik soraqçalar",
+      "Çevik marşrut, gömrük və avtopark soraqçaları",
     ],
     modules: [
       {
@@ -328,10 +328,10 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
           "Boş, reysdə və təmirdə olan nəqliyyat vasitələrinin anlıq görünüşü və sürətli təyinatı.",
       },
       {
-        title: "Operativ Mesajlar & Soraqçalar",
-        tabId: "mesajlar",
+        title: "Soraqçalar",
+        tabId: "soraqca",
         description:
-          "Reys üzrə daxili qeydlər, komanda mesajları, eləcə də marşrut, ölkə, gömrük məntəqəsi və nəqliyyat soraqçaları.",
+          "Marşrut, ölkə, gömrük məntəqəsi, yük növləri və nəqliyyat soraqçalarının mərkəzi idarəetməsi.",
       },
     ],
     benefits: [
@@ -566,11 +566,11 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
           "Məzuniyyət müraciətləri, qalıq günlər, xəstəlik vərəqələri və beynəlxalq reys ezamiyyətlərinin qeydiyyatı.",
       },
       {
-        title: "Əməkhaqqı & Vergilər",
+        title: "Maaş (Tam Əməkhaqqı Mərkəzi)",
         tabId: "payroll",
-        badge: "Payroll",
+        badge: "Maaş & Vergi",
         description:
-          "Sabit maaş + sürücü reys/km bonusları, ezamiyyə xərcləri, Azərbaycan qanunvericiliyinə uyğun vergi/DSMF/İTSS hesablamaları və ödəniş cədvəlləri.",
+          "Aylıq maaş cədvəli, bonus/overtime/ezamiyyət/cərimə redaktəsi, sürücü reys haqqı (−avans), menecer payı, hissə-hissə ödəniş, ştat maaşı & IBAN idarəetməsi, çap olunan hesab-vərəqəsi (Payslip) və AR vergi/DSMF/İTS kalkulyatoru.",
       },
       {
         title: "İşə Qəbul & SƏTƏM",
@@ -719,10 +719,11 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
           "İdxal, ixrac və tranzit bəyannamələri, HS kodlar, broker təyinatı, gömrük rüsumları və rəsmiləşdirmə statusları.",
       },
       {
-        title: "Kommersiya Müqavilələri",
+        title: "Müqavilələr (Şablon Studiyası ilə)",
         tabId: "contracts",
+        badge: "Bütün Müqavilələr",
         description:
-          "Müştəri, daşıyıcı və xarici agent müqavilələrinin müddətləri, ödəniş şərtləri, məsuliyyət limitləri və yeniləmə xatırlatmaları.",
+          "Şirkətin bütün kommersiya, daşıyıcı, əmək (HR) və şablondan yaradılan müqavilələrinin vahid reyestri, müddət xəbərdarlıqları və inteqrasiya olunmuş Şablon Studiyası.",
       },
       {
         title: "Yük İddiaları (CMR / Claims)",

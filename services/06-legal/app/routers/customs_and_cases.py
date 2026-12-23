@@ -63,6 +63,16 @@ class CommercialContractCreate(BaseModel):
     notes: str = ""
 
 
+class CommercialContractPatch(BaseModel):
+    status: Optional[str] = Field(default=None, pattern="^(draft|active|expired|terminated)$")
+    esign_status: Optional[str] = None
+    contract_value_azn: Optional[Decimal] = None
+    end_date: Optional[date] = None
+    auto_renew: Optional[bool] = None
+    liability_limit: Optional[str] = None
+    notes: Optional[str] = None
+
+
 class ClaimCreate(BaseModel):
     claim_type: str = Field(default="cargo_damage", pattern="^(cargo_damage|shortage|delay_demurrage|reefer_temp|customs_fine)$")
     shipment_code: str = ""
@@ -358,6 +368,55 @@ async def create_commercial_contract(body: CommercialContractCreate, db: AsyncSe
     )
     await db.commit()
     return {"id": c.id, "contract_number": c.contract_number}
+
+
+@router.patch("/contracts/{contract_id}")
+async def update_commercial_contract(contract_id: str, body: CommercialContractPatch, db: AsyncSession = Depends(get_db)):
+    tid = config.default_tenant_id
+    c = (
+        await db.execute(select(CommercialContract).where(CommercialContract.id == contract_id, CommercialContract.tenant_id == tid))
+    ).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="Müqavilə tapılmadı.")
+    updates = body.model_dump(exclude_none=True)
+    for k, v in updates.items():
+        if k == "contract_value_azn":
+            v = q_money(v)
+        setattr(c, k, v)
+    await record_legal_audit(
+        db,
+        action="UPDATE_COMMERCIAL_CONTRACT",
+        entity_type="Kommersiya Müqaviləsi",
+        entity_ref=c.contract_number,
+        summary=f"Müqavilə yeniləndi: {c.contract_number} ({', '.join(updates.keys())})",
+        http_method="PATCH",
+        path=f"/api/v1/legal/contracts/{contract_id}",
+    )
+    await db.commit()
+    return {"id": c.id, "contract_number": c.contract_number, "status": c.status, "esign_status": c.esign_status}
+
+
+@router.delete("/contracts/{contract_id}")
+async def delete_commercial_contract(contract_id: str, db: AsyncSession = Depends(get_db)):
+    tid = config.default_tenant_id
+    c = (
+        await db.execute(select(CommercialContract).where(CommercialContract.id == contract_id, CommercialContract.tenant_id == tid))
+    ).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="Müqavilə tapılmadı.")
+    ref = c.contract_number
+    await db.delete(c)
+    await record_legal_audit(
+        db,
+        action="DELETE_COMMERCIAL_CONTRACT",
+        entity_type="Kommersiya Müqaviləsi",
+        entity_ref=ref,
+        summary=f"Kommersiya müqaviləsi silindi: {ref}",
+        http_method="DELETE",
+        path=f"/api/v1/legal/contracts/{contract_id}",
+    )
+    await db.commit()
+    return {"deleted": True, "contract_number": ref}
 
 
 # ---------- 4. Claims & Legal Disputes ----------

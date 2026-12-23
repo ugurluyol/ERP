@@ -119,10 +119,9 @@ import {
 import {
   HrAttendanceView,
   HrLeavesView,
-  HrPayrollView,
   HrRecruitmentAndSafetyView,
 } from "@/hr/HrOperationsViews";
-import { HrPayrollExtendedPanel } from "@/hr/HrPayrollExtendedPanel";
+import { SalaryManagementWorkspace } from "@/hr/SalaryManagementWorkspace";
 import { HrContractsView } from "@/hr/HrDocumentsAndContractsViews";
 import { HrBirthdaysView } from "@/hr/HrBirthdaysView";
 import {
@@ -143,10 +142,10 @@ import {
 } from "@/legal/LegalDocsAndTemplatesViews";
 import {
   LegalClaimsView,
-  LegalCommercialContractsView,
   LegalCustomsView,
   LegalPermitsView,
 } from "@/legal/LegalCustomsAndCasesViews";
+import { LegalContractsHubView } from "@/legal/LegalContractsHubView";
 import { LegalDamageAndSigningView } from "@/legal/LegalDamageAndSigningView";
 import { AnalyticsDashboardView } from "@/analytics/AnalyticsDashboardView";
 import {
@@ -398,9 +397,9 @@ export default function UYolErpPlatformApp() {
   // Servis 3: Maliyyə Servisi (:8003) — 8 1C-grade financial screens
   const financeTabs = [
     { id: "dashboard", label: "Maliyyə Paneli", icon: Wallet },
-    { id: "company_pnl", label: "Şirkət P&L & Paylar", icon: BarChart3 },
     { id: "trips", label: "Reys Rentabelliyi (P&L)", icon: TrendingUp },
     { id: "invoices", label: "Fakturalar & e-Qaimə", icon: FileText },
+    { id: "company_pnl", label: "Şirkət P&L & Paylar", icon: BarChart3 },
     { id: "arap", label: "Debitor / Kreditor & Akt", icon: Scale },
     { id: "treasury", label: "Bank, Kassa & Təqvim", icon: Landmark },
     { id: "fleet", label: "Avtopark & Sürücü", icon: Fuel },
@@ -411,12 +410,12 @@ export default function UYolErpPlatformApp() {
   const hrTabs = [
     { id: "dashboard", label: "HR İcmal", icon: Users },
     { id: "employees", label: "Əməkdaşlar & Hesablar", icon: UserPlus },
+    { id: "payroll", label: "Maaş", icon: CreditCard },
     { id: "birthdays", label: "Ad Günləri (Təqvim)", icon: Cake },
     { id: "drivers", label: "Sürücü Sənədləri & Arxiv", icon: IdCard },
     { id: "contracts", label: "Müqavilələr", icon: FileSignature },
     { id: "attendance", label: "Davamiyyət & AETR", icon: CalendarClock },
     { id: "leaves", label: "Məzuniyyət & Ezamiyyət", icon: Calendar },
-    { id: "payroll", label: "Əməkhaqqı & Vergilər", icon: CreditCard },
     { id: "recruitment", label: "İşə Qəbul & SƏTƏM", icon: Award },
   ];
 
@@ -431,13 +430,13 @@ export default function UYolErpPlatformApp() {
     { id: "activities", label: "Aktivliklər & SLA", icon: PhoneCall },
   ];
 
-  // Servis 6: Hüquq & Gömrük (:8006) — 8 Legal, Document Vault, Templates, E-İmza, Zərər Aktı & DGK Customs modules
+  // Servis 6: Hüquq & Gömrük (:8006) — 8 Legal, DGK Customs, All Contracts + Şablon Studiyası, Document Vault & Claims modules
   const legalTabs = [
     { id: "dashboard", label: "Hüquq İcmal", icon: Scale },
+    { id: "customs", label: "Gömrük (DGK)", icon: Globe2 },
+    { id: "contracts", label: "Müqavilələr", icon: FileSignature },
     { id: "documents", label: "Sənəd Arxivi & E-İmza", icon: FolderArchive },
     { id: "templates", label: "Şablon Studiyası", icon: Sparkles },
-    { id: "customs", label: "Gömrük (DGK)", icon: Globe2 },
-    { id: "contracts", label: "Kommersiya Müqavilələri", icon: FileSignature },
     { id: "claims", label: "Yük İddiaları (CMR)", icon: Gavel },
     { id: "damage_signing", label: "Zərər Aktı & İmza", icon: ShieldAlert },
     { id: "permits", label: "DOZVOL & İcazələr", icon: ShieldCheck },
@@ -464,7 +463,6 @@ export default function UYolErpPlatformApp() {
     { id: "reysler", label: "Reyslər", icon: Route },
     { id: "tir", label: "TIR Carnet", icon: BookOpen },
     { id: "avtopark", label: "Avtopark", icon: Truck },
-    { id: "mesajlar", label: "Mesajlar", icon: MessageCircle },
     { id: "soraqca", label: "Soraqçalar", icon: Settings2 },
   ];
 
@@ -1007,12 +1005,7 @@ export default function UYolErpPlatformApp() {
               {activeTab === "contracts" && <HrContractsView onNotify={notify} />}
               {activeTab === "attendance" && <HrAttendanceView onNotify={notify} />}
               {activeTab === "leaves" && <HrLeavesView onNotify={notify} />}
-              {activeTab === "payroll" && (
-                <div className="space-y-6">
-                  <HrPayrollView onNotify={notify} />
-                  <HrPayrollExtendedPanel onNotify={notify} />
-                </div>
-              )}
+              {activeTab === "payroll" && <SalaryManagementWorkspace onNotify={notify} />}
               {activeTab === "recruitment" && <HrRecruitmentAndSafetyView onNotify={notify} />}
             </>
           ) : activeService === "crm" ? (
@@ -1045,7 +1038,7 @@ export default function UYolErpPlatformApp() {
               {activeTab === "documents" && <LegalDocumentVaultView onNotify={notify} />}
               {activeTab === "templates" && <LegalTemplatesBuilderView onNotify={notify} />}
               {activeTab === "customs" && <LegalCustomsView onNotify={notify} />}
-              {activeTab === "contracts" && <LegalCommercialContractsView onNotify={notify} />}
+              {activeTab === "contracts" && <LegalContractsHubView onNotify={notify} />}
               {activeTab === "claims" && <LegalClaimsView onNotify={notify} />}
               {activeTab === "damage_signing" && <LegalDamageAndSigningView onNotify={notify} />}
               {activeTab === "permits" && <LegalPermitsView onNotify={notify} />}

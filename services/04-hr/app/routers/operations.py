@@ -63,12 +63,26 @@ class PayrollGenerateRequest(BaseModel):
 
 
 class PayrollPatch(BaseModel):
+    base_salary_azn: Optional[Decimal] = None
     trip_bonus_azn: Optional[Decimal] = None
     overtime_pay_azn: Optional[Decimal] = None
     per_diem_azn: Optional[Decimal] = None
     deductions_fines_azn: Optional[Decimal] = None
     status: Optional[str] = Field(default=None, pattern="^(draft|approved|paid)$")
     notes: Optional[str] = None
+
+
+class PayrollBulkStatusRequest(BaseModel):
+    period_month: str = Field(..., min_length=7, max_length=7)
+    status: str = Field(..., pattern="^(approved|paid)$")
+
+
+class PayrollCalculateRequest(BaseModel):
+    base_salary_azn: Decimal = Decimal("1500.0000")
+    trip_bonus_azn: Decimal = ZERO
+    overtime_pay_azn: Decimal = ZERO
+    per_diem_azn: Decimal = ZERO
+    deductions_fines_azn: Decimal = ZERO
 
 
 class VacancyCreate(BaseModel):
@@ -490,6 +504,8 @@ async def update_payroll_record(record_id: str, body: PayrollPatch, db: AsyncSes
     ).scalar_one_or_none()
     if not rec:
         raise HTTPException(status_code=404, detail="Əməkhaqqı qeydi tapılmadı.")
+    if body.base_salary_azn is not None:
+        rec.base_salary_azn = q_money(body.base_salary_azn)
     if body.trip_bonus_azn is not None:
         rec.trip_bonus_azn = q_money(body.trip_bonus_azn)
     if body.overtime_pay_azn is not None:
@@ -520,6 +536,83 @@ async def update_payroll_record(record_id: str, body: PayrollPatch, db: AsyncSes
     )
     await db.commit()
     return {"id": rec.id, "net_payable_azn": money_str(rec.net_payable_azn), "status": rec.status}
+
+
+@router.post("/payroll/bulk-status")
+async def bulk_update_payroll_status(body: PayrollBulkStatusRequest, db: AsyncSession = Depends(get_db)):
+    tid = config.default_tenant_id
+    rows = (
+        await db.execute(
+            select(HrPayrollRecord).where(
+                HrPayrollRecord.tenant_id == tid,
+                HrPayrollRecord.period_month == body.period_month,
+            )
+        )
+    ).scalars().all()
+    updated = 0
+    for r in rows:
+        if body.status == "approved" and r.status == "draft":
+            r.status = "approved"
+            updated += 1
+        elif body.status == "paid" and r.status in ("draft", "approved"):
+            r.status = "paid"
+            r.paid_total_azn = r.net_payable_azn
+            r.remaining_payable_azn = ZERO
+            updated += 1
+    await record_hr_audit(
+        db,
+        action="PAYROLL_BULK_STATUS",
+        entity_type="Əməkhaqqı",
+        entity_ref=body.period_month,
+        summary=f"{body.period_month} dövrü üzrə {updated} əməkdaşın maaşı '{body.status}' edildi",
+        path="/api/v1/hr/payroll/bulk-status",
+    )
+    await db.commit()
+    return {"period_month": body.period_month, "updated_count": updated, "status": body.status}
+
+
+@router.post("/payroll/calculate")
+async def calculate_payroll_preview(body: PayrollCalculateRequest):
+    """Live AR Private Non-Oil Sector Salary & Employer Cost Calculator."""
+    calc = calculate_az_payroll(
+        body.base_salary_azn,
+        body.trip_bonus_azn,
+        body.overtime_pay_azn,
+        body.per_diem_azn,
+        body.deductions_fines_azn,
+    )
+    gross = calc["gross_taxable_azn"]
+    # Employer statutory contributions (AR non-oil private sector):
+    # DSMF Employer: 22% up to 200 AZN (= 44 AZN) + 15% over 200 AZN
+    if gross <= ZERO:
+        emp_dsmf = ZERO
+        emp_its = ZERO
+        emp_unemp = ZERO
+    else:
+        emp_dsmf = (
+            q_money(gross * Decimal("0.22"))
+            if gross <= Decimal("200.0000")
+            else q_money(Decimal("44.0000") + (gross - Decimal("200.0000")) * Decimal("0.15"))
+        )
+        emp_its = (
+            q_money(gross * Decimal("0.02"))
+            if gross <= Decimal("8000.0000")
+            else q_money(Decimal("160.0000") + (gross - Decimal("8000.0000")) * Decimal("0.005"))
+        )
+        emp_unemp = q_money(gross * Decimal("0.005"))
+    employer_total_cost = q_money(gross + q_money(body.per_diem_azn) + emp_dsmf + emp_its + emp_unemp)
+    return {
+        "gross_taxable_azn": money_str(calc["gross_taxable_azn"]),
+        "dsmf_employee_azn": money_str(calc["dsmf_employee_azn"]),
+        "its_employee_azn": money_str(calc["its_employee_azn"]),
+        "unemployment_employee_azn": money_str(calc["unemployment_employee_azn"]),
+        "income_tax_azn": money_str(calc["income_tax_azn"]),
+        "net_payable_azn": money_str(calc["net_payable_azn"]),
+        "employer_dsmf_azn": money_str(emp_dsmf),
+        "employer_its_azn": money_str(emp_its),
+        "employer_unemployment_azn": money_str(emp_unemp),
+        "employer_total_cost_azn": money_str(employer_total_cost),
+    }
 
 
 # ---------- 5. Recruitment (Vacancies & Candidates -> One-Click Hire!) ----------

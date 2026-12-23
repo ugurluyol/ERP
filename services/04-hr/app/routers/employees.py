@@ -100,6 +100,10 @@ class EmployeePatch(BaseModel):
     department: Optional[str] = None
     position: Optional[str] = None
     base_salary_azn: Optional[Decimal] = None
+    salary_currency: Optional[str] = None
+    pay_model: Optional[str] = Field(default=None, pattern="^(monthly_salary|trip_based)$")
+    manager_commission_pct: Optional[Decimal] = None
+    bank_iban: Optional[str] = None
     contract_type: Optional[str] = None
     annual_leave_balance_days: Optional[int] = None
     has_system_account: Optional[bool] = None
@@ -199,6 +203,9 @@ def _serialize_employee(e: HrEmployee, drv: HrDriverProfile | None = None) -> di
         "contract_type": e.contract_type,
         "work_schedule": e.work_schedule,
         "base_salary_azn": money_str(e.base_salary_azn),
+        "salary_currency": e.salary_currency or "AZN",
+        "pay_model": e.pay_model or ("trip_based" if e.is_driver else "monthly_salary"),
+        "manager_commission_pct": money_str(e.manager_commission_pct),
         "bank_iban": e.bank_iban,
         "annual_leave_balance_days": e.annual_leave_balance_days,
         "has_system_account": e.has_system_account,
@@ -391,7 +398,7 @@ async def update_employee(employee_id: str, body: EmployeePatch, db: AsyncSessio
         raise HTTPException(status_code=404, detail="Əməkdaş tapılmadı.")
     updates = body.model_dump(exclude_none=True)
     for k, v in updates.items():
-        if k == "base_salary_azn":
+        if k in ("base_salary_azn", "manager_commission_pct"):
             v = q_money(v)
         setattr(emp, k, v)
     await record_hr_audit(

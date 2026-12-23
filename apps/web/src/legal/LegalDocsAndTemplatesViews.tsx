@@ -374,7 +374,13 @@ export function LegalDocumentVaultView({ onNotify }: { onNotify: (msg: string) =
 // ============================================================================
 // SCREEN 3: Şablon Studiyası (Hazır Şablonlar + İstifadəçi Öz Şablonunu Yaradır)
 // ============================================================================
-export function LegalTemplatesBuilderView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function LegalTemplatesBuilderView({
+  onNotify,
+  onGenerated,
+}: {
+  onNotify: (msg: string) => void;
+  onGenerated?: (doc: any) => void;
+}) {
   const [templates, setTemplates] = useState<any[]>([]);
   const [showCreateTpl, setShowCreateTpl] = useState(false);
   const [useTpl, setUseTpl] = useState<any>(null);
@@ -436,6 +442,7 @@ export function LegalTemplatesBuilderView({ onNotify }: { onNotify: (msg: string
     setUseTpl(null);
     setGenValues({});
     onNotify(`Sənəd yaradıldı və Arxivdə saxlanıldı: ${doc.doc_number}!`);
+    onGenerated?.(doc);
   };
 
   return (
