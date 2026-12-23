@@ -87,6 +87,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_logistics
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
     volumes:
       - logistics_storage:/app/service/storage
     depends_on:
@@ -108,6 +111,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_tasks
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       HR_SERVICE_URL: http://hr-service:8004
     volumes:
@@ -131,6 +137,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_finance
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       TASKS_SERVICE_URL: http://tasks-service:8002
     volumes:
@@ -154,6 +163,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_hr
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       TASKS_SERVICE_URL: http://tasks-service:8002
       FINANCE_SERVICE_URL: http://finance-service:8003
@@ -178,6 +190,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_crm
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       FINANCE_SERVICE_URL: http://finance-service:8003
     volumes:
@@ -201,6 +216,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_legal
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       CRM_SERVICE_URL: http://crm-service:8005
       FINANCE_SERVICE_URL: http://finance-service:8003
@@ -227,6 +245,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_analytics
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       TASKS_SERVICE_URL: http://tasks-service:8002
       FINANCE_SERVICE_URL: http://finance-service:8003
@@ -254,6 +275,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_email
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
       MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-mail.uyol.app}
       MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
       MAIL_IMAP_SSL: ${MAIL_IMAP_SSL:-true}
@@ -290,6 +313,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_road
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
     volumes:
       - road_storage:/app/service/storage

@@ -32,6 +32,7 @@ from app.models import TaskComment, TaskCustomColumn, TaskItem, TaskTablePref, T
 from app.seed import seed_tasks_data
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.excel import export_rows_to_xlsx, parse_spreadsheet_bytes, xlsx_response
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 TASKS_ENTITY_TABLES = {
     "tasks_items": "tasks_items",
@@ -228,6 +229,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_service_license_guard(app, "tasks")
 app.add_middleware(TasksAuditPushMiddleware)
 app.include_router(extended_router)
 app.include_router(chat_router)

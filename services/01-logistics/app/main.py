@@ -25,6 +25,7 @@ from app.routers.vehicles import router as vehicles_router
 from app.seed import seed_logistics_data
 from uyol_sdk.currency import currency_service
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 LOGISTICS_ENTITY_TABLES = {
     "shipments": "logistics_shipments",
@@ -70,6 +71,16 @@ app.add_middleware(
 )
 
 app.add_middleware(ImmutableAuditMiddleware)
+attach_service_license_guard(
+    app,
+    "logistics",
+    exempt_prefixes=(
+        "/api/v1/platform/",
+        "/api/v1/shipments/public/",
+        "/api/v1/portal/",
+        "/api/v1/track/",
+    ),
+)
 app.include_router(core_router)
 app.include_router(governance_router)
 app.include_router(vehicles_router)

@@ -19,6 +19,7 @@ from app.routers.damage_and_signing import router as damage_signing_router
 from app.routers.documents_and_templates import router as docs_templates_router
 from app.seed import seed_legal_data
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 LEGAL_ENTITY_TABLES = {
     "legal_documents": "legal_documents",
@@ -59,6 +60,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_service_license_guard(app, "legal")
 
 
 @app.get("/health", tags=["Health"])

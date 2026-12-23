@@ -64,11 +64,31 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit): Promi
   });
   if (!res.ok) {
     let detail: any = `HTTP ${res.status}`;
+    let errJson: any = null;
     try {
-      const errJson = await res.json();
-      detail = errJson.detail?.message || errJson.detail || JSON.stringify(errJson);
+      errJson = await res.json();
+      detail = errJson.detail?.message || errJson.detail?.detail || errJson.detail || JSON.stringify(errJson);
     } catch {
       // ignore
+    }
+    const errCode = errJson?.code || errJson?.detail?.code;
+    if (res.status === 403 && errCode === "SERVICE_LICENSE_EXPIRED_OR_DISABLED") {
+      const msg =
+        errJson?.detail ||
+        errJson?.detail?.detail ||
+        "Bu servis üçün biznesinizin aktiv giriş icazəsi yoxdur və ya 1 aylıq müddəti bitib.";
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("uyol:license-blocked", {
+            detail: {
+              service: errJson?.service || errJson?.detail?.service || "",
+              expiresAt: errJson?.expiresAt || errJson?.detail?.expiresAt || null,
+              message: msg,
+            },
+          })
+        );
+      }
+      throw new Error(msg);
     }
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }

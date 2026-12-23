@@ -95,18 +95,18 @@ async def test_central_account_v2_erp_business_admin_and_erp_user_full_flow(monk
                 return {"ok": False, "unreachable": False, "status_code": 403, "error": "Email OTP not verified"}
             if identifier == "emp.mfa@ab.az" and password == "MfaPass123!":
                 return {"ok": True, "mfa_required": True, "mfa_challenge_token": "uymfa_challenge_12345"}
-            if identifier == "superonly@uyol.app":
+            if identifier == "uyolonly@uyol.app":
                 return {
                     "ok": True,
                     "mfa_required": False,
-                    "access_token": "central-jwt-super",
+                    "access_token": "central-jwt-uyol",
                     "account": {
-                        "uid": "uid-super",
-                        "email": "superonly@uyol.app",
-                        "firstName": "Super",
-                        "lastName": "Admin",
+                        "uid": "uid-uyol-only",
+                        "email": "uyolonly@uyol.app",
+                        "firstName": "Uyol",
+                        "lastName": "User",
                         "isActive": True,
-                        "roles": [{"systemCode": "PLATFORM", "role": "SUPER_ADMIN", "tenantId": ""}],
+                        "roles": [{"systemCode": "UYOL", "role": "UYOL_USER", "tenantId": ""}],
                     },
                 }
             return {"ok": False, "unreachable": False, "status_code": 401, "error": "Invalid credentials"}
@@ -214,8 +214,8 @@ async def test_central_account_v2_erp_business_admin_and_erp_user_full_flow(monk
         monkeypatch.setattr(auth_mod, "_sync_email_service", fake_email_sync)
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            # 1. Strict role check: SUPER_ADMIN without ERP_BUSINESS_ADMIN/ERP_USER -> 403
-            assert (await client.post("/api/v1/auth/login", json={"identifier": "superonly@uyol.app", "password": "x"})).status_code == 403
+            # 1. Strict role check: UYOL_USER without ERP role -> 403
+            assert (await client.post("/api/v1/auth/login", json={"identifier": "uyolonly@uyol.app", "password": "x"})).status_code == 403
 
             # 2. HTTP 423 (locked) & HTTP 403 (unverified OTP) cleanly propagated
             assert (await client.post("/api/v1/auth/login", json={"identifier": "locked@ab.az", "password": "x"})).status_code == 423

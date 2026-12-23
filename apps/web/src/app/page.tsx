@@ -34,6 +34,7 @@ import {
   Layers,
   LayoutDashboard,
   LayoutTemplate,
+  Lock,
   LogOut,
   Mail,
   Megaphone,
@@ -164,6 +165,7 @@ export default function UYolErpPlatformApp() {
   const [logisticsSettings, setLogisticsSettings] = useState<any>(null);
   const [fx, setFx] = useState<any>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [licenseAlert, setLicenseAlert] = useState<{ service?: string; expiresAt?: string | null; message: string } | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
 
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
@@ -208,17 +210,36 @@ export default function UYolErpPlatformApp() {
     }
     try {
       const me = await apiFetch<any>("/api/v1/auth/me");
-      const u = me.user;
+      const u = {
+        ...(me.user || {}),
+        allowed_services: me.allowed_services ?? me.user?.allowed_services ?? [],
+        service_licenses: me.service_licenses ?? me.user?.service_licenses ?? {},
+      };
       setCurrentUser(u);
       setAuthChecked(true);
       const allowed: string[] = u?.allowed_services || [];
       if (u?.role_code === "super_admin") {
         setActiveService("admin");
         setActiveTab("accounts");
-      } else if (allowed.length > 0 && !allowed.includes("logistics")) {
+      } else if (allowed.length === 0) {
+        setActiveService("admin");
+        setActiveTab("accounts");
+      } else if (!allowed.includes("logistics")) {
         const first = allowed[0];
         setActiveService(first);
-        setActiveTab(first === "tasks" ? "kanban" : first === "admin" ? "accounts" : "dashboard");
+        setActiveTab(
+          first === "tasks"
+            ? "kanban"
+            : first === "admin"
+              ? "accounts"
+              : first === "email"
+                ? "inbox"
+                : first === "road"
+                  ? "home"
+                  : first === "webpage"
+                    ? "sites"
+                    : "dashboard"
+        );
       }
     } catch {
       clearAuthToken();
@@ -245,6 +266,17 @@ export default function UYolErpPlatformApp() {
       loadBootstrap(false);
     }
   }, [authChecked, loadBootstrap]);
+
+  useEffect(() => {
+    const onBlocked = (ev: Event) => {
+      const d = (ev as CustomEvent).detail || {};
+      const msg = d.message || "Bu servis üçün biznesinizin aktiv giriş icazəsi yoxdur və ya 1 aylıq müddəti bitib.";
+      setLicenseAlert({ service: d.service, expiresAt: d.expiresAt, message: msg });
+      notify(msg);
+    };
+    window.addEventListener("uyol:license-blocked", onBlocked);
+    return () => window.removeEventListener("uyol:license-blocked", onBlocked);
+  }, [notify]);
 
   const toggleCompanionService = async (field: "finance_service_enabled" | "hr_service_enabled", nextVal: boolean) => {
     const updated = await apiFetch<any>("/api/v1/admin/config", {
@@ -279,10 +311,10 @@ export default function UYolErpPlatformApp() {
         ? "accountant"
         : "operations_manager";
   const allowedServices: string[] = currentUser?.allowed_services || [];
-  const canAccessService = (svcId: string) =>
-    currentUser?.role_code === "super_admin" ||
-    currentUser?.role_code === "owner" ||
-    allowedServices.includes(svcId);
+  const serviceLicenses: Record<string, any> = currentUser?.service_licenses || {};
+  const isSuperAdmin = currentUser?.role_code === "super_admin";
+  // ONLY super_admin bypasses license checks; owner (ERP_BUSINESS_ADMIN) & ERP_USER strictly follow active serviceLicenses!
+  const canAccessService = (svcId: string) => isSuperAdmin || allowedServices.includes(svcId);
   const canManageAccounts = Boolean(
     currentUser?.permissions?.can_manage_employees ||
       currentUser?.role_code === "super_admin" ||
@@ -295,7 +327,9 @@ export default function UYolErpPlatformApp() {
     { id: "accounts", label: canManageAccounts ? "Hesablar & Rollar" : "Mənim Hesabım", icon: KeyRound },
     ...(canAccessService("admin") ? [{ id: "statistics", label: "Statistika", icon: BarChart3 }] : []),
     ...(canAccessService("admin") && !financeEnabled ? [{ id: "valyuta", label: "Valyuta", icon: Coins }] : []),
-    ...(currentUser?.permissions?.can_view_audit_logs ? [{ id: "logs", label: "Loglar (Sahib)", icon: ShieldCheck }] : []),
+    ...(canAccessService("admin") && currentUser?.permissions?.can_view_audit_logs
+      ? [{ id: "logs", label: "Loglar (Sahib)", icon: ShieldCheck }]
+      : []),
   ];
 
   // Servis 1: Lojistika Servisi (:8001) — pure logistics operations (Sürücülər hidden if HR=ON)
@@ -457,8 +491,13 @@ export default function UYolErpPlatformApp() {
           <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
             {/* 1. Admin */}
             <div>
-              <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                Admin
+              <div className="px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                <span>Admin</span>
+                {!isSuperAdmin && serviceLicenses.admin && !serviceLicenses.admin.expired && typeof serviceLicenses.admin.daysLeft === "number" && serviceLicenses.admin.daysLeft <= 5 && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#1E1E1E] text-[9.5px] font-bold normal-case">
+                    {serviceLicenses.admin.daysLeft} gün qalıb
+                  </span>
+                )}
               </div>
               <nav className="space-y-1">
                 {adminTabs.map((t) => {
@@ -486,335 +525,103 @@ export default function UYolErpPlatformApp() {
               </nav>
             </div>
 
-            {/* 2. E-mail (mail.uyol.app) — placed right after Admin */}
-            {canAccessService("email") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  E-mail (mail.uyol.app)
-                </div>
-                <nav className="space-y-1">
-                  {emailTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "email" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("email");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
+            {/* Licensed Business Services (active + expiring badge OR locked state) */}
+            {(
+              [
+                { id: "email", label: "E-mail (mail.uyol.app)", tabs: emailTabs },
+                { id: "logistics", label: "Lojistika", tabs: logisticsTabs },
+                { id: "road", label: "Road", tabs: roadTabs },
+                { id: "tasks", label: "Tapşırıqlar", tabs: tasksTabs },
+                { id: "finance", label: "Maliyyə", tabs: financeTabs },
+                { id: "hr", label: "İnsan Resursları", tabs: hrTabs },
+                { id: "crm", label: "CRM & Sosial Media", tabs: crmTabs },
+                { id: "legal", label: "Hüquq & Gömrük", tabs: legalTabs },
+                { id: "analytics", label: "Statistika & Analitika", tabs: analyticsTabs },
+                { id: "webpage", label: "Web Page", tabs: webpageTabs },
+              ] as const
+            ).map((svc) => {
+              const hasAccess = canAccessService(svc.id);
+              const lic = serviceLicenses[svc.id];
+              const isExpiringSoon =
+                !isSuperAdmin &&
+                hasAccess &&
+                lic &&
+                !lic.expired &&
+                typeof lic.daysLeft === "number" &&
+                lic.daysLeft <= 5;
+              const isLockedSelected = activeService === svc.id && activeTab === "__locked__";
 
-            {/* 3. Lojistika */}
-            {canAccessService("logistics") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  Lojistika
-                </div>
-                <nav className="space-y-1">
-                  {logisticsTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "logistics" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("logistics");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+              if (!hasAccess) {
+                return (
+                  <div key={svc.id}>
+                    <button
+                      onClick={() => {
+                        setActiveService(svc.id);
+                        setActiveTab("__locked__");
+                        setMobileMenu(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] text-[12px] transition-colors cursor-pointer ${
+                        isLockedSelected
+                          ? "bg-white/15 text-white border border-amber-400/50"
+                          : "text-[#9A9AA6] hover:bg-white/5 hover:text-[#D0D0DA]"
+                      }`}
+                      title="Bu servis aktiv deyil və ya 1 aylıq müddəti bitib — yeniləmək üçün UYOL Admin ilə əlaqə saxlayın"
+                    >
+                      <span className="inline-flex items-center gap-2 truncate">
+                        <Lock className="w-3.5 h-3.5 shrink-0 text-amber-400/80" />
+                        <span className="truncate font-medium">{svc.label}</span>
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
+                          lic?.expired
+                            ? "bg-red-500/25 text-red-200 border border-red-400/30"
+                            : "bg-white/10 text-[#BDBDC7]"
                         }`}
                       >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
+                        {lic?.expired ? "Müddəti bitib" : "Aktiv deyil"}
+                      </span>
+                    </button>
+                  </div>
+                );
+              }
 
-            {/* 4. Road (Situasiya Əsaslı Reyslər) */}
-            {canAccessService("road") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  Road
+              return (
+                <div key={svc.id}>
+                  <div className="px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                    <span className="truncate">{svc.label}</span>
+                    {isExpiringSoon && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#1E1E1E] text-[9.5px] font-bold normal-case shrink-0">
+                        {lic.daysLeft} gün qalıb
+                      </span>
+                    )}
+                  </div>
+                  <nav className="space-y-1">
+                    {svc.tabs.map((t) => {
+                      const Icon = t.icon;
+                      const isActive = activeService === svc.id && activeTab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          onClick={() => {
+                            setActiveService(svc.id);
+                            setActiveTab(t.id);
+                            setMobileMenu(false);
+                          }}
+                          className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                            isActive
+                              ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                              : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{t.label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
                 </div>
-                <nav className="space-y-1">
-                  {roadTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "road" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("road");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
-
-            {/* 4. Tapşırıqlar */}
-            {canAccessService("tasks") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  Tapşırıqlar
-                </div>
-                <nav className="space-y-1">
-                  {tasksTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "tasks" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("tasks");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
-
-            {/* 5. Maliyyə */}
-            {canAccessService("finance") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  Maliyyə
-                </div>
-                <nav className="space-y-1">
-                  {financeTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "finance" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("finance");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
-
-            {/* 6. İnsan Resursları */}
-            {canAccessService("hr") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  İnsan Resursları
-                </div>
-                <nav className="space-y-1">
-                  {hrTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "hr" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("hr");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
-
-            {/* 7. CRM & Sosial Media */}
-            {canAccessService("crm") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  CRM &amp; Sosial Media
-                </div>
-                <nav className="space-y-1">
-                  {crmTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "crm" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("crm");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
-
-            {/* 8. Hüquq & Gömrük */}
-            {canAccessService("legal") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  Hüquq &amp; Gömrük
-                </div>
-                <nav className="space-y-1">
-                  {legalTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "legal" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("legal");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
-
-            {/* 9. Statistika & Analitika */}
-            {canAccessService("analytics") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  Statistika &amp; Analitika
-                </div>
-                <nav className="space-y-1">
-                  {analyticsTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "analytics" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("analytics");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
-
-            {/* 10. Web Page (Landing Page Builder) */}
-            {canAccessService("webpage") && (
-              <div>
-                <div className="px-3 mb-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  Web Page
-                </div>
-                <nav className="space-y-1">
-                  {webpageTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeService === "webpage" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveService("webpage");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
+              );
+            })}
           </div>
         </div>
       </aside>
@@ -900,6 +707,19 @@ export default function UYolErpPlatformApp() {
           </div>
         </header>
 
+        {licenseAlert && (
+          <div className="mx-5 mt-4 p-3.5 rounded-[10px] bg-amber-50 border border-amber-400 text-amber-950 flex items-center justify-between gap-3 text-[12.5px]">
+            <span className="inline-flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                <b>Servis Lisenziyası Xəbərdarlığı:</b> {licenseAlert.message}
+                {licenseAlert.expiresAt ? ` (Bitmə tarixi: ${licenseAlert.expiresAt.slice(0, 10)})` : ""}
+              </span>
+            </span>
+            <button onClick={() => setLicenseAlert(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+          </div>
+        )}
+
         {toast && (
           <div className="mx-5 mt-4 p-3.5 rounded-[10px] bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between gap-3 text-[12.5px]">
             <span className="inline-flex items-center gap-2">
@@ -911,7 +731,38 @@ export default function UYolErpPlatformApp() {
         )}
 
         <main className="p-5 flex-1 max-w-[1600px] w-full mx-auto">
-          {activeService === "admin" ? (
+          {activeTab === "__locked__" || (activeService !== "admin" && !canAccessService(activeService)) ? (
+            <div className="uyol-card p-10 max-w-xl mx-auto mt-8 text-center space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center">
+                <Lock className="w-7 h-7" />
+              </div>
+              <div className="inline-flex px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11.5px] font-bold">
+                {serviceLicenses[activeService]?.expired ? "1 Aylıq Lisenziya Müddəti Bitib" : "Servis Aktiv Deyil"}
+              </div>
+              <h2 className="text-[20px] font-bold text-[#1E1E1E]">
+                Bu servis aktiv deyil və ya 1 aylıq müddəti bitib
+              </h2>
+              <p className="text-[13px] text-[#444444] leading-relaxed">
+                Bu servis aktiv deyil və ya 1 aylıq müddəti bitib — yeniləmək üçün <b>UYOL Admin</b> ilə əlaqə saxlayın.
+              </p>
+              {serviceLicenses[activeService]?.expiresAt && (
+                <div className="text-[12px] font-mono text-[#555555] bg-[#F2F2F7] inline-block px-3 py-1.5 rounded-[8px]">
+                  Bitmə tarixi: {String(serviceLicenses[activeService].expiresAt).slice(0, 16).replace("T", " ")} UTC
+                </div>
+              )}
+              <div className="pt-2">
+                <button
+                  onClick={() => {
+                    setActiveService("admin");
+                    setActiveTab("accounts");
+                  }}
+                  className="uyol-btn-primary px-5 py-2.5 text-[13px] cursor-pointer"
+                >
+                  Hesabıma Qayıt
+                </button>
+              </div>
+            </div>
+          ) : activeService === "admin" ? (
             <>
               {activeTab === "notifications" && (
                 <NotificationsPageView currentUser={currentUser} onNotify={notify} />

@@ -24,7 +24,7 @@ import httpx
 
 from app.config import config
 
-ALLOWED_CENTRAL_ERP_ROLES = {"ERP_BUSINESS_ADMIN", "ERP_USER"}
+ALLOWED_CENTRAL_ERP_ROLES = {"SUPER_ADMIN", "ERP_ADMIN", "ERP_BUSINESS_ADMIN", "ERP_USER", "ERP_DRIVER"}
 
 
 def _extract_error_detail(resp: httpx.Response) -> str:
@@ -98,24 +98,36 @@ def map_central_account_to_erp(account: dict[str, Any], default_tenant_id: str) 
     company_name = str(metadata.get("company_name") or metadata.get("companyName") or "").strip()
     has_erp_access = False
 
-    # Priority 1: ERP_BUSINESS_ADMIN (Level 60, tenant-scoped company admin)
+    # Priority 0: SUPER_ADMIN / ERP_ADMIN (unlimited platform/ERP admin — all 10 services always open)
     for _sys_code, r_name, t_id in normalized_roles:
-        if r_name == "ERP_BUSINESS_ADMIN":
-            account_tier = "business"
-            role_code = "owner"
-            central_erp_role = "ERP_BUSINESS_ADMIN"
+        if r_name in ("SUPER_ADMIN", "ERP_ADMIN"):
+            account_tier = "super_admin"
+            role_code = "super_admin"
+            central_erp_role = r_name
             if t_id:
                 tenant_id = t_id
             has_erp_access = True
             break
 
-    # Priority 2: ERP_USER (Level 10, employee user — job-position RBAC managed inside ERP)
+    # Priority 1: ERP_BUSINESS_ADMIN (Level 60, tenant-scoped company admin — 1-month serviceLicenses enforced)
     if not has_erp_access:
         for _sys_code, r_name, t_id in normalized_roles:
-            if r_name == "ERP_USER":
+            if r_name == "ERP_BUSINESS_ADMIN":
+                account_tier = "business"
+                role_code = "owner"
+                central_erp_role = "ERP_BUSINESS_ADMIN"
+                if t_id:
+                    tenant_id = t_id
+                has_erp_access = True
+                break
+
+    # Priority 2: ERP_USER / ERP_DRIVER (Level 10/20, employee — business_active ∩ employee_role_services)
+    if not has_erp_access:
+        for _sys_code, r_name, t_id in normalized_roles:
+            if r_name in ("ERP_USER", "ERP_DRIVER"):
                 account_tier = "user"
                 role_code = "dispatcher"
-                central_erp_role = "ERP_USER"
+                central_erp_role = r_name
                 if t_id:
                     tenant_id = t_id
                 has_erp_access = True
@@ -124,7 +136,9 @@ def map_central_account_to_erp(account: dict[str, Any], default_tenant_id: str) 
     if not tenant_id:
         tenant_id = default_tenant_id
     if not company_name:
-        if account_tier == "business":
+        if account_tier == "super_admin":
+            company_name = "U YOL Platforma Administrasiyası"
+        elif account_tier == "business":
             company_name = f"{full_name} MMC" if "@" not in full_name else "U YOL Logistics MMC"
         else:
             company_name = "U YOL Logistics MMC"

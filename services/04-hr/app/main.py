@@ -20,6 +20,7 @@ from app.routers.operations import router as operations_router
 from app.routers.payroll_extended import router as payroll_extended_router
 from app.seed import seed_hr_data
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 HR_ENTITY_TABLES = {
     "hr_employees": "hr_employees",
@@ -64,6 +65,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_service_license_guard(app, "hr")
 
 
 @app.get("/health", tags=["Health"])

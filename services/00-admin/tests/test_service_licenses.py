@@ -1,0 +1,310 @@
+"""
+Comprehensive tests for 1-Month Per-Service Business Licenses (`accounts.uyol.app` metadata.serviceLicenses):
+  1. enabled=true + expiresAt in future -> 200 OK
+  2. enabled=true + expiresAt in past   -> 403 SERVICE_LICENSE_EXPIRED_OR_DISABLED
+  3. enabled=false                      -> 403 SERVICE_LICENSE_EXPIRED_OR_DISABLED
+  4. Business's `finance` license expires -> tenant's ERP_USER accountant ALSO gets 403 on 03-finance
+  5. SUPER_ADMIN / ERP_ADMIN            -> 200 OK on all services regardless of metadata
+  6. 00-admin `/auth/login`, `/auth/me` return exact `allowed_services` & `service_licenses`,
+     and `POST /api/v1/webhooks/accounts` clears cache & updates metadata immediately.
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+
+def _iso(delta_days: float) -> str:
+    return (datetime.now(timezone.utc) + timedelta(days=delta_days)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+@pytest.mark.asyncio
+async def test_service_license_guard_real_time_enforcement(monkeypatch):
+    import uyol_sdk.service_licenses as sl
+
+    sl.invalidate_license_cache()
+
+    future_30d = _iso(30)
+    future_3d = _iso(3)
+    past_1d = _iso(-1)
+
+    tenant_meta_active_log_expired_fin = {
+        "companyName": "AzLogistika MMC",
+        "tenantId": "tenant-azlogistika",
+        "tier": "business",
+        "serviceLicenses": {
+            "admin": {"serviceId": "admin", "enabled": True, "grantedAt": _iso(-27), "expiresAt": future_3d, "durationMonths": 1},
+            "logistics": {"serviceId": "logistics", "enabled": True, "grantedAt": _iso(-1), "expiresAt": future_30d, "durationMonths": 1},
+            "finance": {"serviceId": "finance", "enabled": True, "grantedAt": _iso(-31), "expiresAt": past_1d, "durationMonths": 1},
+            "hr": {"serviceId": "hr", "enabled": False, "grantedAt": _iso(-1), "expiresAt": future_30d, "durationMonths": 1},
+        },
+    }
+
+    fake_identities = {
+        "tok-biz-admin": {
+            "uid": "uid-biz-1",
+            "email": "boss@azlogistika.az",
+            "tenant_id": "tenant-azlogistika",
+            "roles": ["ERP_BUSINESS_ADMIN"],
+            "account": {
+                "uid": "uid-biz-1",
+                "email": "boss@azlogistika.az",
+                "roles": [{"systemCode": "ERP", "role": "ERP_BUSINESS_ADMIN", "tenantId": "tenant-azlogistika"}],
+                "metadata": tenant_meta_active_log_expired_fin,
+            },
+            "employee_allowed_services": None,
+        },
+        "tok-emp-accountant": {
+            "uid": "uid-emp-acc",
+            "email": "muhasib@azlogistika.az",
+            "tenant_id": "tenant-azlogistika",
+            "roles": ["ERP_USER"],
+            "account": {
+                "uid": "uid-emp-acc",
+                "email": "muhasib@azlogistika.az",
+                "roles": [{"systemCode": "ERP", "role": "ERP_USER", "tenantId": "tenant-azlogistika"}],
+                "metadata": {},  # empty own metadata -> must inherit tenant ERP_BUSINESS_ADMIN licenses!
+            },
+            "employee_allowed_services": ["finance", "logistics"],
+        },
+        "tok-super-admin": {
+            "uid": "uid-super-1",
+            "email": "admin@uyol.app",
+            "tenant_id": "",
+            "roles": ["SUPER_ADMIN"],
+            "account": {
+                "uid": "uid-super-1",
+                "email": "admin@uyol.app",
+                "roles": [{"systemCode": "PLATFORM", "role": "SUPER_ADMIN", "tenantId": ""}],
+                "metadata": {},
+            },
+            "employee_allowed_services": None,
+        },
+    }
+
+    async def fake_verify(raw_token: str):
+        return fake_identities.get(raw_token)
+
+    async def fake_fetch_tenant_meta(tenant_id: str, *, force_refresh: bool = False):
+        if tenant_id == "tenant-azlogistika":
+            return tenant_meta_active_log_expired_fin
+        return {}
+
+    monkeypatch.setattr(sl, "_verify_token_identity", fake_verify)
+    monkeypatch.setattr(sl, "fetch_tenant_business_admin_metadata", fake_fetch_tenant_meta)
+
+    # Spin up 3 lightweight guarded microservice apps (logistics, finance, hr) using the exact shared middleware!
+    def make_service(svc_id: str) -> FastAPI:
+        svc = FastAPI()
+        sl.attach_service_license_guard(svc, svc_id)
+
+        @svc.get(f"/api/v1/{svc_id}/ping")
+        async def _ping():
+            return {"ok": True, "service": svc_id}
+
+        return svc
+
+    logistics_app = make_service("logistics")
+    finance_app = make_service("finance")
+    hr_app = make_service("hr")
+
+    # 1. enabled=true + expiresAt future -> 200 OK
+    async with AsyncClient(transport=ASGITransport(app=logistics_app), base_url="http://test") as c_log:
+        r = await c_log.get("/api/v1/logistics/ping", headers={"Authorization": "Bearer tok-biz-admin"})
+        assert r.status_code == 200, r.text
+        # Employee accountant also has logistics in role & business license is active -> 200 OK
+        r_emp = await c_log.get("/api/v1/logistics/ping", headers={"Authorization": "Bearer tok-emp-accountant"})
+        assert r_emp.status_code == 200, r_emp.text
+
+    # 2. enabled=true + expiresAt past -> 403 SERVICE_LICENSE_EXPIRED_OR_DISABLED (for BOTH Business Admin AND ERP_USER accountant!)
+    async with AsyncClient(transport=ASGITransport(app=finance_app), base_url="http://test") as c_fin:
+        r_biz = await c_fin.get("/api/v1/finance/ping", headers={"Authorization": "Bearer tok-biz-admin"})
+        assert r_biz.status_code == 403
+        body_biz = r_biz.json()
+        assert body_biz["code"] == "SERVICE_LICENSE_EXPIRED_OR_DISABLED"
+        assert body_biz["service"] == "finance"
+        assert body_biz["expiresAt"] == past_1d
+
+        # 4. Business's finance license expired -> tenant's ERP_USER accountant MUST ALSO get 403!
+        r_acc = await c_fin.get("/api/v1/finance/ping", headers={"Authorization": "Bearer tok-emp-accountant"})
+        assert r_acc.status_code == 403
+        assert r_acc.json()["code"] == "SERVICE_LICENSE_EXPIRED_OR_DISABLED"
+        assert r_acc.json()["service"] == "finance"
+
+        # 5. SUPER_ADMIN -> ALWAYS 200 OK!
+        r_sup = await c_fin.get("/api/v1/finance/ping", headers={"Authorization": "Bearer tok-super-admin"})
+        assert r_sup.status_code == 200
+
+    # 3. enabled=false (even with future expiresAt) -> 403 SERVICE_LICENSE_EXPIRED_OR_DISABLED
+    async with AsyncClient(transport=ASGITransport(app=hr_app), base_url="http://test") as c_hr:
+        r_hr = await c_hr.get("/api/v1/hr/ping", headers={"Authorization": "Bearer tok-biz-admin"})
+        assert r_hr.status_code == 403
+        assert r_hr.json()["code"] == "SERVICE_LICENSE_EXPIRED_OR_DISABLED"
+        assert r_hr.json()["service"] == "hr"
+
+        # SUPER_ADMIN -> 200 OK even on disabled service!
+        r_hr_sup = await c_hr.get("/api/v1/hr/ping", headers={"Authorization": "Bearer tok-super-admin"})
+        assert r_hr_sup.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypatch):
+    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    tmp.close()
+    try:
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+        import app.auth_router as auth_mod
+        import app.database as db_mod
+        from app.central_account_client import central_account_client
+        from app.config import config
+        from app.database import Base
+        from app.main import app
+
+        engine = create_async_engine(f"sqlite+aiosqlite:///{tmp.name}", future=True)
+        session_local = async_sessionmaker(engine, expire_on_commit=False)
+
+        async def override_get_db():
+            async with session_local() as s:
+                yield s
+
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with session_local() as s:
+            await auth_mod.seed_auth_data(s)
+
+        app.dependency_overrides[db_mod.get_db] = override_get_db
+
+        monkeypatch.setattr(config, "central_account_enabled", True)
+        monkeypatch.setattr(config, "central_account_webhook_secret", "wh-sec-123")
+        monkeypatch.setattr(config, "mail_auth_enabled", False)
+
+        future_30d = _iso(30)
+        future_4d = _iso(4)
+        past_2d = _iso(-2)
+
+        async def fake_login(identifier: str, password: str, device_name: str = ""):
+            if identifier == "owner@azlog.az":
+                return {
+                    "ok": True,
+                    "mfa_required": False,
+                    "access_token": "jwt-owner-azlog",
+                    "refresh_token": "ref-owner-azlog",
+                    "account": {
+                        "uid": "uid-azlog-owner",
+                        "email": "owner@azlog.az",
+                        "firstName": "AzLog",
+                        "lastName": "Owner",
+                        "isActive": True,
+                        "emailVerified": True,
+                        "roles": [{"systemCode": "ERP", "role": "ERP_BUSINESS_ADMIN", "tenantId": "tenant-azlog"}],
+                        "metadata": {
+                            "companyName": "AzLogistika MMC",
+                            "tenantId": "tenant-azlog",
+                            "serviceLicenses": {
+                                "admin": {"serviceId": "admin", "enabled": True, "grantedAt": _iso(-26), "expiresAt": future_4d, "durationMonths": 1},
+                                "logistics": {"serviceId": "logistics", "enabled": True, "grantedAt": _iso(-1), "expiresAt": future_30d, "durationMonths": 1},
+                                "finance": {"serviceId": "finance", "enabled": True, "grantedAt": _iso(-32), "expiresAt": past_2d, "durationMonths": 1},
+                                "hr": {"serviceId": "hr", "enabled": False, "grantedAt": _iso(-1), "expiresAt": future_30d, "durationMonths": 1},
+                            },
+                        },
+                    },
+                }
+            if identifier == "super@uyol.app":
+                return {
+                    "ok": True,
+                    "mfa_required": False,
+                    "access_token": "jwt-super",
+                    "account": {
+                        "uid": "uid-super-az",
+                        "email": "super@uyol.app",
+                        "firstName": "UYOL",
+                        "lastName": "Super",
+                        "isActive": True,
+                        "emailVerified": True,
+                        "roles": [{"systemCode": "PLATFORM", "role": "SUPER_ADMIN", "tenantId": ""}],
+                        "metadata": {},
+                    },
+                }
+            return {"ok": False, "unreachable": False, "status_code": 401, "error": "Invalid"}
+
+        async def fake_get_me(tok: str):
+            return {"ok": False, "error": "skip_live_refresh_in_unit_test"}
+
+        async def fake_email_sync(*args, **kwargs):
+            return {"synced": False}
+
+        async def fake_broadcast(*args, **kwargs):
+            return None
+
+        monkeypatch.setattr(central_account_client, "login", fake_login)
+        monkeypatch.setattr(central_account_client, "get_me", fake_get_me)
+        monkeypatch.setattr(auth_mod, "_sync_email_service", fake_email_sync)
+        monkeypatch.setattr(auth_mod, "_broadcast_license_cache_clear", fake_broadcast)
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # 1. ERP_BUSINESS_ADMIN login returns ONLY active & unexpired services (`admin`, `logistics`), NOT `finance` (expired) or `hr` (disabled)!
+            r_login = await client.post("/api/v1/auth/login", json={"identifier": "owner@azlog.az", "password": "x"})
+            assert r_login.status_code == 200, r_login.text
+            d = r_login.json()
+            assert d["allowed_services"] == ["admin", "logistics"]
+            assert d["service_licenses"]["admin"]["daysLeft"] <= 5
+            assert d["service_licenses"]["finance"]["expired"] is True
+            assert d["service_licenses"]["hr"]["enabled"] is False
+            owner_tok = d["access_token"]
+
+            # 2. GET /api/v1/auth/me exposes allowed_services + service_licenses
+            r_me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {owner_tok}"})
+            assert r_me.status_code == 200
+            assert r_me.json()["allowed_services"] == ["admin", "logistics"]
+            assert len(r_me.json()["service_licenses"]) == 10
+
+            # 3. Webhook POST /api/v1/webhooks/accounts (`account.updated`) grants `finance` immediately!
+            r_wh = await client.post(
+                "/api/v1/webhooks/accounts",
+                headers={"X-Webhook-Secret": "wh-sec-123"},
+                json={
+                    "event": "account.updated",
+                    "data": {
+                        "uid": "uid-azlog-owner",
+                        "email": "owner@azlog.az",
+                        "isActive": True,
+                        "emailVerified": True,
+                        "roles": [{"systemCode": "ERP", "role": "ERP_BUSINESS_ADMIN", "tenantId": "tenant-azlog"}],
+                        "metadata": {
+                            "companyName": "AzLogistika MMC",
+                            "tenantId": "tenant-azlog",
+                            "serviceLicenses": {
+                                "admin": {"serviceId": "admin", "enabled": True, "grantedAt": _iso(-26), "expiresAt": future_4d, "durationMonths": 1},
+                                "logistics": {"serviceId": "logistics", "enabled": True, "grantedAt": _iso(-1), "expiresAt": future_30d, "durationMonths": 1},
+                                "finance": {"serviceId": "finance", "enabled": True, "grantedAt": _iso(0), "expiresAt": future_30d, "durationMonths": 1},
+                            },
+                        },
+                    },
+                },
+            )
+            assert r_wh.status_code == 200, r_wh.text
+            assert r_wh.json()["cache_cleared"] is True
+
+            # Verify /auth/me immediately reflects renewed `finance` license!
+            r_me2 = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {owner_tok}"})
+            assert r_me2.status_code == 200
+            assert "finance" in r_me2.json()["allowed_services"]
+
+            # 4. SUPER_ADMIN gets all services regardless of empty metadata
+            r_sup = await client.post("/api/v1/auth/login", json={"identifier": "super@uyol.app", "password": "x"})
+            assert r_sup.status_code == 200
+            assert "finance" in r_sup.json()["allowed_services"]
+            assert "hr" in r_sup.json()["allowed_services"]
+            assert "road" in r_sup.json()["allowed_services"]
+
+        app.dependency_overrides.clear()
+        await engine.dispose()
+    finally:
+        if os.path.exists(tmp.name):
+            os.remove(tmp.name)

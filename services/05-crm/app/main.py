@@ -18,6 +18,7 @@ from app.routers.sales import router as sales_router
 from app.routers.social_and_dashboard import router as social_dashboard_router
 from app.seed import seed_crm_data
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 CRM_ENTITY_TABLES = {
     "crm_accounts": "crm_accounts",
@@ -56,6 +57,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_service_license_guard(app, "crm")
 
 
 @app.get("/health", tags=["Health"])

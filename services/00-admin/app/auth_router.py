@@ -23,6 +23,12 @@ from app.auth_security import (
 )
 from app.central_account_client import central_account_client, map_central_account_to_erp
 from app.config import config
+from uyol_sdk.service_licenses import (
+    LICENSED_ERP_SERVICES,
+    evaluate_service_licenses,
+    fetch_tenant_business_admin_metadata,
+    invalidate_license_cache,
+)
 from app.database import get_db
 from app.models import (
     AdminAuditLog,
@@ -200,16 +206,143 @@ def _serialize_role(r: AdminRole) -> dict[str, Any]:
     }
 
 
-def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, Any]:
-    allowed = list(
-        u.custom_allowed_services
-        if (u.custom_allowed_services and len(u.custom_allowed_services) > 0)
-        else (role.allowed_services if role else ["logistics", "tasks", "email"])
+def _central_roles_for_user(u: AdminUserAccount) -> list[str]:
+    tier = getattr(u, "account_tier", None) or (
+        "super_admin" if u.role_code == "super_admin" else "business" if u.role_code == "owner" else "user"
     )
-    if "email" not in allowed:
-        allowed.append("email")
-    if u.role_code in ("super_admin", "owner"):
+    if u.role_code == "super_admin" or tier == "super_admin":
+        return ["SUPER_ADMIN"]
+    if u.role_code == "owner" or tier == "business":
+        return ["ERP_BUSINESS_ADMIN"]
+    return ["ERP_USER"]
+
+
+def _employee_role_services(u: AdminUserAccount, role: AdminRole | None) -> list[str]:
+    if u.custom_allowed_services and len(u.custom_allowed_services) > 0:
+        return [str(s).strip().lower() for s in u.custom_allowed_services if str(s).strip()]
+    if role and role.allowed_services:
+        return [str(s).strip().lower() for s in role.allowed_services if str(s).strip()]
+    return ["logistics", "tasks", "email"]
+
+
+async def _compute_user_entitlement(
+    db: AsyncSession,
+    u: AdminUserAccount,
+    role: AdminRole | None,
+    *,
+    sess: AdminAuthSession | None = None,
+    refresh_from_central: bool = False,
+) -> dict[str, Any]:
+    """
+    Computes live real-time 1-month serviceLicenses entitlement for any ERP user:
+      - SUPER_ADMIN / ERP_ADMIN -> all services unlimited
+      - ERP_BUSINESS_ADMIN -> only enabled + unexpired services from metadata.serviceLicenses
+      - ERP_USER / ERP_DRIVER -> business_active_services ∩ employee_role_or_custom_services
+        (falls back to tenant's ERP_BUSINESS_ADMIN metadata from local DB or accounts.uyol.app 60s cache)
+    """
+    # Optional live refresh of own metadata from accounts.uyol.app on /me
+    if refresh_from_central and sess is not None and central_account_client.enabled and getattr(sess, "central_access_token", ""):
+        me_res = await _call_central_with_refresh(db, sess, lambda tok: central_account_client.get_me(tok))
+        if me_res.get("ok"):
+            acc_obj = (me_res.get("data") or {}).get("account") or me_res.get("data") or {}
+            if isinstance(acc_obj, dict) and isinstance(acc_obj.get("metadata"), dict):
+                u.central_metadata_json = acc_obj["metadata"]
+                await db.commit()
+
+    roles = _central_roles_for_user(u)
+    own_meta = getattr(u, "central_metadata_json", None)
+    if not isinstance(own_meta, dict):
+        own_meta = {}
+
+    tenant_meta: dict[str, Any] | None = None
+    is_employee = "ERP_USER" in roles or "ERP_DRIVER" in roles
+    own_lics = own_meta.get("serviceLicenses")
+    if is_employee and not (isinstance(own_lics, dict) and len(own_lics) > 0):
+        # 1. Try accounts.uyol.app tenant ERP_BUSINESS_ADMIN metadata (60s cached)
+        fetched_meta = await fetch_tenant_business_admin_metadata(u.tenant_id)
+        if fetched_meta:
+            tenant_meta = fetched_meta
+        else:
+            # 2. Fallback to local tenant ERP_BUSINESS_ADMIN cached metadata
+            biz_owner = (
+                await db.execute(
+                    select(AdminUserAccount).where(
+                        AdminUserAccount.tenant_id == u.tenant_id,
+                        AdminUserAccount.role_code == "owner",
+                    )
+                )
+            ).scalars().first()
+            if biz_owner and isinstance(getattr(biz_owner, "central_metadata_json", None), dict):
+                tenant_meta = biz_owner.central_metadata_json
+
+    emp_services = _employee_role_services(u, role) if is_employee else None
+    return evaluate_service_licenses(
+        roles=roles,
+        metadata=own_meta,
+        tenant_metadata=tenant_meta,
+        employee_allowed_services=emp_services,
+        service_ids=LICENSED_ERP_SERVICES,
+    )
+
+
+async def _broadcast_license_cache_clear(tenant_id: str | None = None, uid: str | None = None) -> None:
+    """Flushes local 00-admin license cache and best-effort notifies sibling microservices."""
+    invalidate_license_cache(tenant_id=tenant_id, uid=uid)
+    urls = [
+        config.logistics_service_url,
+        config.tasks_service_url,
+        config.finance_service_url,
+        config.hr_service_url,
+        config.crm_service_url,
+        config.legal_service_url,
+        config.analytics_service_url,
+        config.email_service_url,
+    ]
+    payload = {"tenant_id": tenant_id, "uid": uid}
+    headers = {"X-Internal-Sync-Secret": config.internal_sync_secret}
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        for base in urls:
+            if not base:
+                continue
+            try:
+                await client.post(f"{base.rstrip('/')}/internal/cache/clear-licenses", headers=headers, json=payload)
+            except Exception:
+                pass
+
+
+def _serialize_user(
+    u: AdminUserAccount,
+    role: AdminRole | None,
+    *,
+    entitlement: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    tier = getattr(u, "account_tier", None) or (
+        "super_admin" if u.role_code == "super_admin" else "business" if u.role_code == "owner" else "user"
+    )
+    if u.role_code == "super_admin" or tier == "super_admin":
+        central_erp_role = "SUPER_ADMIN"
+    elif u.role_code == "owner" or tier == "business":
+        central_erp_role = "ERP_BUSINESS_ADMIN"
+    else:
+        central_erp_role = "ERP_USER"
+
+    if entitlement is None:
+        own_meta = getattr(u, "central_metadata_json", None) if isinstance(getattr(u, "central_metadata_json", None), dict) else {}
+        is_emp = central_erp_role in ("ERP_USER", "ERP_DRIVER")
+        entitlement = evaluate_service_licenses(
+            roles=[central_erp_role],
+            metadata=own_meta,
+            employee_allowed_services=_employee_role_services(u, role) if is_emp else None,
+            service_ids=LICENSED_ERP_SERVICES,
+        )
+
+    # ONLY super_admin gets ALL_SERVICE_IDS unconditionally; owner (ERP_BUSINESS_ADMIN) & ERP_USER
+    # strictly get active & unexpired services from serviceLicenses!
+    if u.role_code == "super_admin":
         allowed = list(ALL_SERVICE_IDS)
+    else:
+        allowed = list(entitlement.get("allowed_services") or [])
+
     perms = {
         "can_manage_owners": bool(role.can_manage_owners) if role else (u.role_code == "super_admin"),
         "can_manage_employees": bool(role.can_manage_employees) if role else (u.role_code in ("super_admin", "owner")),
@@ -219,10 +352,6 @@ def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, An
         "can_manage_schema": bool(role.can_manage_schema) if role else (u.role_code in ("super_admin", "owner")),
         "can_view_trips_readonly": bool(getattr(role, "can_view_trips_readonly", False)) if role else False,
     }
-    tier = getattr(u, "account_tier", None) or (
-        "super_admin" if u.role_code == "super_admin" else "business" if u.role_code == "owner" else "user"
-    )
-    central_erp_role = "ERP_BUSINESS_ADMIN" if tier in ("business", "super_admin") or u.role_code == "owner" else "ERP_USER"
     return {
         "id": u.id,
         "central_account_uid": getattr(u, "central_account_uid", "") or "",
@@ -246,6 +375,7 @@ def _serialize_user(u: AdminUserAccount, role: AdminRole | None) -> dict[str, An
         "role_name": role.name if role else u.role_code,
         "mail_auth_host": config.mail_imap_host if config.mail_auth_enabled else "",
         "allowed_services": allowed,
+        "service_licenses": entitlement.get("service_licenses") or {},
         "custom_allowed_services": u.custom_allowed_services or [],
         "permissions": perms,
         "status": u.status,
@@ -573,10 +703,23 @@ async def _upsert_user_from_central_account(
             email=email,
             personal_email=mapped["primary_email"] or email,
             phone=mapped["phone"],
-            department="Rəhbərlik" if mapped["account_tier"] == "business" else "Əməliyyat",
-            position="Şirkət Admini (ERP_BUSINESS_ADMIN)" if mapped["account_tier"] == "business" else "Əməkdaş (ERP_USER)",
+            department=(
+                "Platforma İdarəetməsi"
+                if mapped["account_tier"] == "super_admin"
+                else "Rəhbərlik"
+                if mapped["account_tier"] == "business"
+                else "Əməliyyat"
+            ),
+            position=(
+                mapped["central_erp_role"]
+                if mapped["account_tier"] == "super_admin"
+                else "Şirkət Admini (ERP_BUSINESS_ADMIN)"
+                if mapped["account_tier"] == "business"
+                else f"Əməkdaş ({mapped['central_erp_role']})"
+            ),
             account_tier=mapped["account_tier"],
             role_code=mapped["role_code"],
+            central_metadata_json=mapped["metadata"],
             password_hash="",
             status="active",
             email_verified=mapped["is_verified"],
@@ -591,7 +734,7 @@ async def _upsert_user_from_central_account(
         await db.flush()
         return user
 
-    # Existing ERP projection -> keep synced with central identity while preserving ERP job role for ERP_USER
+    # Existing ERP projection -> keep synced with central identity & latest metadata (serviceLicenses!)
     if uid and not user.central_account_uid:
         user.central_account_uid = uid
     if mapped["full_name"] and "@" not in mapped["full_name"]:
@@ -600,6 +743,12 @@ async def _upsert_user_from_central_account(
         user.personal_email = mapped["primary_email"]
     if mapped["phone"] and not user.phone:
         user.phone = mapped["phone"]
+    if mapped["company_name"] and mapped["metadata"].get("companyName"):
+        user.company_name = mapped["company_name"]
+    if mapped["tenant_id"]:
+        user.tenant_id = mapped["tenant_id"]
+    if isinstance(mapped["metadata"], dict) and len(mapped["metadata"]) > 0:
+        user.central_metadata_json = mapped["metadata"]
     user.email_verified = mapped["is_verified"]
     user.phone_verified = mapped["phone_verified"]
     user.mfa_enabled = mapped["mfa_enabled"]
@@ -609,7 +758,10 @@ async def _upsert_user_from_central_account(
         user.created_by_email = mapped["created_by_email"]
     if mapped["created_by_type"]:
         user.created_by_type = mapped["created_by_type"]
-    if mapped["account_tier"] == "business":
+    if mapped["account_tier"] == "super_admin":
+        user.account_tier = "super_admin"
+        user.role_code = "super_admin"
+    elif mapped["account_tier"] == "business":
         user.account_tier = "business"
         user.role_code = "owner"
     else:
@@ -692,6 +844,7 @@ async def seed_auth_data(db: AsyncSession) -> None:
         "ALTER TABLE admin_user_accounts ADD COLUMN created_by_uid VARCHAR(80) DEFAULT ''",
         "ALTER TABLE admin_user_accounts ADD COLUMN created_by_email VARCHAR(180) DEFAULT ''",
         "ALTER TABLE admin_user_accounts ADD COLUMN created_by_type VARCHAR(24) DEFAULT 'ADMIN'",
+        "ALTER TABLE admin_user_accounts ADD COLUMN central_metadata_json JSON DEFAULT '{}'",
         "ALTER TABLE admin_auth_sessions ADD COLUMN central_access_token TEXT DEFAULT ''",
         "ALTER TABLE admin_auth_sessions ADD COLUMN central_refresh_token TEXT DEFAULT ''",
         "ALTER TABLE admin_audit_logs ADD COLUMN field_diffs JSON DEFAULT '{}'",
@@ -1285,18 +1438,22 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
     )
     await db.commit()
     await _sync_email_service(user, event="login_sync", raw_password=body.password)
+    entitlement = await _compute_user_entitlement(db, user, role)
+    serialized = _serialize_user(user, role, entitlement=entitlement)
     return {
         "mfa_required": False,
         "access_token": token,
         "token_type": "bearer",
         "auth_provider": auth_via,
-        "user": _serialize_user(user, role),
+        "allowed_services": serialized["allowed_services"],
+        "service_licenses": serialized["service_licenses"],
+        "user": serialized,
     }
 
 
 @router.post("/login/mfa")
 async def login_verify_mfa(body: MfaLoginVerifyRequest, request: Request, db: AsyncSession = Depends(get_db)):
-    """Completes 2FA / MFA login challenge issued by https://account.uyol.app."""
+    """Completes 2FA / MFA login challenge issued by https://accounts.uyol.app."""
     if not central_account_client.enabled:
         raise HTTPException(status_code=400, detail="Mərkəzi Hesab MFA inteqrasiyası aktiv deyil.")
     c_res = await central_account_client.verify_mfa(body.mfa_challenge_token, body.code)
@@ -1316,7 +1473,7 @@ async def login_verify_mfa(body: MfaLoginVerifyRequest, request: Request, db: As
     await _log_auth(
         db,
         action="LOGIN_MFA",
-        summary=f"MFA ilə sistemə daxil oldu (account.uyol.app): {user.full_name} ({user.role_code})",
+        summary=f"MFA ilə sistemə daxil oldu (accounts.uyol.app): {user.full_name} ({user.role_code})",
         actor_name=user.full_name,
         actor_role=user.role_code,
         entity_ref=user.email,
@@ -1325,12 +1482,16 @@ async def login_verify_mfa(body: MfaLoginVerifyRequest, request: Request, db: As
         tenant_id=user.tenant_id,
     )
     await db.commit()
+    entitlement = await _compute_user_entitlement(db, user, role)
+    serialized = _serialize_user(user, role, entitlement=entitlement)
     return {
         "mfa_required": False,
         "access_token": token,
         "token_type": "bearer",
         "auth_provider": "accounts.uyol.app",
-        "user": _serialize_user(user, role),
+        "allowed_services": serialized["allowed_services"],
+        "service_licenses": serialized["service_licenses"],
+        "user": serialized,
     }
 
 
@@ -1492,15 +1653,34 @@ async def central_account_webhook(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Webhook receiver for real-time account & role push events from https://account.uyol.app
+    Webhook receiver for real-time account & license push events from https://accounts.uyol.app
     (account.created, account.updated, account.roles_updated, account.suspended, account.deleted).
+    Verifies either direct secret header (X-Webhook-Secret / X-Internal-Sync-Secret) OR
+    HMAC-SHA256 signature header (X-Webhook-Signature / X-UYol-Signature / X-Signature).
     """
-    expected = (config.central_account_webhook_secret or config.internal_sync_secret or "").strip()
-    provided = (x_webhook_secret or x_internal_sync_secret or "").strip()
-    if expected and provided != expected:
-        raise HTTPException(status_code=403, detail="Etibarsız webhook açarı.")
+    import hashlib
+    import hmac
+    import json
 
-    payload = await request.json()
+    raw_body = await request.body()
+    expected = (config.central_account_webhook_secret or config.internal_sync_secret or "").strip()
+    if expected:
+        provided_secret = (x_webhook_secret or x_internal_sync_secret or "").strip()
+        sig_hdr = (
+            request.headers.get("x-webhook-signature")
+            or request.headers.get("x-uyol-signature")
+            or request.headers.get("x-signature")
+            or ""
+        ).strip()
+        sig_clean = sig_hdr.split("=", 1)[1].strip() if sig_hdr.lower().startswith("sha256=") else sig_hdr
+        expected_hmac = hmac.new(expected.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+
+        secret_ok = bool(provided_secret and hmac.compare_digest(provided_secret, expected))
+        hmac_ok = bool(sig_clean and hmac.compare_digest(sig_clean.lower(), expected_hmac.lower()))
+        if not (secret_ok or hmac_ok):
+            raise HTTPException(status_code=403, detail="Etibarsız webhook imzası və ya açarı.")
+
+    payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
     event = str(payload.get("event") or payload.get("type") or "").strip().lower()
     data = payload.get("data") or payload.get("payload") or payload
     uid = str(data.get("uid") or data.get("account_uid") or "").strip()
@@ -1541,11 +1721,13 @@ async def central_account_webhook(
             try:
                 synced_user = await _upsert_user_from_central_account(db, acc_obj)
                 await db.commit()
-                return {"received": True, "event": event, "user_id": synced_user.id}
+                await _broadcast_license_cache_clear(tenant_id=synced_user.tenant_id, uid=synced_user.central_account_uid or uid)
+                return {"received": True, "event": event, "user_id": synced_user.id, "cache_cleared": True}
             except HTTPException:
                 # If roles_updated removed ERP_BUSINESS_ADMIN / ERP_USER, persist the revoked sessions
                 await db.commit()
-                return {"received": True, "event": event, "revoked_or_skipped": "no_erp_role"}
+                await _broadcast_license_cache_clear(tenant_id=target.tenant_id if target else None, uid=uid or None)
+                return {"received": True, "event": event, "revoked_or_skipped": "no_erp_role", "cache_cleared": True}
 
     return {"received": True, "event": event}
 
@@ -2020,12 +2202,63 @@ async def reject_password_reset_request(
 
 
 # ============================================================================
-# 2. CURRENT USER PROFILE, PASSWORD CHANGE, SESSIONS & LOGOUT
+# 2. CURRENT USER PROFILE, LIVE ENTITLEMENTS, PASSWORD CHANGE, SESSIONS & LOGOUT
 # ============================================================================
 @router.get("/me")
-async def get_me(auth=Depends(get_current_auth)):
+async def get_me(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
     user, role, sess = auth
-    return {"user": _serialize_user(user, role), "session_id": sess.id}
+    entitlement = await _compute_user_entitlement(db, user, role, sess=sess, refresh_from_central=True)
+    serialized = _serialize_user(user, role, entitlement=entitlement)
+    return {
+        "user": serialized,
+        "allowed_services": serialized["allowed_services"],
+        "service_licenses": serialized["service_licenses"],
+        "session_id": sess.id,
+    }
+
+
+@router.get("/internal/entitlement", include_in_schema=False)
+async def internal_resolve_entitlement(
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    """Internal endpoint called by sibling microservices (01-logistics..09-road) to resolve ERP Bearer token entitlements."""
+    if config.internal_sync_secret and (x_internal_sync_secret or "").strip() != config.internal_sync_secret:
+        raise HTTPException(status_code=403, detail="Invalid internal sync secret.")
+    user, role, sess = auth
+    roles = _central_roles_for_user(user)
+    own_meta = getattr(user, "central_metadata_json", None) if isinstance(getattr(user, "central_metadata_json", None), dict) else {}
+    is_emp = "ERP_USER" in roles or "ERP_DRIVER" in roles
+
+    # For employees without own serviceLicenses, attach local business owner's metadata if available
+    effective_meta = dict(own_meta)
+    if is_emp and not (isinstance(effective_meta.get("serviceLicenses"), dict) and len(effective_meta.get("serviceLicenses")) > 0):
+        biz_owner = (
+            await db.execute(
+                select(AdminUserAccount).where(
+                    AdminUserAccount.tenant_id == user.tenant_id,
+                    AdminUserAccount.role_code == "owner",
+                )
+            )
+        ).scalars().first()
+        if biz_owner and isinstance(getattr(biz_owner, "central_metadata_json", None), dict):
+            effective_meta = dict(biz_owner.central_metadata_json)
+
+    return {
+        "uid": getattr(user, "central_account_uid", "") or user.id,
+        "email": user.email,
+        "tenant_id": user.tenant_id,
+        "roles": roles,
+        "metadata": effective_meta,
+        "account": {
+            "uid": getattr(user, "central_account_uid", "") or user.id,
+            "email": user.email,
+            "roles": [{"systemCode": "ERP", "role": r, "tenantId": user.tenant_id} for r in roles],
+            "metadata": effective_meta,
+        },
+        "employee_allowed_services": _employee_role_services(user, role) if is_emp else None,
+    }
 
 
 @router.patch("/me")

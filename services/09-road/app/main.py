@@ -1,6 +1,13 @@
 from __future__ import annotations
 
+import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SHARED_DIR = REPO_ROOT / "shared"
+if str(SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARED_DIR))
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +16,7 @@ from app.config import config
 from app.database import AsyncSessionLocal, init_db
 from app.routers import dashboard, fleet, messages, references, tir, trips
 from app.seed import ensure_reference_defaults
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 
 @asynccontextmanager
@@ -33,6 +41,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_service_license_guard(app, "road")
 
 app.include_router(dashboard.router)
 app.include_router(trips.router)

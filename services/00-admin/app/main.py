@@ -14,14 +14,14 @@ if str(SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(SHARED_DIR))
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth_router import router as auth_router, seed_auth_data
+from app.auth_router import central_account_webhook, router as auth_router, seed_auth_data
 from app.notifications_router import router as notifications_router, seed_notifications
 from app.config import config
 from app.database import AsyncSessionLocal, engine, get_db, init_db
@@ -29,6 +29,7 @@ from app.models import AdminAuditLog, AdminCompanyConfig, AdminCurrency
 from uyol_sdk.currency import SUPPORTED_CURRENCIES, currency_service
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 ADMIN_ENTITY_TABLES = {
     "admin_currencies": "admin_currencies",
@@ -155,8 +156,35 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_service_license_guard(
+    app,
+    "admin",
+    exempt_prefixes=(
+        "/api/v1/auth/",
+        "/api/v1/notifications/",
+        "/api/v1/webhooks/",
+        "/api/v1/admin/logs/ingest",
+        "/api/v1/admin/config",
+    ),
+)
 app.include_router(auth_router)
 app.include_router(notifications_router)
+
+
+@app.post("/api/v1/webhooks/accounts", tags=["Webhooks"])
+async def accounts_webhook_alias(
+    request: Request,
+    x_webhook_secret: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Receives `account.updated` / `account.roles_updated` webhooks from accounts.uyol.app and flushes license caches."""
+    return await central_account_webhook(
+        request=request,
+        x_webhook_secret=x_webhook_secret,
+        x_internal_sync_secret=x_internal_sync_secret,
+        db=db,
+    )
 app.include_router(
     create_dynamic_columns_router(
         service_name="00-admin",

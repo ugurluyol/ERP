@@ -135,6 +135,8 @@ class AdminUserAccount(Base):
     role_code: Mapped[str] = mapped_column(String(48), index=True, default="dispatcher")
     # Optional per-user service override; empty means inherit from AdminRole.allowed_services
     custom_allowed_services: Mapped[list] = mapped_column(JSON, default=list)
+    # Cached metadata from accounts.uyol.app (contains serviceLicenses, allowedServices, companyName, tenantId)
+    central_metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
 
     password_hash: Mapped[str] = mapped_column(String(256), default="")
     # status: pending_password | pending_otp | active | suspended | deleted

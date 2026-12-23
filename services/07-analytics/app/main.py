@@ -41,6 +41,7 @@ from app.models import (
 )
 from app.seed import seed_analytics_data
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 ANALYTICS_ENTITY_TABLES = {
     "analytics_export_history": "analytics_export_history",
@@ -86,6 +87,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_service_license_guard(app, "analytics")
 app.include_router(
     create_dynamic_columns_router(
         service_name="07-analytics",

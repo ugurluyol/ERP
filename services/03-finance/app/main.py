@@ -24,6 +24,7 @@ from app.routers.treasury import router as treasury_router
 from app.routers.trip_pnl import router as trip_pnl_router
 from app.seed import seed_finance_data
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
+from uyol_sdk.service_licenses import attach_service_license_guard
 
 FINANCE_ENTITY_TABLES = {
     "finance_trips": "finance_trip_cards",
@@ -71,6 +72,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_service_license_guard(app, "finance")
 
 
 @app.get("/health", tags=["Health"])
