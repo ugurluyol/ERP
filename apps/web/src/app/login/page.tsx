@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, X } from "lucide-react";
 import { UYolLogo } from "@/design-system/UYolLogo";
@@ -55,7 +56,7 @@ export default function LoginPage() {
         return;
       }
       setAuthToken(res.access_token);
-      router.replace("/");
+      router.replace("/app");
     } catch (e: any) {
       const msg = e?.message || "Giriş uğursuz oldu.";
       if (msg.includes("OTP") || msg.includes("təsdiqlənməyib")) {
@@ -82,7 +83,7 @@ export default function LoginPage() {
       });
       if (res.access_token) {
         setAuthToken(res.access_token);
-        router.replace("/");
+        router.replace("/app");
       } else {
         setOtpMode(false);
         setOtpCode("");
@@ -128,7 +129,7 @@ export default function LoginPage() {
         body: JSON.stringify({ mfa_challenge_token: mfaChallengeToken, code: mfaCode.trim() }),
       });
       setAuthToken(res.access_token);
-      router.replace("/");
+      router.replace("/app");
     } catch (e: any) {
       setErr(e?.message || "MFA təsdiqləmə kodu yanlışdır.");
     } finally {
@@ -162,7 +163,9 @@ export default function LoginPage() {
       {/* Left Brand Panel (#1E1E1E) */}
       <div className="lg:w-[46%] bg-[#1E1E1E] text-[#F2F2F2] p-8 lg:p-14 flex flex-col justify-between">
         <div>
-          <UYolLogo variant="dark" size="lg" subtitle="Lojistika ERP Platforması" />
+          <Link href="/" className="inline-block hover:opacity-90 transition-opacity">
+            <UYolLogo variant="dark" size="lg" subtitle="Lojistika ERP Platforması" />
+          </Link>
           <div className="mt-10 space-y-4 max-w-md">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[11px] font-bold">
               <ShieldCheck className="w-3.5 h-3.5" /> U YOL MƏRKƏZİ HESAB (SSO &amp; MFA)
@@ -195,6 +198,14 @@ export default function LoginPage() {
       {/* Right Login Card */}
       <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
         <div className="w-full max-w-md bg-[#FCFCFC] rounded-[16px] border border-[#E6E6E6] shadow-sm p-7 space-y-5">
+          <div className="flex items-center justify-between">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#555555] hover:text-[#1E1E1E] transition-colors"
+            >
+              ← Ana səhifəyə qayıt
+            </Link>
+          </div>
           <div>
             <h2 className="text-[22px] font-bold text-[#1E1E1E]">
               {mfaChallengeToken

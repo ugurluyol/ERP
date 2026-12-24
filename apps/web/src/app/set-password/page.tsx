@@ -54,7 +54,7 @@ function SetPasswordFormContent() {
         body: JSON.stringify({ token, new_password: password }),
       });
       setAuthToken(res.access_token);
-      router.replace("/");
+      router.replace("/app");
     } catch (e: any) {
       setSubmitErr(e?.message || "Şifrə təyin edilə bilmədi.");
     } finally {

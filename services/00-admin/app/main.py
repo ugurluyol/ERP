@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth_router import central_account_webhook, router as auth_router, seed_auth_data
 from app.balance_router import router as balance_router
+from app.landing_router import router as landing_router
 from app.notifications_router import router as notifications_router, seed_notifications
 from app.config import config
 from app.database import AsyncSessionLocal, engine, get_db, init_db
@@ -168,10 +169,13 @@ attach_service_license_guard(
         "/api/v1/admin/balance",
         "/api/v1/admin/logs/ingest",
         "/api/v1/admin/config",
+        "/api/v1/public/landing/",
+        "/api/v1/admin/landing/",
     ),
 )
 app.include_router(auth_router)
 app.include_router(balance_router)
+app.include_router(landing_router)
 app.include_router(notifications_router)
 
 

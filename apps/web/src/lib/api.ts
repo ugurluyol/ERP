@@ -36,7 +36,8 @@ function resolveApiUrl(path: string): string {
   if (
     path.startsWith("/api/v1/admin") ||
     path.startsWith("/api/v1/auth") ||
-    path.startsWith("/api/v1/notifications")
+    path.startsWith("/api/v1/notifications") ||
+    path.startsWith("/api/v1/public/landing")
   )
     return `${ADMIN_API_BASE}${path}`;
   if (path.startsWith("/api/v1/tasks")) return `${TASKS_API_BASE}${path}`;

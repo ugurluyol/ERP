@@ -33,7 +33,7 @@ services:
       APP_ENV: ${APP_ENV:-prod}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_admin
       FRONTEND_BASE_URL: https://${APP_HOST:?APP_HOST must be set in .env.prod}
-      CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
+      CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}", "https://admin.uyol.app"]'
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       TASKS_SERVICE_URL: http://tasks-service:8002
       FINANCE_SERVICE_URL: http://finance-service:8003

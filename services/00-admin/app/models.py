@@ -308,3 +308,60 @@ class AdminBalanceTransaction(Base):
     actor_name: Mapped[str] = mapped_column(String(140), default="")
     actor_email: Mapped[str] = mapped_column(String(180), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)
+
+
+# ============================================================================
+# PUBLIC LANDING PAGE LEADS & ANALYTICS (logistics.uyol.app -> admin.uyol.app)
+# ============================================================================
+class LandingLead(Base):
+    """Inbound business applications submitted from the public logistics.uyol.app landing page."""
+
+    __tablename__ = "landing_leads"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    company_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    email: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+    phone: Mapped[str] = mapped_column(String(48), nullable=False)
+    monthly_trips: Mapped[int] = mapped_column(Integer, default=1)
+    lang: Mapped[str] = mapped_column(String(16), index=True, default="AZ")
+    # status: new | contacted | qualified | converted | rejected
+    status: Mapped[str] = mapped_column(String(32), index=True, default="new")
+    admin_notes: Mapped[str] = mapped_column(Text, default="")
+    assigned_to: Mapped[str] = mapped_column(String(160), default="")
+    source: Mapped[str] = mapped_column(String(80), default="logistics.uyol.app")
+    utm_source: Mapped[str] = mapped_column(String(120), default="")
+    utm_medium: Mapped[str] = mapped_column(String(120), default="")
+    utm_campaign: Mapped[str] = mapped_column(String(120), default="")
+    referrer: Mapped[str] = mapped_column(String(400), default="")
+    visitor_id: Mapped[str] = mapped_column(String(80), index=True, default="")
+    ip_address: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(320), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LandingAnalyticsEvent(Base):
+    """Lightweight privacy-safe telemetry events from the public logistics.uyol.app landing page."""
+
+    __tablename__ = "landing_analytics_events"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    # event_type: page_view | cta_click | login_click | section_view | lang_switch | form_start | lead_submitted
+    event_type: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
+    visitor_id: Mapped[str] = mapped_column(String(80), index=True, default="")
+    session_id: Mapped[str] = mapped_column(String(80), index=True, default="")
+    path: Mapped[str] = mapped_column(String(200), default="/")
+    lang: Mapped[str] = mapped_column(String(16), index=True, default="AZ")
+    section: Mapped[str] = mapped_column(String(64), default="")
+    label: Mapped[str] = mapped_column(String(120), default="")
+    referrer: Mapped[str] = mapped_column(String(400), default="")
+    utm_source: Mapped[str] = mapped_column(String(120), default="")
+    utm_medium: Mapped[str] = mapped_column(String(120), default="")
+    utm_campaign: Mapped[str] = mapped_column(String(120), default="")
+    device_type: Mapped[str] = mapped_column(String(24), index=True, default="desktop")
+    user_agent: Mapped[str] = mapped_column(String(320), default="")
+    ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)
