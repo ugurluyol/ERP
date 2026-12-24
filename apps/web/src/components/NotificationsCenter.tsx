@@ -429,9 +429,9 @@ export function NotificationsPageView({
       setLatestResetSent({
         name: requesterName,
         email: res.email_sent_to,
-        url: res.reset_url,
+        url: "",
       });
-      onNotify(`İcazə verildi! Şifrə yeniləmə linki ${res.email_sent_to} ünvanına göndərildi.`);
+      onNotify(`İcazə verildi! Şifrə yeniləmə linki istifadəçinin əsas e-poçt ünvanına (${res.email_sent_to}) göndərildi.`);
       await loadAll();
       triggerNotificationsRefresh();
     } catch (e: any) {
@@ -569,31 +569,23 @@ export function NotificationsPageView({
         </div>
       </div>
 
-      {/* Latest Approved Reset Link Banner (for instant local test) */}
+      {/* Latest Approved Reset Confirmation (NO secret link exposed to owner!) */}
       {latestResetSent && (
         <div className="p-4 rounded-[12px] bg-[#DDF32C]/25 border-2 border-[#1E1E1E] flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
             <div className="text-[12.5px] font-bold text-[#1E1E1E] flex items-center gap-1.5">
-              <Mail className="w-4 h-4" /> Təsdiqləndi — Şifrə Yeniləmə Linki Şəxsi Mailə Göndərildi: {latestResetSent.name} ({latestResetSent.email})
+              <Mail className="w-4 h-4 shrink-0" />
+              <span>
+                Təsdiqləndi — Şifrə Yeniləmə Linki Əsas E-poçta Göndərildi: {latestResetSent.name} ({latestResetSent.email})
+              </span>
             </div>
-            <div className="text-[11.5px] font-mono text-[#333333] truncate max-w-2xl">{latestResetSent.url}</div>
+            <div className="text-[11.5px] text-[#333333]">
+              Təhlükəsizlik səbəbilə link burada göstərilmir — birbaşa istifadəçinin əsas e-poçt ünvanına göndərildi.
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button onClick={() => copyLink(latestResetSent.url)} className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] inline-flex items-center gap-1 cursor-pointer">
-              <Copy className="w-3.5 h-3.5" /> Kopyala
-            </button>
-            <a
-              href={latestResetSent.url}
-              target="_blank"
-              rel="noreferrer"
-              className="bg-[#1E1E1E] text-[#DDF32C] px-3 py-1.5 rounded-[8px] text-[11.5px] font-semibold inline-flex items-center gap-1"
-            >
-              <ExternalLink className="w-3.5 h-3.5" /> Linki Aç
-            </a>
-            <button onClick={() => setLatestResetSent(null)} className="p-1 text-[#1E1E1E] cursor-pointer">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button onClick={() => setLatestResetSent(null)} className="p-1 text-[#1E1E1E] cursor-pointer shrink-0">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 

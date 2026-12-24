@@ -334,7 +334,8 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             assert r_emp_create.status_code == 200, r_emp_create.text
             emp_d = r_emp_create.json()
             assert emp_d["otp_required"] is True
-            assert emp_d["invite_url"] == ""  # Must NOT send password link before OTP verification!
+            assert emp_d["invite_sent"] is False  # Must NOT send password link before OTP verification!
+            assert "invite_url" not in emp_d  # Never expose password link to owner!
             assert emp_d["account"]["status"] == "pending_otp"
             assert emp_d["account"]["custom_allowed_services"] == ["logistics", "email"]
             assert "admin" not in emp_d["account"]["allowed_services"]
@@ -348,7 +349,7 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             )
             assert r_bad_otp.status_code == 400
 
-            # Correct OTP verified by owner -> password setup link sent to personal_email!
+            # Correct OTP verified by owner -> password setup link sent to primary email, NEVER exposed to owner!
             r_good_otp = await client.post(
                 f"/api/v1/auth/accounts/{emp_id}/verify-otp",
                 headers={"Authorization": f"Bearer {owner_tok}"},
@@ -359,8 +360,24 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             assert otp_res["verified"] is True
             assert otp_res["invite_sent"] is True
             assert otp_res["personal_email"] == "emp.personal@gmail.com"
-            assert "/set-password?token=" in otp_res["invite_url"]
+            assert "invite_url" not in otp_res  # Secret link must NEVER be exposed to owner!
             assert otp_res["account"]["status"] == "pending_password"
+
+            # Resend button sends to user's primary email & never leaks invite_url; outbox also never leaks action_url
+            r_resend = await client.post(
+                f"/api/v1/auth/accounts/{emp_id}/resend-invite?purpose=invite",
+                headers={"Authorization": f"Bearer {owner_tok}"},
+            )
+            assert r_resend.status_code == 200
+            assert r_resend.json()["sent"] is True
+            assert r_resend.json()["email"] == "emp.personal@gmail.com"
+            assert "invite_url" not in r_resend.json()
+
+            r_outbox = await client.get("/api/v1/auth/outbox", headers={"Authorization": f"Bearer {owner_tok}"})
+            assert r_outbox.status_code == 200
+            for em in r_outbox.json()["emails"]:
+                assert "action_url" not in em
+                assert "body_text" not in em
 
             # 2b. Service Discovery endpoint returns all ERP services dynamically (for admin.uyol.app)
             r_disc = await client.get("/api/v1/platform/services")

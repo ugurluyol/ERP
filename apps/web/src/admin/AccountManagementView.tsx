@@ -58,7 +58,12 @@ export function AccountManagementView({
   const [sessions, setSessions] = useState<any[]>([]);
   const [onlyMyCreated, setOnlyMyCreated] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
-  const [latestInvite, setLatestInvite] = useState<{ name: string; email: string; url: string; role: string } | null>(null);
+  const [latestInvite, setLatestInvite] = useState<{
+    name: string;
+    email: string;
+    role: string;
+    deliveryStatus?: string;
+  } | null>(null);
 
   // Create Owner Modal (Super Admin ONLY)
   const [showCreateOwner, setShowCreateOwner] = useState(false);
@@ -185,9 +190,9 @@ export function AccountManagementView({
       setShowCreateOwner(false);
       setLatestInvite({
         name: res.account.full_name,
-        email: res.account.email,
-        url: res.invite_url,
+        email: res.email_sent_to || res.account.primary_email || res.account.email,
         role: "Şirkət Sahibkarı (Owner)",
+        deliveryStatus: res.email_delivery_status,
       });
       setOwnerCompany("");
       setOwnerName("");
@@ -195,7 +200,9 @@ export function AccountManagementView({
       setOwnerPersonalEmail("");
       setOwnerPhone("+994 ");
       await loadAll();
-      onNotify(`Sahibkar hesabı yaradıldı və şifrə təyin etmə linki ${res.account.email} ünvanına göndərildi!`);
+      onNotify(
+        `Sahibkar hesabı yaradıldı və şifrə təyin etmə linki əsas e-poçta (${res.email_sent_to || res.account.email}) göndərildi.`
+      );
     } catch (e: any) {
       onNotify(`Xəta: ${e?.message}`);
     }
@@ -241,16 +248,15 @@ export function AccountManagementView({
         onNotify(
           `6 rəqəmli OTP kodu göndərildi (${res.primary_email || res.account.personal_email}). Kodu daxil edib təsdiqlədikdən sonra şifrə linki əməkdaşın şəxsi mailinə göndəriləcək.`
         );
-      } else if (res.invite_url) {
+      } else if (res.invite_sent) {
+        const dest = res.primary_email || res.account.primary_email || res.account.personal_email || res.account.email;
         setLatestInvite({
           name: res.account.full_name,
-          email: res.primary_email || res.account.personal_email || res.account.email,
-          url: res.invite_url,
+          email: dest,
           role: res.account.position || res.account.role_name,
+          deliveryStatus: res.email_delivery_status,
         });
-        onNotify(
-          `Əməkdaş hesabı yaradıldı və şifrə təyin etmə linki şəxsi e-poçta (${res.primary_email || res.account.personal_email}) göndərildi.`
-        );
+        onNotify(`Əməkdaş hesabı yaradıldı və şifrə təyin etmə linki əsas e-poçta (${dest}) göndərildi.`);
       }
     } catch (e: any) {
       onNotify(`Xəta: ${e?.message}`);
@@ -272,18 +278,17 @@ export function AccountManagementView({
       const doneTarget = otpTarget;
       setOtpTarget(null);
       setOtpCode("");
-      if (res.invite_url) {
-        setLatestInvite({
-          name: doneTarget.full_name,
-          email: res.personal_email || doneTarget.personal_email,
-          url: res.invite_url,
-          role: doneTarget.position || "Əməkdaş",
-        });
-      }
+      const sentEmail = res.personal_email || doneTarget.personal_email;
+      setLatestInvite({
+        name: doneTarget.full_name,
+        email: sentEmail,
+        role: doneTarget.position || "Əməkdaş",
+        deliveryStatus: res.email_delivery_status,
+      });
       await loadAll();
       onNotify(
         res.message ||
-          `OTP təsdiqləndi! Şifrə təyin etmə linki əməkdaşın şəxsi mailinə (${res.personal_email || doneTarget.personal_email}) göndərildi.`
+          `OTP təsdiqləndi! Şifrə təyin etmə linki istifadəçinin əsas e-poçt ünvanına (${sentEmail}) göndərildi.`
       );
     } catch (e: any) {
       setOtpError(e?.message || "OTP kodu yanlışdır və ya müddəti bitib.");
@@ -314,9 +319,15 @@ export function AccountManagementView({
       const res = await apiFetch<any>(`/api/v1/auth/accounts/${acc.id}/resend-invite?purpose=${purpose}`, {
         method: "POST",
       });
-      setLatestInvite({ name: acc.full_name, email: acc.email, url: res.invite_url, role: acc.role_name });
+      const dest = res.email || acc.primary_email || acc.personal_email || acc.email;
+      setLatestInvite({
+        name: acc.full_name,
+        email: dest,
+        role: acc.position || acc.role_name,
+        deliveryStatus: res.email_delivery_status,
+      });
       await loadAll();
-      onNotify(`Şifrə linki yenidən göndərildi: ${acc.email}`);
+      onNotify(res.message || `Şifrə linki istifadəçinin əsas e-poçt ünvanına (${dest}) göndərildi.`);
     } catch (e: any) {
       onNotify(`Xəta: ${e?.message}`);
     }
@@ -537,34 +548,27 @@ export function AccountManagementView({
         </div>
       </div>
 
-      {/* Latest Invite Link Quick Action Box */}
+      {/* Latest Password Link Dispatched Confirmation (NO secret link exposed to owner!) */}
       {latestInvite && (
         <div className="p-4 rounded-[12px] bg-[#DDF32C]/25 border-2 border-[#1E1E1E] flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
-            <div className="text-[12px] font-bold text-[#1E1E1E] flex items-center gap-1.5">
-              <Mail className="w-4 h-4" /> Şifrə Təyin Etmə Linki Göndərildi: {latestInvite.name} ({latestInvite.role})
+            <div className="text-[12.5px] font-bold text-[#1E1E1E] flex items-center gap-1.5">
+              <Mail className="w-4 h-4 shrink-0" />
+              <span>
+                Şifrə Linki Göndərildi: {latestInvite.name} ({latestInvite.role})
+              </span>
             </div>
-            <div className="text-[11.5px] font-mono text-[#333333] truncate max-w-2xl">{latestInvite.url}</div>
+            <div className="text-[11.5px] text-[#333333]">
+              Birdəfəlik şifrə təyin etmə linki təhlükəsizlik səbəbilə burada göstərilmir — birbaşa istifadəçinin əsas e-poçt ünvanına (
+              <b className="font-mono">{latestInvite.email}</b>) göndərildi.
+              {latestInvite.deliveryStatus === "smtp_failed" && (
+                <span className="ml-2 text-red-700 font-semibold">(SMTP xətası — server SMTP ayarlarını yoxlayın)</span>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => copyLink(latestInvite.url)}
-              className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5" /> Linki Kopyala
-            </button>
-            <a
-              href={latestInvite.url}
-              target="_blank"
-              rel="noreferrer"
-              className="bg-[#1E1E1E] text-[#DDF32C] px-3 py-1.5 rounded-[8px] text-[11.5px] font-semibold inline-flex items-center gap-1"
-            >
-              <ExternalLink className="w-3.5 h-3.5" /> Şifrə Səhifəsini Aç
-            </a>
-            <button onClick={() => setLatestInvite(null)} className="p-1 cursor-pointer">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button onClick={() => setLatestInvite(null)} className="p-1 cursor-pointer shrink-0">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -801,10 +805,10 @@ export function AccountManagementView({
                                 onClick={() =>
                                   handleResendLink(acc, acc.status === "pending_password" ? "invite" : "reset")
                                 }
-                                className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                                title="Şəxsi e-poçta şifrə linki göndər"
+                                className="uyol-btn-secondary px-2.5 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                title={`Şifrə linkini istifadəçinin əsas e-poçtuna (${acc.primary_email || acc.personal_email || acc.email}) göndər`}
                               >
-                                <Send className="w-3 h-3" /> Link
+                                <Send className="w-3 h-3" /> Şifrə Linki Göndər
                               </button>
                             )}
                             {acc.id !== currentUser?.id && acc.role_code !== "super_admin" && (
@@ -951,27 +955,26 @@ export function AccountManagementView({
         </div>
       )}
 
-      {/* TAB 3: EMAIL OUTBOX (SMTP + Local Preview Links) */}
+      {/* TAB 3: EMAIL OUTBOX (Audit Log Only — NO secret password links shown!) */}
       {tab === "outbox" && canManageEmployees && (
         <div className="space-y-3">
           <div className="uyol-card p-3.5 text-[12px] flex flex-wrap items-center justify-between gap-2">
             <span>
               E-poçt Göndəriş Rejimi:{" "}
-              <b>{smtpConfigured ? "SMTP Serveri Aktivdir ✓" : "Outbox (SMTP_HOST təyin edildikdə avtomatik göndərilir)"}</b>
+              <b>{smtpConfigured ? "SMTP Serveri Aktivdir ✓" : "SMTP konfiqurasiya edilməyib (.env.prod SMTP_HOST təyin edin)"}</b>
             </span>
             <span className="text-[11px] text-[#555555]">
-              Sahibkar və əməkdaşlara göndərilmiş şifrə təyin linklərinin jurnalı.
+              Təhlükəsizlik səbəbilə şifrə linkləri gizlidir və yalnız istifadəçinin əsas e-poçt ünvanına göndərilir.
             </span>
           </div>
           <div className="uyol-card overflow-x-auto">
             <table className="w-full text-left text-[12px]">
               <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
                 <tr>
-                  <th className="px-4 py-2.5">Alıcı / Rol</th>
+                  <th className="px-4 py-2.5">Alıcı / Əsas E-poçt</th>
                   <th className="px-4 py-2.5">Mövzu</th>
                   <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Tarix</th>
-                  <th className="px-4 py-2.5 text-right">Şifrə Təyin Linki</th>
+                  <th className="px-4 py-2.5 text-right">Tarix</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ECECF2]">
@@ -983,30 +986,24 @@ export function AccountManagementView({
                     </td>
                     <td className="px-4 py-2.5">{em.subject}</td>
                     <td className="px-4 py-2.5">
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
-                        {em.delivery_status === "smtp_sent" ? "SMTP Göndərildi ✓" : "Outbox Hazır"}
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                          em.delivery_status === "smtp_sent"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : em.delivery_status === "smtp_failed"
+                              ? "bg-red-100 text-red-800"
+                              : "bg-amber-100 text-amber-900"
+                        }`}
+                      >
+                        {em.delivery_status === "smtp_sent"
+                          ? "E-poçta Göndərildi ✓"
+                          : em.delivery_status === "smtp_failed"
+                            ? "Göndəriş Xətası"
+                            : "SMTP Gözləyir"}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-[11px] font-mono text-[#555555]">
+                    <td className="px-4 py-2.5 text-right text-[11px] font-mono text-[#555555]">
                       {String(em.created_at || "").slice(0, 16).replace("T", " ")}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <div className="inline-flex gap-1.5">
-                        <button
-                          onClick={() => copyLink(em.action_url)}
-                          className="uyol-btn-secondary px-2.5 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Copy className="w-3 h-3" /> Kopyala
-                        </button>
-                        <a
-                          href={em.action_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="bg-[#1E1E1E] text-[#DDF32C] px-2.5 py-1 rounded-[7px] text-[11px] font-semibold inline-flex items-center gap-1"
-                        >
-                          <ExternalLink className="w-3 h-3" /> Aç
-                        </a>
-                      </div>
                     </td>
                   </tr>
                 ))}

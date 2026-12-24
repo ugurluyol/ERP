@@ -461,10 +461,10 @@ async def _issue_invite_and_email(
             expires_at=now + timedelta(hours=48),
         )
     )
-    target_email = (override_email or user.email).strip().lower()
+    target_email = (override_email or user.personal_email or user.email).strip().lower()
     base_url = config.frontend_base_url.rstrip("/")
     action_url = f"{base_url}/set-password?token={raw_token}"
-    subject, body_text, delivery_status, delivery_error = send_password_setup_email(
+    subject, _body_text, delivery_status, delivery_error = send_password_setup_email(
         recipient_email=target_email,
         recipient_name=user.full_name,
         company_name=user.company_name,
@@ -472,14 +472,15 @@ async def _issue_invite_and_email(
         action_url=action_url,
         purpose=purpose,
     )
+    # Never persist or expose the raw password-setup URL to owners/admins in outbox logs
     outbox = AdminEmailOutbox(
         tenant_id=user.tenant_id,
         recipient_email=target_email,
         recipient_name=user.full_name,
         recipient_role=role_label,
         subject=subject,
-        action_url=action_url,
-        body_text=body_text,
+        action_url="",
+        body_text=f"Birdəfəlik şifrə linki istifadəçinin əsas e-poçt ünvanına ({target_email}) göndərildi.",
         delivery_status=delivery_status,
         delivery_error=delivery_error,
     )
@@ -2157,10 +2158,9 @@ async def approve_password_reset_request(
         meta = dict(n.metadata_json or {})
         meta["approved_by"] = actor.full_name
         meta["email_sent_to"] = destination_email
-        meta["reset_url"] = reset_url if outbox.delivery_status != "smtp_sent" else ""
         n.metadata_json = meta
 
-    # Notify the employee that their request was approved & link was sent to their personal email
+    # Notify the employee that their request was approved & link was sent to their primary email (never expose raw URL in notification)
     db.add(
         AdminNotification(
             tenant_id=target_user.tenant_id,
@@ -2170,12 +2170,12 @@ async def approve_password_reset_request(
             title="Şifrə yeniləmə tələbiniz təsdiqləndi",
             message=(
                 f"{actor.full_name} şifrə yeniləmə tələbinizə icazə verdi. "
-                f"Yeni şifrə təyin etmə linki şəxsi e-poçt ünvanınıza ({destination_email}) göndərildi."
+                f"Yeni şifrə təyin etmə linki əsas e-poçt ünvanınıza ({destination_email}) göndərildi."
             ),
             actor_name=actor.full_name,
             actor_email=actor.email,
-            action_type="link" if outbox.delivery_status != "smtp_sent" else "",
-            action_url=reset_url if outbox.delivery_status != "smtp_sent" else "",
+            action_type="",
+            action_url="",
             metadata_json={"email_sent_to": destination_email, "request_id": req_row.id},
         )
     )
@@ -2183,7 +2183,7 @@ async def approve_password_reset_request(
     await _log_auth(
         db,
         action="PASSWORD_RESET_APPROVED",
-        summary=f"{actor.full_name} {target_user.full_name} üçün şifrə yeniləməyə icazə verdi -> link şəxsi e-poçta ({destination_email}) göndərildi.",
+        summary=f"{actor.full_name} {target_user.full_name} üçün şifrə yeniləməyə icazə verdi -> link əsas e-poçta ({destination_email}) göndərildi.",
         actor_name=actor.full_name,
         actor_role=actor.role_code,
         entity_ref=destination_email,
@@ -2195,7 +2195,6 @@ async def approve_password_reset_request(
         "approved": True,
         "request": _serialize_reset_request(req_row),
         "email_sent_to": destination_email,
-        "reset_url": reset_url,
         "email_delivery_status": outbox.delivery_status,
     }
 
@@ -2815,16 +2814,21 @@ async def create_owner_account(
     await db.flush()
 
     owner_role = await _get_role(db, owner_user.tenant_id, "owner")
-    invite_url, outbox = await _issue_invite_and_email(
-        db, user=owner_user, role_label=owner_role.name if owner_role else "Şirkət Sahibkarı", purpose="invite"
+    owner_primary_email = (owner_user.personal_email or owner_user.email).strip().lower()
+    _invite_url, outbox = await _issue_invite_and_email(
+        db,
+        user=owner_user,
+        role_label=owner_role.name if owner_role else "Şirkət Sahibkarı",
+        purpose="invite",
+        override_email=owner_primary_email,
     )
     await _log_auth(
         db,
         action="OWNER_CREATED",
-        summary=f"Yeni Sahibkar hesabı yaradıldı və şifrə linki göndərildi: {owner_user.full_name} ({owner_user.company_name}, {email})",
+        summary=f"Yeni Sahibkar hesabı yaradıldı və şifrə linki əsas e-poçta göndərildi: {owner_user.full_name} ({owner_user.company_name}, {owner_primary_email})",
         actor_name=actor.full_name,
         actor_role=actor.role_code,
-        entity_ref=email,
+        entity_ref=owner_primary_email,
         path="/api/v1/auth/accounts/owner",
     )
     await db.commit()
@@ -2833,6 +2837,7 @@ async def create_owner_account(
         temp_pw = secrets.token_urlsafe(18)
         central_sync = await central_account_client.admin_create_account(
             email=owner_user.email,
+            primary_email=owner_primary_email,
             password=temp_pw,
             full_name=owner_user.full_name,
             phone=owner_user.phone,
@@ -2848,7 +2853,8 @@ async def create_owner_account(
     mail_sync = await _sync_email_service(owner_user, event="account_created")
     return {
         "account": _serialize_user(owner_user, owner_role),
-        "invite_url": invite_url,
+        "invite_sent": True,
+        "email_sent_to": owner_primary_email,
         "email_delivery_status": outbox.delivery_status,
         "central_sync": central_sync,
         "mailbox_sync": mail_sync,
@@ -2949,7 +2955,7 @@ async def create_employee_account(
                 emp_user.created_by_email = central_sync["created_by_email"]
         otp_required = bool(central_sync.get("otp_required"))
 
-    invite_url = ""
+    invite_sent = False
     delivery_status = "otp_pending"
     if otp_required:
         # Step 1 complete: Owner must enter & verify the OTP first; password-setup link is sent in /verify-otp!
@@ -2958,9 +2964,10 @@ async def create_employee_account(
     else:
         # Fallback only when central OTP is not active (e.g. offline dev / already verified central account)
         emp_user.status = "pending_password"
-        invite_url, outbox = await _issue_invite_and_email(
+        _invite_url, outbox = await _issue_invite_and_email(
             db, user=emp_user, role_label=position_label, purpose="invite", override_email=primary_email
         )
+        invite_sent = True
         delivery_status = outbox.delivery_status
 
     await _log_auth(
@@ -2968,7 +2975,7 @@ async def create_employee_account(
         action="EMPLOYEE_CREATED",
         summary=(
             f"Yeni əməkdaş (ERP_USER) hesabı yaradıldı: {emp_user.full_name} ({position_label}, {email}, "
-            f"şəxsi mail: {primary_email}, OTP gözlənilir: {otp_required})"
+            f"əsas mail: {primary_email}, OTP gözlənilir: {otp_required})"
         ),
         actor_name=actor.full_name,
         actor_role=actor.role_code,
@@ -2982,7 +2989,7 @@ async def create_employee_account(
     emp_ent = await _compute_user_entitlement(db, emp_user, target_role)
     return {
         "account": _serialize_user(emp_user, target_role, entitlement=emp_ent),
-        "invite_url": invite_url,
+        "invite_sent": invite_sent,
         "email_delivery_status": delivery_status,
         "otp_required": otp_required,
         "primary_email": primary_email,
@@ -3031,7 +3038,7 @@ async def admin_verify_employee_otp_and_send_invite(
 
     target_role = await _get_role(db, target.tenant_id, target.role_code)
     role_label = target.position.strip() or (target_role.name if target_role else "Əməkdaş")
-    invite_url, outbox = await _issue_invite_and_email(
+    _invite_url, outbox = await _issue_invite_and_email(
         db,
         user=target,
         role_label=role_label,
@@ -3043,7 +3050,7 @@ async def admin_verify_employee_otp_and_send_invite(
         action="EMPLOYEE_OTP_VERIFIED",
         summary=(
             f"{actor.full_name} {target.full_name} ({target.email}) üçün qeydiyyat OTP-sini təsdiqlədi -> "
-            f"şifrə təyin etmə linki şəxsi e-poçta ({target_personal_email}) göndərildi."
+            f"şifrə təyin etmə linki əsas e-poçta ({target_personal_email}) göndərildi."
         ),
         actor_name=actor.full_name,
         actor_role=actor.role_code,
@@ -3057,10 +3064,9 @@ async def admin_verify_employee_otp_and_send_invite(
         "verified": True,
         "invite_sent": True,
         "personal_email": target_personal_email,
-        "invite_url": invite_url,
         "email_delivery_status": outbox.delivery_status,
         "account": _serialize_user(target, target_role, entitlement=target_ent),
-        "message": f"OTP təsdiqləndi! Şifrə təyin etmə linki əməkdaşın şəxsi e-poçt ünvanına ({target_personal_email}) göndərildi.",
+        "message": f"OTP təsdiqləndi! Şifrə təyin etmə linki istifadəçinin əsas e-poçt ünvanına ({target_personal_email}) göndərildi.",
     }
 
 
@@ -3166,7 +3172,7 @@ async def resend_invite_or_reset(
     r = await _get_role(db, target.tenant_id, target.role_code)
     use_purpose = "reset" if (purpose == "reset" or target.password_hash) else "invite"
     dest_email = (target.personal_email or target.email).strip().lower()
-    invite_url, outbox = await _issue_invite_and_email(
+    _invite_url, outbox = await _issue_invite_and_email(
         db,
         user=target,
         role_label=target.position.strip() or (r.name if r else target.role_code),
@@ -3176,7 +3182,7 @@ async def resend_invite_or_reset(
     await _log_auth(
         db,
         action="INVITE_RESENT",
-        summary=f"Şifrə təyin/sıfırlama linki yenidən göndərildi: {target.full_name} ({dest_email})",
+        summary=f"Şifrə təyin/sıfırlama linki istifadəçinin əsas e-poçtuna göndərildi: {target.full_name} ({dest_email})",
         actor_name=actor.full_name,
         actor_role=actor.role_code,
         entity_ref=dest_email,
@@ -3184,7 +3190,12 @@ async def resend_invite_or_reset(
         tenant_id=target.tenant_id,
     )
     await db.commit()
-    return {"sent": True, "email": dest_email, "invite_url": invite_url, "email_delivery_status": outbox.delivery_status}
+    return {
+        "sent": True,
+        "email": dest_email,
+        "email_delivery_status": outbox.delivery_status,
+        "message": f"Şifrə linki istifadəçinin əsas e-poçt ünvanına ({dest_email}) göndərildi.",
+    }
 
 
 @router.post("/accounts/{user_id}/revoke-sessions")
@@ -3600,8 +3611,6 @@ async def list_email_outbox(
                 "recipient_name": e.recipient_name,
                 "recipient_role": e.recipient_role,
                 "subject": e.subject,
-                "action_url": e.action_url,
-                "body_text": e.body_text,
                 "delivery_status": e.delivery_status,
                 "delivery_error": e.delivery_error,
                 "created_at": e.created_at.isoformat() if e.created_at else None,
