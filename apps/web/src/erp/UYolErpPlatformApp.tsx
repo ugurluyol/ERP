@@ -223,35 +223,52 @@ export default function UYolErpPlatformApp() {
       const u = {
         ...(me.user || {}),
         allowed_services: me.allowed_services ?? me.user?.allowed_services ?? [],
+        allowed_sections: me.allowed_sections ?? me.user?.allowed_sections ?? {},
         service_licenses: me.service_licenses ?? me.user?.service_licenses ?? {},
       };
       setCurrentUser(u);
       setAuthChecked(true);
       const allowed: string[] = u?.allowed_services || [];
+      const secMap: Record<string, string[]> = u?.allowed_sections || {};
+      const isPriv = u?.role_code === "super_admin" || u?.role_code === "owner" || u?.account_tier === "business";
+      const defaultTabFor = (svcId: string) =>
+        svcId === "logistics"
+          ? "overview"
+          : svcId === "tasks"
+            ? "kanban"
+            : svcId === "admin"
+              ? "accounts"
+              : svcId === "email"
+                ? "inbox"
+                : svcId === "road" || svcId === "maru"
+                  ? "home"
+                  : "dashboard";
+      const firstAllowedTabFor = (svcId: string): string | null => {
+        if (isPriv) return defaultTabFor(svcId);
+        const list = secMap[svcId];
+        if (!Array.isArray(list)) return defaultTabFor(svcId);
+        return list.length > 0 ? list[0] : null;
+      };
       if (u?.role_code === "super_admin") {
         setActiveService("admin");
         setActiveTab("accounts");
       } else if (allowed.length === 0) {
         setActiveService("__profile__");
         setActiveTab("profile");
-      } else if (!allowed.includes("logistics")) {
-        const first = allowed.find((id) => id !== "admin") || allowed[0];
-        setActiveService(first);
-        setActiveTab(
-          first === "tasks"
-            ? "kanban"
-            : first === "admin"
-              ? "accounts"
-              : first === "email"
-                ? "inbox"
-                : first === "road"
-                  ? "home"
-                  : first === "maru"
-                    ? "home"
-                    : first === "webpage"
-                      ? "dashboard"
-                      : "dashboard"
-        );
+      } else if (allowed.includes("logistics") && firstAllowedTabFor("logistics")) {
+        setActiveService("logistics");
+        setActiveTab(firstAllowedTabFor("logistics")!);
+      } else {
+        const first =
+          allowed.find((id) => id !== "admin" && firstAllowedTabFor(id) !== null) ||
+          allowed.find((id) => firstAllowedTabFor(id) !== null);
+        if (first) {
+          setActiveService(first);
+          setActiveTab(firstAllowedTabFor(first)!);
+        } else {
+          setActiveService("__profile__");
+          setActiveTab("profile");
+        }
       }
     } catch {
       clearAuthToken();
@@ -323,6 +340,7 @@ export default function UYolErpPlatformApp() {
         ? "accountant"
         : "operations_manager";
   const allowedServices: string[] = currentUser?.allowed_services || [];
+  const allowedSections: Record<string, string[]> = currentUser?.allowed_sections || {};
   const serviceLicenses: Record<string, any> = currentUser?.service_licenses || {};
   const isSuperAdmin = currentUser?.role_code === "super_admin";
   const isBusinessAdmin =
@@ -353,6 +371,14 @@ export default function UYolErpPlatformApp() {
 
   // ONLY super_admin bypasses license checks; owner (ERP_BUSINESS_ADMIN) & ERP_USER strictly follow active serviceLicenses!
   const canAccessService = (svcId: string) => isSuperAdmin || allowedServices.includes(svcId);
+  // Section-level permission for employees (default: ALL sections permitted unless owner restricted them)
+  const canAccessSection = (svcId: string, tabId: string): boolean => {
+    if (!canAccessService(svcId)) return false;
+    if (isSuperAdmin || isBusinessAdmin || svcId === "admin") return true;
+    const list = allowedSections[svcId];
+    if (!Array.isArray(list)) return true;
+    return list.includes(tabId);
+  };
   const canManageAccounts = Boolean(
     currentUser?.permissions?.can_manage_employees ||
       currentUser?.role_code === "super_admin" ||
@@ -497,6 +523,48 @@ export default function UYolErpPlatformApp() {
     { id: "soraqca", label: "Soraqçalar", icon: Settings2 },
   ];
 
+  const sidebarServices = [
+    { id: "email", label: "E-mail (mail.uyol.app)", tabs: emailTabs },
+    { id: "logistics", label: "Lojistika", tabs: logisticsTabs },
+    { id: "road", label: "Road", tabs: roadTabs },
+    { id: "maru", label: "Maru", tabs: maruTabs },
+    { id: "tasks", label: "Tapşırıqlar", tabs: tasksTabs },
+    { id: "finance", label: "Maliyyə", tabs: financeTabs },
+    { id: "hr", label: "İnsan Resursları", tabs: hrTabs },
+    { id: "crm", label: "CRM & Sosial Media", tabs: crmTabs },
+    { id: "legal", label: "Hüquq & Gömrük", tabs: legalTabs },
+    { id: "analytics", label: "Statistika & Analitika", tabs: analyticsTabs },
+    { id: "webpage", label: "Web Page", tabs: webpageTabs },
+  ] as const;
+
+  // Enforce section-level guard whenever employee lands on or navigates to a restricted section
+  useEffect(() => {
+    if (!authChecked || !currentUser) return;
+    if (isSuperAdmin || isBusinessAdmin) return;
+    if (activeService === "__profile__" || activeService === "__notifications__" || activeService === "admin") return;
+    if (!canAccessService(activeService)) return;
+    if (!canAccessSection(activeService, activeTab)) {
+      const svcDef = sidebarServices.find((s) => s.id === activeService);
+      const firstAllowedTab = svcDef?.tabs.find((t) => canAccessSection(activeService, t.id));
+      if (firstAllowedTab) {
+        setActiveTab(firstAllowedTab.id);
+      } else {
+        const fallbackSvc = sidebarServices.find(
+          (s) => canAccessService(s.id) && s.tabs.some((t) => canAccessSection(s.id, t.id))
+        );
+        if (fallbackSvc) {
+          const tab = fallbackSvc.tabs.find((t) => canAccessSection(fallbackSvc.id, t.id))!;
+          setActiveService(fallbackSvc.id);
+          setActiveTab(tab.id);
+        } else {
+          setActiveService("__profile__");
+          setActiveTab("profile");
+        }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authChecked, activeService, activeTab, currentUser]);
+
   // Distinct icon assigned to every ERP service (Sidebar headers, Locked rows, Topbar badge)
   const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
     admin: ShieldCheck,
@@ -621,24 +689,14 @@ export default function UYolErpPlatformApp() {
               </div>
             )}
 
-            {/* Active & Permitted Services ONLY — inactive or unauthorized services are completely hidden from navigation */}
-            {(
-              [
-                { id: "email", label: "E-mail (mail.uyol.app)", tabs: emailTabs },
-                { id: "logistics", label: "Lojistika", tabs: logisticsTabs },
-                { id: "road", label: "Road", tabs: roadTabs },
-                { id: "maru", label: "Maru", tabs: maruTabs },
-                { id: "tasks", label: "Tapşırıqlar", tabs: tasksTabs },
-                { id: "finance", label: "Maliyyə", tabs: financeTabs },
-                { id: "hr", label: "İnsan Resursları", tabs: hrTabs },
-                { id: "crm", label: "CRM & Sosial Media", tabs: crmTabs },
-                { id: "legal", label: "Hüquq & Gömrük", tabs: legalTabs },
-                { id: "analytics", label: "Statistika & Analitika", tabs: analyticsTabs },
-                { id: "webpage", label: "Web Page", tabs: webpageTabs },
-              ] as const
-            ).map((svc) => {
+            {/* Active & Permitted Services & Sections ONLY — unauthorized services or sections are completely hidden */}
+            {sidebarServices.map((svc) => {
               const hasAccess = canAccessService(svc.id);
               if (!hasAccess) {
+                return null;
+              }
+              const visibleTabs = svc.tabs.filter((t) => canAccessSection(svc.id, t.id));
+              if (visibleTabs.length === 0) {
                 return null;
               }
               const lic = serviceLicenses[svc.id];
@@ -665,7 +723,7 @@ export default function UYolErpPlatformApp() {
                     )}
                   </div>
                   <nav className="space-y-1">
-                    {svc.tabs.map((t) => {
+                    {visibleTabs.map((t) => {
                       const Icon = t.icon;
                       const isActive = activeService === svc.id && activeTab === t.id;
                       const showMaruBadge = svc.id === "maru" && t.id === "mesajlar" && maruMsgCount > 0;
@@ -726,24 +784,28 @@ export default function UYolErpPlatformApp() {
           <div className="flex flex-wrap items-center gap-2">
             {canAccessService("logistics") && (
               <>
-                <button
-                  onClick={() => setShowDeadlineModal(true)}
-                  className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>
-                    Deadline Tarifi: <b>{logisticsSettings?.default_daily_delay_fee ?? 150} {logisticsSettings?.default_delay_fee_currency || "USD"}/gün</b>
-                  </span>
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveService("logistics");
-                    setActiveTab("shipments");
-                  }}
-                  className="uyol-btn-primary px-3.5 py-1.5 text-[12px] cursor-pointer"
-                >
-                  + Yeni Daşıma
-                </button>
+                {canAccessSection("logistics", "overview") && (
+                  <button
+                    onClick={() => setShowDeadlineModal(true)}
+                    className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>
+                      Deadline Tarifi: <b>{logisticsSettings?.default_daily_delay_fee ?? 150} {logisticsSettings?.default_delay_fee_currency || "USD"}/gün</b>
+                    </span>
+                  </button>
+                )}
+                {canAccessSection("logistics", "shipments") && (
+                  <button
+                    onClick={() => {
+                      setActiveService("logistics");
+                      setActiveTab("shipments");
+                    }}
+                    className="uyol-btn-primary px-3.5 py-1.5 text-[12px] cursor-pointer"
+                  >
+                    + Yeni Daşıma
+                  </button>
+                )}
               </>
             )}
 
@@ -786,12 +848,14 @@ export default function UYolErpPlatformApp() {
             )}
 
             {/* Corporate Email Quick Shortcut (mail.uyol.app live unread count) */}
-            <EmailHeaderShortcut
-              onOpenEmail={() => {
-                setActiveService("email");
-                setActiveTab("inbox");
-              }}
-            />
+            {canAccessSection("email", "inbox") && (
+              <EmailHeaderShortcut
+                onOpenEmail={() => {
+                  setActiveService("email");
+                  setActiveTab("inbox");
+                }}
+              />
+            )}
 
             {/* Notifications Bell (Platform-Wide, Live Badge & Owner Approval Actions) */}
             <NotificationsBell
@@ -913,6 +977,16 @@ export default function UYolErpPlatformApp() {
                   E-mail Servisinə Qayıt
                 </button>
               </div>
+            </div>
+          ) : !canAccessSection(activeService, activeTab) ? (
+            <div className="uyol-card p-10 max-w-xl mx-auto mt-8 text-center space-y-3">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h2 className="text-[18px] font-bold text-[#1E1E1E]">Bu bölməyə giriş icazəniz yoxdur</h2>
+              <p className="text-[12.5px] text-[#555555]">
+                Bu bölmə rəhbərlik tərəfindən hesabınız üçün məhdudlaşdırılıb.
+              </p>
             </div>
           ) : activeService === "admin" ? (
             <>
@@ -1138,7 +1212,7 @@ export default function UYolErpPlatformApp() {
               currentUser={currentUser}
               readOnly={Boolean(currentUser?.permissions?.can_view_trips_readonly)}
               onRouteSync={(navTab) => {
-                if (navTab && maruTabs.some((t) => t.id === navTab)) {
+                if (navTab && maruTabs.some((t) => t.id === navTab) && canAccessSection("maru", navTab)) {
                   setActiveTab((prev) => (prev === navTab ? prev : navTab));
                 }
               }}

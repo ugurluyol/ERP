@@ -28,9 +28,12 @@ from uyol_sdk.service_licenses import (
     LICENSED_ERP_SERVICES,
     MANDATORY_FOR_ALL_SERVICES,
     OWNER_ONLY_SERVICES,
+    SERVICE_SECTIONS_CATALOG,
     evaluate_service_licenses,
     fetch_tenant_business_admin_metadata,
     invalidate_license_cache,
+    resolve_allowed_sections,
+    sanitize_section_overrides,
 )
 from app.database import get_db
 from app.models import (
@@ -54,6 +57,7 @@ ALL_ERP_SERVICES = [
         "mandatory": s["id"] in MANDATORY_FOR_ALL_SERVICES,
         "ownerOnly": s["id"] in OWNER_ONLY_SERVICES,
         "sellable": bool(s.get("sellable", True)),
+        "sections": SERVICE_SECTIONS_CATALOG.get(s["id"], []),
     }
     for s in ERP_SERVICES_MANIFEST
 ]
@@ -234,6 +238,7 @@ def _serialize_role(r: AdminRole) -> dict[str, Any]:
         "name": r.name,
         "description": r.description,
         "allowed_services": r.allowed_services or [],
+        "allowed_sections": getattr(r, "allowed_sections", None) or {},
         "can_manage_owners": r.can_manage_owners,
         "can_manage_employees": r.can_manage_employees,
         "can_manage_roles": r.can_manage_roles,
@@ -382,6 +387,13 @@ def _serialize_user(
     else:
         allowed = list(entitlement.get("allowed_services") or [])
 
+    resolved_sections = resolve_allowed_sections(
+        allowed_services=allowed,
+        role_code=u.role_code,
+        custom_allowed_sections=getattr(u, "custom_allowed_sections", None),
+        role_allowed_sections=getattr(role, "allowed_sections", None) if role else None,
+    )
+
     perms = {
         "can_manage_owners": bool(role.can_manage_owners) if role else (u.role_code == "super_admin"),
         "can_manage_employees": bool(role.can_manage_employees) if role else (u.role_code in ("super_admin", "owner")),
@@ -414,8 +426,10 @@ def _serialize_user(
         "role_name": role.name if role else u.role_code,
         "mail_auth_host": config.mail_imap_host if config.mail_auth_enabled else "",
         "allowed_services": allowed,
+        "allowed_sections": resolved_sections,
         "service_licenses": entitlement.get("service_licenses") or {},
         "custom_allowed_services": u.custom_allowed_services or [],
+        "custom_allowed_sections": getattr(u, "custom_allowed_sections", None) or {},
         "permissions": perms,
         "status": u.status,
         "email_verified": u.email_verified,
@@ -889,6 +903,8 @@ async def seed_auth_data(db: AsyncSession) -> None:
         "ALTER TABLE admin_auth_sessions ADD COLUMN central_refresh_token TEXT DEFAULT ''",
         "ALTER TABLE admin_audit_logs ADD COLUMN field_diffs JSON DEFAULT '{}'",
         "ALTER TABLE admin_roles ADD COLUMN can_view_trips_readonly BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE admin_roles ADD COLUMN allowed_sections JSON DEFAULT '{}'",
+        "ALTER TABLE admin_user_accounts ADD COLUMN custom_allowed_sections JSON DEFAULT '{}'",
     ):
         try:
             await db.execute(text(ddl))
@@ -1142,6 +1158,7 @@ class CreateEmployeeRequest(BaseModel):
     role_code: str = "employee"
     initial_password: str = ""
     custom_allowed_services: list[str] = Field(default_factory=list)
+    custom_allowed_sections: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class InternalMailAccountSyncRequest(BaseModel):
@@ -1163,6 +1180,7 @@ class AccountUpdateRequest(BaseModel):
     position: Optional[str] = None
     role_code: Optional[str] = None
     custom_allowed_services: Optional[list[str]] = None
+    custom_allowed_sections: Optional[dict[str, list[str]]] = None
     status: Optional[str] = None  # active | suspended
 
 
@@ -2279,6 +2297,7 @@ async def get_me(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_
     return {
         "user": serialized,
         "allowed_services": serialized["allowed_services"],
+        "allowed_sections": serialized["allowed_sections"],
         "service_licenses": serialized["service_licenses"],
         "session_id": sess.id,
     }
@@ -2891,6 +2910,7 @@ async def create_employee_account(
     target_role = await _get_role(db, actor.tenant_id, req_role_code)
     _assignable_items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
     sanitized_services = _sanitize_employee_services(body.custom_allowed_services, assignable_ids)
+    sanitized_sections = sanitize_section_overrides(body.custom_allowed_sections, set(sanitized_services))
 
     position_label = body.position.strip() or (target_role.name if target_role else "Əməkdaş")
     emp_user = AdminUserAccount(
@@ -2906,6 +2926,7 @@ async def create_employee_account(
         account_tier="user",
         role_code=req_role_code,
         custom_allowed_services=sanitized_services,
+        custom_allowed_sections=sanitized_sections,
         password_hash="",
         status="pending_otp",
         email_verified=False,
@@ -3106,6 +3127,22 @@ async def update_account(
             target.custom_allowed_services = _sanitize_employee_services(body.custom_allowed_services, assignable_ids)
         else:
             target.custom_allowed_services = [s for s in body.custom_allowed_services if s in ALL_SERVICE_IDS]
+    if body.custom_allowed_sections is not None:
+        if target.role_code not in ("super_admin", "owner"):
+            _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+            effective_svcs = set(target.custom_allowed_services or []) or set(assignable_ids)
+            target.custom_allowed_sections = sanitize_section_overrides(
+                body.custom_allowed_sections,
+                effective_svcs & set(assignable_ids),
+            )
+        else:
+            target.custom_allowed_sections = {}
+    elif body.custom_allowed_services is not None and target.role_code not in ("super_admin", "owner"):
+        # Prune section overrides for any service that was just removed from the employee
+        target.custom_allowed_sections = sanitize_section_overrides(
+            getattr(target, "custom_allowed_sections", None),
+            set(target.custom_allowed_services or []),
+        )
     if body.status in ("active", "suspended"):
         if target.id == actor.id and body.status == "suspended":
             raise HTTPException(status_code=400, detail="Öz hesabınızı deaktiv edə bilməzsiniz.")
@@ -3147,7 +3184,8 @@ async def update_account(
             ),
         )
     r = await _get_role(db, target.tenant_id, target.role_code)
-    return {"account": _serialize_user(target, r)}
+    target_ent = await _compute_user_entitlement(db, target, r)
+    return {"account": _serialize_user(target, r, entitlement=target_ent)}
 
 
 @router.post("/accounts/{user_id}/resend-invite")

@@ -27,6 +27,10 @@ import {
 import { apiFetch } from "@/lib/api";
 import { triggerNotificationsRefresh } from "@/components/NotificationsCenter";
 import { SecurityMfaPanel } from "@/admin/SecurityMfaPanel";
+import {
+  ServiceSectionPermissionsEditor,
+  getSectionsForService,
+} from "@/admin/ServiceSectionPermissionsEditor";
 
 export function AccountManagementView({
   currentUser,
@@ -82,6 +86,7 @@ export function AccountManagementView({
   const [empDept, setEmpDept] = useState("Əməliyyat");
   const [empPos, setEmpPos] = useState("");
   const [empServices, setEmpServices] = useState<string[]>(["email"]);
+  const [empSectionOverrides, setEmpSectionOverrides] = useState<Record<string, string[]>>({});
   const [creatingEmp, setCreatingEmp] = useState(false);
 
   // Step 2: Owner OTP Verification Modal (after verifying OTP, password-setup link is sent to employee's personal email)
@@ -96,9 +101,10 @@ export function AccountManagementView({
   const [otpSubmitting, setOtpSubmitting] = useState(false);
   const [otpError, setOtpError] = useState<string | null>(null);
 
-  // Edit Employee Services Modal (only owner's active services, excluding admin, email mandatory)
+  // Edit Employee Services & Sections Modal (only owner's active services, excluding admin, email mandatory)
   const [editSvcTarget, setEditSvcTarget] = useState<any | null>(null);
   const [editSvcSelection, setEditSvcSelection] = useState<string[]>(["email"]);
+  const [editSvcSections, setEditSvcSections] = useState<Record<string, string[]>>({});
 
   // New Role form
   const [newRoleCode, setNewRoleCode] = useState("");
@@ -224,6 +230,7 @@ export function AccountManagementView({
           position: empPos,
           role_code: "employee",
           custom_allowed_services: selectedWithEmail,
+          custom_allowed_sections: empSectionOverrides,
         }),
       });
       setShowCreateEmp(false);
@@ -233,6 +240,7 @@ export function AccountManagementView({
       setEmpPhone("+994 ");
       setEmpPos("");
       setEmpServices(["email"]);
+      setEmpSectionOverrides({});
       await loadAll();
 
       if (res.otp_required) {
@@ -304,11 +312,15 @@ export function AccountManagementView({
       const nextSvcs = Array.from(new Set(["email", ...editSvcSelection.filter((s) => s !== "admin")]));
       await apiFetch(`/api/v1/auth/accounts/${editSvcTarget.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ custom_allowed_services: nextSvcs }),
+        body: JSON.stringify({
+          custom_allowed_services: nextSvcs,
+          custom_allowed_sections: editSvcSections,
+        }),
       });
       setEditSvcTarget(null);
+      setEditSvcSections({});
       await loadAll();
-      onNotify(`${editSvcTarget.full_name} üçün servis icazələri yeniləndi.`);
+      onNotify(`${editSvcTarget.full_name} üçün servis və bölmə icazələri yeniləndi.`);
     } catch (e: any) {
       onNotify(`Xəta: ${e?.message}`);
     }
@@ -700,16 +712,28 @@ export function AccountManagementView({
                           <div className="flex flex-wrap items-center gap-1">
                             {(acc.allowed_services || []).map((sid: string) => {
                               const found = allServices.find((s) => s.id === sid);
+                              const totalSecs = found ? getSectionsForService(found).length : 0;
+                              const customList = acc.custom_allowed_sections?.[sid];
+                              const isRestricted =
+                                Array.isArray(customList) && totalSecs > 0 && customList.length < totalSecs;
                               return (
                                 <span
                                   key={sid}
                                   className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
                                     sid === "email"
                                       ? "bg-[#DDF32C]/40 text-[#1E1E1E] font-semibold"
-                                      : "bg-[#EFEFF5] text-[#444444]"
+                                      : isRestricted
+                                        ? "bg-amber-100 text-amber-950 font-semibold"
+                                        : "bg-[#EFEFF5] text-[#444444]"
                                   }`}
+                                  title={
+                                    isRestricted
+                                      ? `Məhdud bölmələr: ${customList.length}/${totalSecs}`
+                                      : "Bütün bölmələr açıqdır"
+                                  }
                                 >
                                   {found?.shortName || sid}
+                                  {isRestricted ? ` (${customList.length}/${totalSecs})` : ""}
                                 </span>
                               );
                             })}
@@ -723,9 +747,10 @@ export function AccountManagementView({
                                     : acc.allowed_services || []
                                   ).filter((x: string) => x !== "admin");
                                   setEditSvcSelection(Array.from(new Set(["email", ...existing])));
+                                  setEditSvcSections({ ...(acc.custom_allowed_sections || {}) });
                                 }}
                                 className="px-1.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-semibold cursor-pointer hover:opacity-90"
-                                title="Əməkdaşın servis icazələrini redaktə et"
+                                title="Əməkdaşın servis və bölmə icazələrini redaktə et"
                               >
                                 Dəyiş
                               </button>
@@ -1223,15 +1248,15 @@ export function AccountManagementView({
         </div>
       )}
 
-      {/* MODAL: OWNER CREATES EMPLOYEE ACCOUNT (Step 1: Info + Owner-Scoped Services -> OTP) */}
+      {/* MODAL: OWNER CREATES EMPLOYEE ACCOUNT (Step 1: Info + Owner-Scoped Services & Sections -> OTP) */}
       {showCreateEmp && (
         <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateEmployee} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-lg overflow-hidden">
-            <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
+          <form onSubmit={handleCreateEmployee} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between shrink-0">
               <h4 className="text-[14.5px] font-semibold">Yeni Əməkdaş Hesabı &amp; Paralel E-poçt Yarat</h4>
               <button type="button" onClick={() => setShowCreateEmp(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-            <div className="p-5 space-y-3.5 text-[12.5px]">
+            <div className="p-5 space-y-3.5 text-[12.5px] overflow-y-auto">
               <div className="p-3 rounded-[10px] bg-[#F2F2F7] text-[11.5px] text-[#333333] leading-relaxed">
                 <b>Addım 1/2:</b> Hesab yaradıldıqda 6 rəqəmli <b>OTP kodu</b> göndərilir. Sahibkar OTP-ni təsdiqlədikdən sonra əməkdaşın <b>şəxsi e-poçtuna</b> şifrə təyin etmə linki göndəriləcək.
               </div>
@@ -1254,37 +1279,13 @@ export function AccountManagementView({
                 <input value={empDept} onChange={(e) => setEmpDept(e.target.value)} placeholder="Şöbə (məs: Əməliyyat)" className="uyol-input px-3 py-2" />
                 <input value={empPos} onChange={(e) => setEmpPos(e.target.value)} placeholder="Vəzifə (məs: Dispetçer, Mühasib) *" className="uyol-input px-3 py-2" required />
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-[#555555] mb-1.5">
-                  Əməkdaşa veriləcək servis icazələri (yalnız sizin aktiv servisləriniz göstərilir):
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {assignableServices.map((s) => {
-                    const isMandatory = Boolean(s.mandatory || s.id === "email");
-                    const on = isMandatory || empServices.includes(s.id);
-                    return (
-                      <button
-                        type="button"
-                        key={s.id}
-                        disabled={isMandatory}
-                        onClick={() =>
-                          setEmpServices((prev) => (on ? prev.filter((x) => x !== s.id) : [...prev, s.id]))
-                        }
-                        className={`px-3 py-1.5 rounded-full text-[11.5px] transition-colors cursor-pointer disabled:cursor-default ${
-                          isMandatory
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-bold"
-                            : on
-                              ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold"
-                              : "bg-[#F2F2F7] text-[#555555] hover:bg-[#E8E8F0]"
-                        }`}
-                      >
-                        {s.shortName || s.label}
-                        {isMandatory ? " (Məcburi ✓)" : on ? " ✓" : ""}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <ServiceSectionPermissionsEditor
+                assignableServices={assignableServices}
+                selectedServices={empServices}
+                onChangeServices={setEmpServices}
+                sectionOverrides={empSectionOverrides}
+                onChangeSectionOverrides={setEmpSectionOverrides}
+              />
               <button
                 type="submit"
                 disabled={creatingEmp}
@@ -1366,44 +1367,25 @@ export function AccountManagementView({
         </div>
       )}
 
-      {/* MODAL: EDIT EXISTING EMPLOYEE SERVICES (ONLY OWNER'S ACTIVE SERVICES) */}
+      {/* MODAL: EDIT EXISTING EMPLOYEE SERVICES & SECTIONS (ONLY OWNER'S ACTIVE SERVICES) */}
       {editSvcTarget && (
         <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveEmployeeServices} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-md overflow-hidden">
-            <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
-              <h4 className="text-[14px] font-semibold">Servis İcazələri: {editSvcTarget.full_name}</h4>
+          <form onSubmit={handleSaveEmployeeServices} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between shrink-0">
+              <h4 className="text-[14px] font-semibold">Servis &amp; Bölmə İcazələri: {editSvcTarget.full_name}</h4>
               <button type="button" onClick={() => setEditSvcTarget(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-            <div className="p-5 space-y-4 text-[12.5px]">
+            <div className="p-5 space-y-4 text-[12.5px] overflow-y-auto">
               <p className="text-[11.5px] text-[#555555]">
-                Yalnız sizin biznesinizdə aktiv olan servisləri seçə bilərsiniz. <b>E-mail</b> bütün əməkdaşlar üçün məcburidir; <b>Admin</b> yalnız sahibkar üçündür.
+                Yalnız sizin biznesinizdə aktiv olan servisləri seçə və hər servisin bölmələrinə ayrıca icazə verə bilərsiniz. <b>E-mail</b> bütün əməkdaşlar üçün məcburidir; <b>Admin</b> yalnız sahibkar üçündür.
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                {assignableServices.map((s) => {
-                  const isMandatory = Boolean(s.mandatory || s.id === "email");
-                  const on = isMandatory || editSvcSelection.includes(s.id);
-                  return (
-                    <button
-                      type="button"
-                      key={s.id}
-                      disabled={isMandatory}
-                      onClick={() =>
-                        setEditSvcSelection((prev) => (on ? prev.filter((x) => x !== s.id) : [...prev, s.id]))
-                      }
-                      className={`px-3 py-1.5 rounded-full text-[11.5px] cursor-pointer disabled:cursor-default ${
-                        isMandatory
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-bold"
-                          : on
-                            ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold"
-                            : "bg-[#F2F2F7] text-[#555555]"
-                      }`}
-                    >
-                      {s.shortName || s.label}
-                      {isMandatory ? " (Məcburi ✓)" : on ? " ✓" : ""}
-                    </button>
-                  );
-                })}
-              </div>
+              <ServiceSectionPermissionsEditor
+                assignableServices={assignableServices}
+                selectedServices={editSvcSelection}
+                onChangeServices={setEditSvcSelection}
+                sectionOverrides={editSvcSections}
+                onChangeSectionOverrides={setEditSvcSections}
+              />
               <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] font-semibold cursor-pointer">
                 İcazələri Yadda Saxla
               </button>

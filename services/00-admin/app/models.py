@@ -94,6 +94,8 @@ class AdminRole(Base):
     description: Mapped[str] = mapped_column(String(300), default="")
     # Services visible to this role: ["admin","logistics","tasks","finance","hr","crm","legal","analytics"]
     allowed_services: Mapped[list] = mapped_column(JSON, default=list)
+    # Optional per-service section restrictions: {service_id: [section_ids]}; omitted key = all sections allowed
+    allowed_sections: Mapped[dict] = mapped_column(JSON, default=dict)
     can_manage_owners: Mapped[bool] = mapped_column(Boolean, default=False)
     can_manage_employees: Mapped[bool] = mapped_column(Boolean, default=False)
     can_manage_roles: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -135,6 +137,8 @@ class AdminUserAccount(Base):
     role_code: Mapped[str] = mapped_column(String(48), index=True, default="dispatcher")
     # Optional per-user service override; empty means inherit from AdminRole.allowed_services
     custom_allowed_services: Mapped[list] = mapped_column(JSON, default=list)
+    # Optional per-service section (tab) restrictions: {service_id: [section_ids]}; omitted key = ALL sections allowed by default
+    custom_allowed_sections: Mapped[dict] = mapped_column(JSON, default=dict)
     # Cached metadata from accounts.uyol.app (contains serviceLicenses, allowedServices, companyName, tenantId)
     central_metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
 

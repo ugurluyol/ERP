@@ -231,6 +231,192 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
 
 LICENSED_ERP_SERVICES: list[str] = [s["id"] for s in ERP_SERVICES_MANIFEST]
 
+# Canonical per-service sections (navigation tabs) — Single Source of Truth.
+# Default policy: every employee granted access to a service gets ALL sections of that service
+# UNLESS the owner explicitly restricts sections in `custom_allowed_sections`.
+SERVICE_SECTIONS_CATALOG: dict[str, list[dict[str, str]]] = {
+    "admin": [
+        {"id": "notifications", "label": "Bildirişlər"},
+        {"id": "accounts", "label": "Hesablar & Rollar"},
+        {"id": "balance", "label": "Balans"},
+        {"id": "services", "label": "Servislər"},
+        {"id": "statistics", "label": "Statistika"},
+        {"id": "valyuta", "label": "Valyuta"},
+        {"id": "logs", "label": "Loglar (Sahib)"},
+    ],
+    "email": [
+        {"id": "inbox", "label": "Poçt Qutusu (Webmail)"},
+        {"id": "templates", "label": "Şablonlar & İmza"},
+        {"id": "domains", "label": "Domenlər & Poçt Qutuları"},
+    ],
+    "logistics": [
+        {"id": "overview", "label": "İcmal & Deadline"},
+        {"id": "shipments", "label": "Daşımalar & Deadline"},
+        {"id": "expenses", "label": "Əlavə Xərclər"},
+        {"id": "vehicles", "label": "Nəqliyyat Vasitələri (TIR)"},
+        {"id": "tir", "label": "TIR Carnet"},
+        {"id": "drivers", "label": "Sürücülər"},
+        {"id": "consolidation", "label": "Yük Birləşdirmə & Dispetçer"},
+        {"id": "wms", "label": "Anbar (WMS)"},
+        {"id": "rates", "label": "Daşıyıcı Tarifləri"},
+    ],
+    "road": [
+        {"id": "home", "label": "Ana səhifə"},
+        {"id": "yeni", "label": "Yeni reys"},
+        {"id": "reysler", "label": "Reyslər"},
+        {"id": "tir", "label": "TIR Carnet"},
+        {"id": "avtopark", "label": "Avtopark"},
+        {"id": "soraqca", "label": "Soraqçalar"},
+    ],
+    "maru": [
+        {"id": "home", "label": "Ana səhifə"},
+        {"id": "reysler", "label": "Reyslər"},
+        {"id": "netice", "label": "Nəticələr"},
+        {"id": "xerc", "label": "Xərclər"},
+        {"id": "reyestr", "label": "Invoice reyestri"},
+        {"id": "beyan", "label": "Bəyannamələr"},
+        {"id": "muqavile", "label": "Müqavilələr"},
+        {"id": "tir", "label": "TIR Carnet"},
+        {"id": "maas", "label": "Maaş"},
+        {"id": "audit", "label": "Audit"},
+        {"id": "mesajlar", "label": "Mesajlar"},
+        {"id": "avtopark", "label": "Avtopark"},
+        {"id": "soraqca", "label": "Soraqçalar"},
+    ],
+    "tasks": [
+        {"id": "kanban", "label": "Kanban & Tapşırıqlar"},
+        {"id": "chat", "label": "Komanda Çatı & Qruplar"},
+        {"id": "calendar", "label": "Təqvim"},
+        {"id": "reports", "label": "Hesabatlar"},
+        {"id": "settings", "label": "Parametrlər"},
+    ],
+    "finance": [
+        {"id": "dashboard", "label": "Maliyyə Paneli"},
+        {"id": "trips", "label": "Reys Rentabelliyi (P&L)"},
+        {"id": "invoices", "label": "Fakturalar & e-Qaimə"},
+        {"id": "company_pnl", "label": "Şirkət P&L & Paylar"},
+        {"id": "arap", "label": "Debitor / Kreditor & Akt"},
+        {"id": "treasury", "label": "Bank, Kassa & Təqvim"},
+        {"id": "fleet", "label": "Avtopark & Sürücü"},
+        {"id": "fx1c", "label": "Məzənnə, 1C & Jurnal"},
+    ],
+    "hr": [
+        {"id": "dashboard", "label": "HR İcmal"},
+        {"id": "employees", "label": "Əməkdaşlar & Hesablar"},
+        {"id": "payroll", "label": "Maaş"},
+        {"id": "birthdays", "label": "Ad Günləri (Təqvim)"},
+        {"id": "drivers", "label": "Sürücü Sənədləri & Arxiv"},
+        {"id": "contracts", "label": "Müqavilələr"},
+        {"id": "attendance", "label": "Davamiyyət & AETR"},
+        {"id": "leaves", "label": "Məzuniyyət & Ezamiyyət"},
+        {"id": "recruitment", "label": "İşə Qəbul & SƏTƏM"},
+    ],
+    "crm": [
+        {"id": "dashboard", "label": "CRM İcmal"},
+        {"id": "accounts", "label": "Müştəri Bazası (VÖEN)"},
+        {"id": "deals", "label": "Satış Qıfı (Kanban)"},
+        {"id": "quotes", "label": "Qiymət Təklifləri"},
+        {"id": "inbox", "label": "Sosial Media Inbox"},
+        {"id": "campaigns", "label": "Sosial Kampaniyalar"},
+        {"id": "activities", "label": "Aktivliklər & SLA"},
+    ],
+    "legal": [
+        {"id": "dashboard", "label": "Hüquq İcmal"},
+        {"id": "customs", "label": "Gömrük (DGK)"},
+        {"id": "contracts", "label": "Müqavilələr"},
+        {"id": "documents", "label": "Sənəd Arxivi & E-İmza"},
+        {"id": "templates", "label": "Şablon Studiyası"},
+        {"id": "claims", "label": "Yük İddiaları (CMR)"},
+        {"id": "damage_signing", "label": "Zərər Aktı & İmza"},
+        {"id": "permits", "label": "DOZVOL & İcazələr"},
+    ],
+    "analytics": [
+        {"id": "dashboard", "label": "Əsas Ekran (Fərdiləşdirilən)"},
+        {"id": "export", "label": "Excel & PDF İxrac Studiyası"},
+        {"id": "explorer", "label": "Bütün Datalar (Cədvəllər)"},
+    ],
+    "webpage": [
+        {"id": "dashboard", "label": "Dashboard"},
+        {"id": "sites", "label": "Şablonlar & Səhifələrim"},
+        {"id": "builder", "label": "Dizayn Studiyası"},
+        {"id": "ai_import", "label": "Şəkil / Figma → Sayt"},
+        {"id": "leads", "label": "Gələn Müraciətlər"},
+    ],
+}
+
+for _svc_entry in ERP_SERVICES_MANIFEST:
+    _svc_entry["sections"] = SERVICE_SECTIONS_CATALOG.get(_svc_entry["id"], [])
+
+
+def sanitize_section_overrides(
+    raw_sections: Optional[dict[str, Any]],
+    allowed_service_ids: set[str],
+) -> dict[str, list[str]]:
+    """
+    Normalizes an employee's per-service section restrictions:
+      - Only retains keys for services in `allowed_service_ids` (never `admin`).
+      - Filters section IDs to valid IDs in `SERVICE_SECTIONS_CATALOG[svc_id]` in canonical order.
+      - If ALL sections of a service are enabled, omits that service key so default-allow applies
+        cleanly (including any future sections added to that service).
+      - If a strict subset (including empty `[]`) is selected, persists that exact list.
+    """
+    if not isinstance(raw_sections, dict):
+        return {}
+    cleaned: dict[str, list[str]] = {}
+    for raw_svc, raw_list in raw_sections.items():
+        svc_id = str(raw_svc or "").strip().lower()
+        if not svc_id or svc_id == "admin" or svc_id not in allowed_service_ids:
+            continue
+        catalog = SERVICE_SECTIONS_CATALOG.get(svc_id, [])
+        if not catalog:
+            continue
+        if not isinstance(raw_list, list):
+            continue
+        valid_ids = [item["id"] for item in catalog]
+        requested_set = {str(x).strip().lower() for x in raw_list if str(x).strip()}
+        ordered_selected = [sid for sid in valid_ids if sid in requested_set]
+        # Default policy: all sections enabled -> omit override key
+        if len(ordered_selected) == len(valid_ids):
+            continue
+        cleaned[svc_id] = ordered_selected
+    return cleaned
+
+
+def resolve_allowed_sections(
+    *,
+    allowed_services: list[str],
+    role_code: str,
+    custom_allowed_sections: Optional[dict[str, Any]] = None,
+    role_allowed_sections: Optional[dict[str, Any]] = None,
+) -> dict[str, list[str]]:
+    """
+    Computes the effective allowed sections map `{ service_id: [section_id, ...] }`:
+      - `super_admin` and `owner` ALWAYS receive every section of their allowed services.
+      - Employees receive ALL sections by default for any allowed service NOT explicitly restricted
+        in `custom_allowed_sections` (or `role_allowed_sections`).
+    """
+    is_privileged = str(role_code or "").strip().lower() in ("super_admin", "owner")
+    custom_map = custom_allowed_sections if isinstance(custom_allowed_sections, dict) else {}
+    role_map = role_allowed_sections if isinstance(role_allowed_sections, dict) else {}
+
+    resolved: dict[str, list[str]] = {}
+    for svc_id in allowed_services:
+        catalog = SERVICE_SECTIONS_CATALOG.get(svc_id, [])
+        all_ids = [item["id"] for item in catalog]
+        if is_privileged or not all_ids:
+            resolved[svc_id] = all_ids
+            continue
+        if svc_id in custom_map and isinstance(custom_map[svc_id], list):
+            req = {str(x).strip().lower() for x in custom_map[svc_id] if str(x).strip()}
+            resolved[svc_id] = [sid for sid in all_ids if sid in req]
+        elif svc_id in role_map and isinstance(role_map[svc_id], list):
+            req = {str(x).strip().lower() for x in role_map[svc_id] if str(x).strip()}
+            resolved[svc_id] = [sid for sid in all_ids if sid in req]
+        else:
+            # Default: ALL sections permitted
+            resolved[svc_id] = all_ids
+    return resolved
+
 # Business policy constants:
 # - admin: owner-only (ERP_BUSINESS_ADMIN / SUPER_ADMIN), never employees, not sellable
 # - email: mandatory for EVERYONE, not sellable
