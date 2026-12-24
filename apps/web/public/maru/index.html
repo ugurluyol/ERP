@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Maru · U YOL ERP</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="claude:search" content="Daşıma şirkəti üçün reys idarəetmə platforması: yeni reys, mərhələlər, sənədlər, xərclər, TIR Carnet, avtopark, müştəri və sürücü siyahıları, invoice və nəticələr. Gmail ünvanı ilə giriş. Logistics trip management app, TMS.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap">
 <style>
@@ -66,6 +67,11 @@ body{background:#F2F2F7 !important;color:#1E1E1E !important}
 .pill.ok{background:#D1FAE5;color:#047857}
 .pill.w{background:#FFFBEB;color:#92400E}
 .pill.b{background:#FEE2E2;color:#B91C1C}
+/* Seamless ERP shell integration: outer ERP sidebar handles navigation (NO duplicate sidebar!) */
+body.erp-embed .side{display:none !important}
+body.erp-embed .app{display:block !important;min-height:100vh}
+body.erp-embed .main{padding:18px clamp(14px,2.4vw,26px) 64px !important;width:100% !important}
+body.erp-embed .wrap{max-width:1540px !important}
 </style>
 </head>
 <body>
@@ -518,6 +524,8 @@ const auTmpPw=()=>{const a='abcdefghjkmnpqrstuvwxyz',d='23456789',r=n=>crypto.ge
 function auLog(S,login,ev){S.log=(S.log||[]).concat({ts:new Date().toISOString(),login,ev}).slice(-300)}
 const maruErpInit=()=>{
   const qp=new URLSearchParams(location.search);
+  const embed=qp.get('embed')!=='0';
+  if(embed&&window.parent!==window){document.body.classList.add('erp-embed')}
   const name=qp.get('user')||'U YOL İstifadəçisi';
   const email=qp.get('email')||'';
   const role=qp.get('role')||'owner';
@@ -527,15 +535,23 @@ const maruErpInit=()=>{
   const basePerms=['trips_all','trip_new','finance','contracts','tir','avtopark','soraqca','audit'];
   if(ro)basePerms.push('trip_ro');
   const mappedRole=(role==='super_admin'||role==='owner')?'rehber':(role==='accountant'?'muhasib':'menecer');
-  window.__MARU_CTX__={name,email,role:mappedRole,erpRole:role,tenant,apiBase,ro,perms:basePerms};
+  window.__MARU_CTX__={name,email,role:mappedRole,erpRole:role,tenant,apiBase,ro,perms:basePerms,embed};
   window.addEventListener('message',(ev)=>{
-    if(ev.origin!==location.origin||!ev.data||ev.data.type!=='MARU_ERP_CTX')return;
+    if(ev.origin!==location.origin||!ev.data)return;
     const d=ev.data;
-    const p=['trips_all','trip_new','finance','contracts','tir','avtopark','soraqca','audit'];
-    if(d.ro)p.push('trip_ro');
-    const mr=(d.role==='super_admin'||d.role==='owner')?'rehber':(d.role==='accountant'?'muhasib':'menecer');
-    window.__MARU_CTX__={name:d.name||name,email:d.email||email,role:mr,erpRole:d.role||role,tenant:d.tenant||tenant,apiBase:d.apiBase||apiBase,ro:!!d.ro,perms:p};
-    try{renderWho();route()}catch(e){}
+    if(d.type==='MARU_ERP_CTX'){
+      const p=['trips_all','trip_new','finance','contracts','tir','avtopark','soraqca','audit'];
+      if(d.ro)p.push('trip_ro');
+      const mr=(d.role==='super_admin'||d.role==='owner')?'rehber':(d.role==='accountant'?'muhasib':'menecer');
+      window.__MARU_CTX__={name:d.name||name,email:d.email||email,role:mr,erpRole:d.role||role,tenant:d.tenant||tenant,apiBase:d.apiBase||apiBase,ro:!!d.ro,perms:p,embed};
+      try{renderWho();route()}catch(e){}
+    }else if(d.type==='MARU_NAVIGATE'&&d.hash){
+      const nextHash='#'+String(d.hash).replace(/^#/,'');
+      if(location.hash!==nextHash){location.hash=nextHash}else{try{route()}catch(e){}}
+    }else if(d.type==='MARU_ACTION'&&d.act){
+      const fake=document.querySelector('[data-act="'+d.act+'"]');
+      if(fake)fake.click();
+    }
   });
 };
 maruErpInit();
@@ -2970,7 +2986,9 @@ function route(){
   const lk_=saasLock(h);view.innerHTML=saasDemoBar()+(lk_?saasLockV(lk_):h.startsWith('reys-')?V.reys(h.slice(5)):h.startsWith('ap-')?V.apItem(h.slice(3)):h.startsWith('avtopark-')?V.avtopark():(V[h]||V.home)());
   document.getElementById('modal').innerHTML='';if(h==='balans')saasSum();
   if(h.startsWith('reys-')){const st=document.querySelector('.next .nt:not(.stp .nt)'),sp=document.querySelector('.next .stp .nt'),k=h+'|'+(st?st.textContent:'')+'|'+(sp?sp.textContent:'');if(lastStep&&lastStep.split('|')[0]===h&&lastStep!==k){const c=document.querySelector('.next');if(c){const r=c.getBoundingClientRect();if(r.top<0||r.top>innerHeight*0.5)c.scrollIntoView({behavior:'smooth',block:'start'})}}lastStep=k}
-  for(const a of document.querySelectorAll('.nav'))a.classList.toggle('on',a.dataset.n===(h.startsWith('reys-')?'reysler':/^ap-[tqc]-/.test(h)?'soraqca':/^(ap-|avtopark-)/.test(h)?'avtopark':h));
+  const activeNav=h.startsWith('reys-')?'reysler':/^ap-[tqc]-/.test(h)?'soraqca':/^(ap-|avtopark-)/.test(h)?'avtopark':h;
+  for(const a of document.querySelectorAll('.nav'))a.classList.toggle('on',a.dataset.n===activeNav);
+  try{if(window.parent!==window){window.parent.postMessage({type:'MARU_ROUTE_CHANGED',hash:h,navTab:activeNav,msgCount:msgCount()},location.origin)}}catch(e){}
 }
 const cur=()=>{const h=location.hash.slice(1);return h.startsWith('reys-')?tripBy(h.slice(5)):null};
 document.addEventListener('keydown',e=>{const r=e.target.closest&&e.target.closest('tr[data-act=mtgo],tr[data-act=qtgo],tr[data-act=clgo]');if(r&&(e.key==='Enter'||e.key===' ')&&e.target===r){e.preventDefault();location.hash=apHref(r.dataset.act==='qtgo'?'q':r.dataset.act==='clgo'?'c':'t',r.dataset.v)}});
@@ -3419,22 +3437,26 @@ function _maruHeaders(){
   return h;
 }
 function _maruApiUrl(){return ((window.__MARU_CTX__&&window.__MARU_CTX__.apiBase)||'/svc/maru').replace(/\/$/,'')+'/api/v1/maru/state'}
+function _maruPostSync(text,status){
+  const e=document.getElementById('syncSt');
+  if(e){e.textContent=text;e.style.color=status==='ok'?'var(--ok)':status==='warn'?'var(--warn)':'var(--mut)'}
+  try{if(window.parent!==window){window.parent.postMessage({type:'MARU_SYNC_STATUS',text,status},location.origin)}}catch(err){}
+}
 function syQueue(){clearTimeout(SY.tmr);SY.tmr=setTimeout(maruPushState,800)}
 async function maruPushState(){
   if(SY.busy){SY.again=true;return}
   SY.busy=true;
-  const e=document.getElementById('syncSt');
-  if(e){e.textContent='☁ Bazaya yazılır…';e.style.color='var(--mut)'}
+  _maruPostSync('Bazaya yazılır…','wait');
   try{
     const c=window.__MARU_CTX__||{};
     const r=await fetch(_maruApiUrl(),{method:'PUT',headers:_maruHeaders(),body:JSON.stringify({state:db,updated_by:c.email||c.name||'U YOL'})});
     if(r.ok){
-      if(e){e.textContent='☁ Ortaq baza: hamı eyni məlumatı görür ✓';e.style.color='var(--ok)'}
+      _maruPostSync('Ortaq baza: sinxronlaşdırıldı ✓','ok');
     }else{
-      if(e){e.textContent='⚠ Baza xətası ('+r.status+') — dəyişiklik lokal keşdə saxlanıb';e.style.color='var(--warn)'}
+      _maruPostSync('Baza xətası ('+r.status+') — lokal keş aktivdir','warn');
     }
   }catch(err){
-    if(e){e.textContent='☁ Lokal rejim (server əlçatan deyil)';e.style.color='var(--mut)'}
+    _maruPostSync('Lokal keş rejimi','mut');
   }
   SY.busy=false;
   if(SY.again){SY.again=false;maruPushState()}
@@ -3487,12 +3509,11 @@ function sySnap(c,snap){if(snap.metadata&&snap.metadata.fromCache&&!SY.ready[c])
 function sySub(c){if(SY.sub[c]||!SY.db)return;try{SY.sub[c]=SY.db.collection(c).onSnapshot(s=>{clearTimeout(SY.wt);try{sySnap(c,s)}catch(e){console.warn('sync',e)}},e=>{console.warn('sync',c,e);SY.sub[c]=null;syState('slow')})}catch(e){console.warn('sync',c,e);SY.sub[c]=null;syState('off')}}
 function syData(){if(!SY.db||SY.live||!auCur())return;SY.live=true;syState('wait');SY.wt=setTimeout(()=>{if(!SY.ready.rt)syState('slow')},10000);for(const c of['rs','rt','ra'])sySub(c)}
 async function syInit(){
-  const e=document.getElementById('syncSt');
-  if(e){e.textContent='☁ Ortaq bazaya qoşulur…';e.style.color='var(--mut)'}
+  _maruPostSync('Ortaq bazaya qoşulur…','wait');
   try{
     const r=await fetch(_maruApiUrl(),{method:'GET',headers:_maruHeaders(),cache:'no-store'});
     if(!r.ok){
-      if(e){e.textContent='☁ Lokal keş rejimi';e.style.color='var(--mut)'}
+      _maruPostSync('Lokal keş rejimi','mut');
       return;
     }
     const data=await r.json();
@@ -3503,12 +3524,12 @@ async function syInit(){
       XSEEN=null;try{xStamp()}catch(err){}
       auSnap=null;try{auSnap=auTake()}catch(err){}
       route();
-      if(e){e.textContent='☁ Ortaq baza: hamı eyni məlumatı görür ✓';e.style.color='var(--ok)'}
+      _maruPostSync('Ortaq baza: sinxronlaşdırıldı ✓','ok');
     }else{
       await maruPushState();
     }
   }catch(err){
-    if(e){e.textContent='☁ Lokal keş rejimi';e.style.color='var(--mut)'}
+    _maruPostSync('Lokal keş rejimi','mut');
   }
 }
 

@@ -872,7 +872,7 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     shortName: "Maru",
     tagline: "Sifarişdən reysin bağlanmasına qədər 9 mərhələli vahid daşıma və uçot platforması",
     category: "Əməliyyat",
-    defaultTab: "workspace",
+    defaultTab: "home",
     summary:
       "Bütün daşıma əməliyyatlarını vahid 9 mərhələli timeline üzrə idarə edən tam reys platforması: çox maşınlı/çox müştərili reyslər, sənədlər, xərclər, invoice reyestri, bəyannamələr, müqavilələr, TIR Carnet, maaş, avtopark, mesajlar və audit.",
     fullDescription:
@@ -886,26 +886,26 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     modules: [
       {
         title: "Ana Səhifə & Yeni Reys Sihirbazı",
-        tabId: "workspace",
+        tabId: "home",
         badge: "9 Mərhələ",
         description:
           "Sürətli sual-cavab ustası ilə yeni reys yaratma, aktiv reys xəbərdarlıqları, sənəd və ödəniş prioritetləri.",
       },
       {
         title: "Reyslər, Nəticələr & Xərclər",
-        tabId: "workspace",
+        tabId: "reysler",
         description:
           "Bütün aktiv və bağlanmış reyslərin xətti izlənməsi, gündəlik xərc planı, faktiki mənfəət-zərər və Excel/CSV ixracı.",
       },
       {
         title: "Invoice Reyestri, Bəyannamələr & Müqavilələr",
-        tabId: "workspace",
+        tabId: "reyestr",
         description:
           "Avtomatik invoice və akt generasiyası, bank çıxarışı (CSV) uzlaşdırılması, gömrük bəyannamələri və müqavilə reyestri.",
       },
       {
         title: "TIR Carnet, Maaş, Avtopark & Soraqçalar",
-        tabId: "workspace",
+        tabId: "avtopark",
         description:
           "TIR kitabçaları, aylıq əməkhaqqı və sürücü reys haqqı, öz/ortaq/kənar maşın sənədləri, odometr yürüşü və audit jurnalı.",
       },

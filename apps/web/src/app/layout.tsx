@@ -12,7 +12,12 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "U YOL ERP — Qlobal Lojistika İdarəetmə Platforması",
   description:
-    "Mikroservisə hazır, 9 müstəqil modullu dünya standartlarında lojistika ERP platforması.",
+    "Mikroservis arxitekturalı, modulyar beynəlxalq lojistika ERP platforması.",
+  icons: {
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
+    shortcut: "/favicon.svg",
+    apple: "/favicon.svg",
+  },
 };
 
 export default function RootLayout({

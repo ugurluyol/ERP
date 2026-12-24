@@ -168,6 +168,7 @@ export default function UYolErpPlatformApp() {
   const [selectedMarketplaceServiceId, setSelectedMarketplaceServiceId] = useState<string | null>(null);
   const [businessBalance, setBusinessBalance] = useState<{ balance: number; currency: string; pending_count: number } | null>(null);
   const [balanceTopupFocusTick, setBalanceTopupFocusTick] = useState<number>(0);
+  const [maruMsgCount, setMaruMsgCount] = useState<number>(0);
   const [servicesCatalog, setServicesCatalog] = useState<any[]>([]);
   const [adminConfig, setAdminConfig] = useState<any>(null);
   const [logisticsSettings, setLogisticsSettings] = useState<any>(null);
@@ -245,7 +246,7 @@ export default function UYolErpPlatformApp() {
                 : first === "road"
                   ? "home"
                   : first === "maru"
-                    ? "workspace"
+                    ? "home"
                     : first === "webpage"
                       ? "sites"
                       : "dashboard"
@@ -476,10 +477,39 @@ export default function UYolErpPlatformApp() {
     { id: "leads", label: "Gələn Müraciətlər", icon: Inbox },
   ];
 
-  // Servis 11: Maru (:8011) — Tam Funksional Reys & Lojistika Sistemi
+  // Servis 11: Maru (:8011) — Tam Funksional Reys & Lojistika Sistemi (native ERP sidebar nav)
   const maruTabs = [
-    { id: "workspace", label: "Maru Sistemi", icon: Route },
+    { id: "home", label: "Ana səhifə", icon: LayoutDashboard },
+    { id: "reysler", label: "Reyslər", icon: Route },
+    { id: "netice", label: "Nəticələr", icon: BarChart3 },
+    { id: "xerc", label: "Xərclər", icon: Receipt },
+    { id: "reyestr", label: "Invoice reyestri", icon: FileText },
+    { id: "beyan", label: "Bəyannamələr", icon: Globe2 },
+    { id: "muqavile", label: "Müqavilələr", icon: FileSignature },
+    { id: "tir", label: "TIR Carnet", icon: BookOpen },
+    { id: "maas", label: "Maaş", icon: CreditCard },
+    { id: "audit", label: "Audit", icon: Clock },
+    { id: "mesajlar", label: "Mesajlar", icon: MessageCircle },
+    { id: "avtopark", label: "Avtopark", icon: Truck },
+    { id: "soraqca", label: "Soraqçalar", icon: Settings2 },
   ];
+
+  // Distinct icon assigned to every ERP service (Sidebar headers, Locked rows, Topbar badge)
+  const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+    admin: ShieldCheck,
+    email: Mail,
+    logistics: Truck,
+    road: Compass,
+    maru: Route,
+    tasks: Kanban,
+    finance: Wallet,
+    hr: Users,
+    crm: Target,
+    legal: Scale,
+    analytics: PieChart,
+    webpage: LayoutTemplate,
+  };
+  const ActiveServiceIcon = SERVICE_ICONS[activeService] || Layers;
 
   const selectedMarketplaceSvc =
     activeService === "admin" && activeTab === "services"
@@ -512,7 +542,7 @@ export default function UYolErpPlatformApp() {
                       : activeService === "webpage"
                         ? `Web Page · ${webpageTabs.find((t) => t.id === activeTab)?.label || "Səhifələrim"}`
                         : activeService === "maru"
-                          ? "Maru · Reys & Lojistika Sistemi"
+                          ? `Maru · ${maruTabs.find((t) => t.id === activeTab)?.label || "Ana səhifə"}`
                           : `${selectedPlannedSvc?.order}. ${selectedPlannedSvc?.name}`;
 
   if (!authChecked) {
@@ -543,7 +573,10 @@ export default function UYolErpPlatformApp() {
             {/* 1. Admin */}
             <div>
               <div className="px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                <span>Admin</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>Admin</span>
+                </span>
                 {!isSuperAdmin && serviceLicenses.admin && !serviceLicenses.admin.expired && typeof serviceLicenses.admin.daysLeft === "number" && serviceLicenses.admin.daysLeft <= 5 && (
                   <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#1E1E1E] text-[9.5px] font-bold normal-case">
                     {serviceLicenses.admin.daysLeft} gün qalıb
@@ -606,6 +639,7 @@ export default function UYolErpPlatformApp() {
                 lic.daysLeft <= 5;
               const isLockedSelected = activeService === svc.id && activeTab === "__locked__";
 
+              const SvcIcon = SERVICE_ICONS[svc.id] || Layers;
               if (!hasAccess) {
                 return (
                   <div key={svc.id}>
@@ -623,16 +657,17 @@ export default function UYolErpPlatformApp() {
                       title="Bu servis aktiv deyil və ya 1 aylıq müddəti bitib — yeniləmək üçün UYOL Admin ilə əlaqə saxlayın"
                     >
                       <span className="inline-flex items-center gap-2 truncate">
-                        <Lock className="w-3.5 h-3.5 shrink-0 text-amber-400/80" />
+                        <SvcIcon className="w-3.5 h-3.5 shrink-0 text-[#9A9AA6]" />
                         <span className="truncate font-medium">{svc.label}</span>
                       </span>
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
+                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 inline-flex items-center gap-1 ${
                           lic?.expired
                             ? "bg-red-500/25 text-red-200 border border-red-400/30"
                             : "bg-white/10 text-[#BDBDC7]"
                         }`}
                       >
+                        <Lock className="w-2.5 h-2.5" />
                         {lic?.expired ? "Müddəti bitib" : "Aktiv deyil"}
                       </span>
                     </button>
@@ -643,7 +678,10 @@ export default function UYolErpPlatformApp() {
               return (
                 <div key={svc.id}>
                   <div className="px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                    <span className="truncate">{svc.label}</span>
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <SvcIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{svc.label}</span>
+                    </span>
                     {isExpiringSoon && (
                       <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#1E1E1E] text-[9.5px] font-bold normal-case shrink-0">
                         {lic.daysLeft} gün qalıb
@@ -654,6 +692,7 @@ export default function UYolErpPlatformApp() {
                     {svc.tabs.map((t) => {
                       const Icon = t.icon;
                       const isActive = activeService === svc.id && activeTab === t.id;
+                      const showMaruBadge = svc.id === "maru" && t.id === "mesajlar" && maruMsgCount > 0;
                       return (
                         <button
                           key={t.id}
@@ -669,7 +708,16 @@ export default function UYolErpPlatformApp() {
                           }`}
                         >
                           <Icon className="w-4 h-4 shrink-0" />
-                          <span className="truncate">{t.label}</span>
+                          <span className="truncate flex-1 text-left">{t.label}</span>
+                          {showMaruBadge && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                isActive ? "bg-[#1E1E1E] text-[#DDF32C]" : "bg-red-500 text-white"
+                              }`}
+                            >
+                              {maruMsgCount}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -688,6 +736,9 @@ export default function UYolErpPlatformApp() {
             <button onClick={() => setMobileMenu(true)} className="lg:hidden p-2 rounded-[8px] bg-[#F2F2F7]">
               <Menu className="w-5 h-5" />
             </button>
+            <div className="w-9 h-9 rounded-[10px] bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center shrink-0">
+              <ActiveServiceIcon className="w-4.5 h-4.5" />
+            </div>
             <div>
               <h1 className="text-[18px] font-semibold text-[#333333]">{activeTitle}</h1>
               <div className="text-[11px] text-[#3A3A3A]">
@@ -823,7 +874,7 @@ export default function UYolErpPlatformApp() {
           </div>
         )}
 
-        <main className={`${activeService === "maru" ? "p-2" : "p-5"} flex-1 ${activeService === "maru" ? "max-w-none" : "max-w-[1600px]"} w-full mx-auto`}>
+        <main className={`${activeService === "maru" ? "p-0 max-w-none" : "p-5 max-w-[1600px]"} flex-1 w-full mx-auto`}>
           {activeTab === "__locked__" || (activeService !== "admin" && !canAccessService(activeService)) ? (
             <div className="uyol-card p-10 max-w-xl mx-auto mt-8 text-center space-y-4">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center">
@@ -1086,8 +1137,15 @@ export default function UYolErpPlatformApp() {
             />
           ) : activeService === "maru" ? (
             <MaruWorkspace
+              activeTab={activeTab}
               currentUser={currentUser}
               readOnly={Boolean(currentUser?.permissions?.can_view_trips_readonly)}
+              onRouteSync={(navTab) => {
+                if (navTab && maruTabs.some((t) => t.id === navTab)) {
+                  setActiveTab((prev) => (prev === navTab ? prev : navTab));
+                }
+              }}
+              onMsgCountChange={setMaruMsgCount}
             />
           ) : selectedPlannedSvc ? (
             <div className="uyol-card p-10 max-w-2xl mx-auto text-center space-y-4">
