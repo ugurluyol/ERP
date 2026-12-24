@@ -20,6 +20,7 @@ import {
   Lock,
   Mail,
   PieChart,
+  Route,
   Scale,
   Search,
   ShieldCheck,
@@ -72,6 +73,7 @@ const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
   legal: Scale,
   analytics: PieChart,
   webpage: LayoutTemplate,
+  maru: Route,
 };
 
 function formatDateShort(iso?: string | null): string {

@@ -54,6 +54,7 @@ APP_SERVICES=(
   "email-service"
   "road-service"
   "webpage-service"
+  "maru-service"
   "web"
 )
 
@@ -72,7 +73,7 @@ Services (short or full names):
   admin (admin-service), logistics (logistics-service), tasks (tasks-service),
   finance (finance-service), hr (hr-service), crm (crm-service),
   legal (legal-service), analytics (analytics-service), email (email-service),
-  road (road-service), webpage (webpage-service), web, caddy, all
+  road (road-service), webpage (webpage-service), maru (maru-service), web, caddy, all
 
 Options:
   --dry-run      Print every action without changing containers, DB, or release history
@@ -105,6 +106,7 @@ normalize_service() {
     email|email-service)         printf 'email-service' ;;
     road|road-service)           printf 'road-service' ;;
     webpage|webpage-service)     printf 'webpage-service' ;;
+    maru|maru-service)           printf 'maru-service' ;;
     web)                         printf 'web' ;;
     caddy)                       printf 'caddy' ;;
     all)                         printf 'all' ;;
@@ -130,6 +132,7 @@ service_tag_var() {
     email-service)     printf 'EMAIL_IMAGE_TAG' ;;
     road-service)      printf 'ROAD_IMAGE_TAG' ;;
     webpage-service)   printf 'WEBPAGE_IMAGE_TAG' ;;
+    maru-service)      printf 'MARU_IMAGE_TAG' ;;
     web)               printf 'WEB_IMAGE_TAG' ;;
     *)                 printf '' ;;
   esac
@@ -148,6 +151,7 @@ service_image_suffix() {
     email-service)     printf 'email' ;;
     road-service)      printf 'road' ;;
     webpage-service)   printf 'webpage' ;;
+    maru-service)      printf 'maru' ;;
     web)               printf 'web' ;;
     *)                 printf '' ;;
   esac
@@ -167,6 +171,7 @@ service_ci_paths() {
     email-service)     printf 'services/08-email shared deploy/Dockerfile.service' ;;
     road-service)      printf 'services/09-road shared deploy/Dockerfile.service' ;;
     webpage-service)   printf 'services/10-webpage shared deploy/Dockerfile.service' ;;
+    maru-service)      printf 'services/11-maru shared deploy/Dockerfile.service' ;;
     web)               printf 'apps/web deploy/Dockerfile.web' ;;
     *)                 printf '' ;;
   esac

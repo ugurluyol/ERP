@@ -45,6 +45,7 @@ LICENSED_ERP_SERVICES: list[str] = [
     "analytics",
     "email",
     "road",
+    "maru",
 ]
 
 UNLIMITED_CENTRAL_ROLES: set[str] = {"SUPER_ADMIN", "ERP_ADMIN"}

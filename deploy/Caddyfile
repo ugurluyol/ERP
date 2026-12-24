@@ -42,6 +42,9 @@
 	handle_path /svc/webpage/* {
 		reverse_proxy webpage-service:8010
 	}
+	handle_path /svc/maru/* {
+		reverse_proxy maru-service:8011
+	}
 
 	# Next.js Frontend (default)
 	handle {

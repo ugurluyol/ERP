@@ -156,6 +156,7 @@ import { EmailHeaderShortcut, EmailWorkspaceView } from "@/email/EmailWorkspace"
 import { LogisticsTirCarnetWorkspace } from "@/logistics/TirCarnetWorkspace";
 import { RoadWorkspace } from "@/road/RoadWorkspace";
 import { WebPageWorkspace } from "@/webpage/WebPageWorkspace";
+import { MaruWorkspace } from "@/maru/MaruWorkspace";
 
 export default function UYolErpPlatformApp() {
   const router = useRouter();
@@ -243,9 +244,11 @@ export default function UYolErpPlatformApp() {
                 ? "inbox"
                 : first === "road"
                   ? "home"
-                  : first === "webpage"
-                    ? "sites"
-                    : "dashboard"
+                  : first === "maru"
+                    ? "workspace"
+                    : first === "webpage"
+                      ? "sites"
+                      : "dashboard"
         );
       }
     } catch {
@@ -473,6 +476,11 @@ export default function UYolErpPlatformApp() {
     { id: "leads", label: "Gələn Müraciətlər", icon: Inbox },
   ];
 
+  // Servis 11: Maru (:8011) — Tam Funksional Reys & Lojistika Sistemi
+  const maruTabs = [
+    { id: "workspace", label: "Maru Sistemi", icon: Route },
+  ];
+
   const selectedMarketplaceSvc =
     activeService === "admin" && activeTab === "services"
       ? getServiceCatalogItem(selectedMarketplaceServiceId)
@@ -503,7 +511,9 @@ export default function UYolErpPlatformApp() {
                       ? `Korporativ E-mail · ${emailTabs.find((t) => t.id === activeTab)?.label || "Poçt Qutusu"}`
                       : activeService === "webpage"
                         ? `Web Page · ${webpageTabs.find((t) => t.id === activeTab)?.label || "Səhifələrim"}`
-                        : `${selectedPlannedSvc?.order}. ${selectedPlannedSvc?.name}`;
+                        : activeService === "maru"
+                          ? "Maru · Reys & Lojistika Sistemi"
+                          : `${selectedPlannedSvc?.order}. ${selectedPlannedSvc?.name}`;
 
   if (!authChecked) {
     return (
@@ -575,6 +585,7 @@ export default function UYolErpPlatformApp() {
                 { id: "email", label: "E-mail (mail.uyol.app)", tabs: emailTabs },
                 { id: "logistics", label: "Lojistika", tabs: logisticsTabs },
                 { id: "road", label: "Road", tabs: roadTabs },
+                { id: "maru", label: "Maru", tabs: maruTabs },
                 { id: "tasks", label: "Tapşırıqlar", tabs: tasksTabs },
                 { id: "finance", label: "Maliyyə", tabs: financeTabs },
                 { id: "hr", label: "İnsan Resursları", tabs: hrTabs },
@@ -812,7 +823,7 @@ export default function UYolErpPlatformApp() {
           </div>
         )}
 
-        <main className="p-5 flex-1 max-w-[1600px] w-full mx-auto">
+        <main className={`${activeService === "maru" ? "p-2" : "p-5"} flex-1 ${activeService === "maru" ? "max-w-none" : "max-w-[1600px]"} w-full mx-auto`}>
           {activeTab === "__locked__" || (activeService !== "admin" && !canAccessService(activeService)) ? (
             <div className="uyol-card p-10 max-w-xl mx-auto mt-8 text-center space-y-4">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center">
@@ -1072,6 +1083,11 @@ export default function UYolErpPlatformApp() {
               activeTab={activeTab}
               onSelectTab={(tb) => setActiveTab(tb)}
               onNotify={notify}
+            />
+          ) : activeService === "maru" ? (
+            <MaruWorkspace
+              currentUser={currentUser}
+              readOnly={Boolean(currentUser?.permissions?.can_view_trips_readonly)}
             />
           ) : selectedPlannedSvc ? (
             <div className="uyol-card p-10 max-w-2xl mx-auto text-center space-y-4">

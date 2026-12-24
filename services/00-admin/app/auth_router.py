@@ -55,6 +55,7 @@ ALL_ERP_SERVICES = [
     {"id": "email", "label": "8. E-mail (mail.uyol.app)"},
     {"id": "road", "label": "9. Road (Situasiya Reysləri)"},
     {"id": "webpage", "label": "10. Web Page (Landing Builder)"},
+    {"id": "maru", "label": "11. Maru (Reys & Lojistika)"},
 ]
 ALL_SERVICE_IDS = [s["id"] for s in ALL_ERP_SERVICES]
 

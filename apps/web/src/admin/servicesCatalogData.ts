@@ -865,6 +865,65 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
       realtimeAlerts: true,
     },
   },
+  {
+    id: "maru",
+    code: "11-maru",
+    name: "Maru (Tam Reys Platforması)",
+    shortName: "Maru",
+    tagline: "Sifarişdən reysin bağlanmasına qədər 9 mərhələli vahid daşıma və uçot platforması",
+    category: "Əməliyyat",
+    defaultTab: "workspace",
+    summary:
+      "Bütün daşıma əməliyyatlarını vahid 9 mərhələli timeline üzrə idarə edən tam reys platforması: çox maşınlı/çox müştərili reyslər, sənədlər, xərclər, invoice reyestri, bəyannamələr, müqavilələr, TIR Carnet, maaş, avtopark, mesajlar və audit.",
+    fullDescription:
+      "Maru servisi beynəlxalq və daxili yükdaşıma şirkətlərinin bütün reys dövriyyəsini 9 ardıcıl mərhələ (Sifariş → Maşın → Qiymət → Sənədləşmə → Yükləndi → Yolda → Boşaldı → Ödəniş → Bağlandı) boyunca ucdan-uca idarə edir. Çox maşınlı sifarişlər, qruppaj nöqtələri, odometr və boş gediş hesabı, bank CSV çıxarışının avtomatik uzlaşdırılması, CMR nöqtə şəkilləri, TIR Carnet, sürücü avansları və aylıq maaş cədvəli tək pəncərədə və PostgreSQL ortaq bazasında işləyir.",
+    highlights: [
+      "9 mərhələli interaktiv Reys Timeline & Sual-Cavab Yeni Reys Ustası",
+      "Çox maşınlı (multi-truck), qruppaj və çox müştərili daşımalar",
+      "Xərclər, Nəticələr, Invoice Reyestri, Bank CSV çıxarışı və Maaş",
+      "Bəyannamələr, Müqavilələr, TIR Carnet, Avtopark, Mesajlar və Audit",
+    ],
+    modules: [
+      {
+        title: "Ana Səhifə & Yeni Reys Sihirbazı",
+        tabId: "workspace",
+        badge: "9 Mərhələ",
+        description:
+          "Sürətli sual-cavab ustası ilə yeni reys yaratma, aktiv reys xəbərdarlıqları, sənəd və ödəniş prioritetləri.",
+      },
+      {
+        title: "Reyslər, Nəticələr & Xərclər",
+        tabId: "workspace",
+        description:
+          "Bütün aktiv və bağlanmış reyslərin xətti izlənməsi, gündəlik xərc planı, faktiki mənfəət-zərər və Excel/CSV ixracı.",
+      },
+      {
+        title: "Invoice Reyestri, Bəyannamələr & Müqavilələr",
+        tabId: "workspace",
+        description:
+          "Avtomatik invoice və akt generasiyası, bank çıxarışı (CSV) uzlaşdırılması, gömrük bəyannamələri və müqavilə reyestri.",
+      },
+      {
+        title: "TIR Carnet, Maaş, Avtopark & Soraqçalar",
+        tabId: "workspace",
+        description:
+          "TIR kitabçaları, aylıq əməkhaqqı və sürücü reys haqqı, öz/ortaq/kənar maşın sənədləri, odometr yürüşü və audit jurnalı.",
+      },
+    ],
+    benefits: [
+      "Məlumatlar PostgreSQL ortaq bazasında saxlandığından bütün komanda eyni canlı reys vəziyyətini görür.",
+      "Geri al (Ctrl+Z, 30 addım) və tam audit tarixçəsi əməliyyat səhvlərinin qarşısını alır.",
+      "U YOL ERP hesabı ilə avtomatik daxil olur — ayrıca qeydiyyat və ya şifrə tələb etmir.",
+    ],
+    integrations: ["logistics", "road", "finance", "legal", "hr"],
+    targetRoles: ["Dispetçer", "Lojistika Meneceri", "Mühasib", "Şirkət Sahibi"],
+    specs: {
+      dynamicColumns: false,
+      exportFormats: ["CSV / Excel", "JSON Ehtiyat Nüsxə", "Çap / PDF Sənədlər"],
+      multiCurrency: true,
+      realtimeAlerts: true,
+    },
+  },
 ];
 
 export function getServiceCatalogItem(serviceId: string | null | undefined): ErpServiceCatalogItem | undefined {
