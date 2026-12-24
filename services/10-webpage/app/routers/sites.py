@@ -3,20 +3,33 @@ from __future__ import annotations
 import re
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Any
+from pathlib import Path
+from typing import Any, Optional
 from urllib.parse import unquote
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import config
 from app.database import get_db
+from app.design_importer import build_site_from_design_input
 from app.html_exporter import render_standalone_html
 from app.models import WebPageLead, WebPageRevision, WebPageSite
 from app.schemas import LeadStatusUpdateRequest, SiteCreateRequest, SiteUpdateRequest
-from app.templates_catalog import BLOCK_BLUEPRINTS, TEMPLATES, THEME_PRESETS, build_site_from_template
+from app.templates_catalog import (
+    BLOCK_BLUEPRINTS,
+    TEMPLATES,
+    THEME_PRESETS,
+    build_site_from_template,
+    build_templates_with_previews,
+)
+
+MEDIA_DIR = Path(__file__).resolve().parents[1] / "storage" / "uploads"
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+ALLOWED_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
 
 router = APIRouter(prefix="/api/v1/webpage", tags=["Web Page Builder"])
 
@@ -66,12 +79,158 @@ def _serialize_site(s: WebPageSite, leads_count: int = 0) -> dict[str, Any]:
 @router.get("/catalog")
 async def get_builder_catalog():
     return {
-        "templates": TEMPLATES,
+        "templates": build_templates_with_previews(),
         "theme_presets": THEME_PRESETS,
         "block_blueprints": [
-            {"type": k, "label": v["label"], "bg_mode": v["bg_mode"], "data": v["data"]}
+            {
+                "type": k,
+                "label": v["label"],
+                "category": v.get("category", "Ümumi"),
+                "bg_mode": v["bg_mode"],
+                "data": v["data"],
+            }
             for k, v in BLOCK_BLUEPRINTS.items()
         ],
+    }
+
+
+@router.post("/media/upload")
+async def upload_media_image(
+    file: UploadFile = File(...),
+):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Fayl boşdur.")
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Şəkil maksimum 10 MB ola bilər.")
+    orig = (file.filename or "image.png").strip()
+    ext = Path(orig).suffix.lower() or ".png"
+    if ext not in ALLOWED_IMG_EXTS:
+        raise HTTPException(status_code=400, detail="Yalnız PNG, JPG, WEBP, GIF və ya SVG faylları dəstəklənir.")
+    stored = f"img-{uuid4().hex[:12]}{ext}"
+    (MEDIA_DIR / stored).write_bytes(raw)
+    return {
+        "ok": True,
+        "filename": stored,
+        "url": f"/svc/webpage/api/v1/webpage/media/{stored}",
+        "api_path": f"/api/v1/webpage/media/{stored}",
+        "size_bytes": len(raw),
+    }
+
+
+@router.get("/media/{filename}")
+async def serve_media_image(filename: str):
+    safe = Path(filename).name
+    target = MEDIA_DIR / safe
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Şəkil tapılmadı.")
+    return FileResponse(target)
+
+
+@router.post("/generate-from-design")
+async def generate_site_from_design(
+    request: Request,
+    mode: str = Form("image"),  # image | figma
+    site_title: str = Form(""),
+    prompt_notes: str = Form(""),
+    figma_url: str = Form(""),
+    figma_token: str = Form(""),
+    image_file: Optional[UploadFile] = File(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Automatically generates a full editable Landing Page from an uploaded design screenshot/mockup
+    OR a Figma link (with optional Figma API token / screenshot).
+    """
+    tid = _tenant(request)
+    actor = _actor(request)
+    clean_mode = (mode or "image").strip().lower()
+    if clean_mode not in ("image", "figma"):
+        raise HTTPException(status_code=400, detail="Rejim yalnız 'image' və ya 'figma' ola bilər.")
+
+    image_bytes: Optional[bytes] = None
+    image_mime = "image/png"
+    uploaded_url = ""
+
+    if image_file is not None:
+        raw = await image_file.read()
+        if raw:
+            if len(raw) > 12 * 1024 * 1024:
+                raise HTTPException(status_code=400, detail="Dizayn şəkli maksimum 12 MB ola bilər.")
+            image_bytes = raw
+            image_mime = image_file.content_type or "image/png"
+            ext = Path(image_file.filename or "design.png").suffix.lower()
+            if ext not in ALLOWED_IMG_EXTS:
+                ext = ".png"
+            stored = f"design-{uuid4().hex[:12]}{ext}"
+            (MEDIA_DIR / stored).write_bytes(raw)
+            uploaded_url = f"/svc/webpage/api/v1/webpage/media/{stored}"
+
+    if clean_mode == "image" and not image_bytes:
+        raise HTTPException(status_code=400, detail="Şəkildən yaratmaq üçün dizayn şəklini yükləyin.")
+    if clean_mode == "figma" and not figma_url.strip():
+        raise HTTPException(status_code=400, detail="Figma linkini daxil edin.")
+
+    try:
+        generated = await build_site_from_design_input(
+            mode=clean_mode,
+            site_title=site_title.strip(),
+            prompt_notes=prompt_notes.strip(),
+            image_bytes=image_bytes,
+            image_mime=image_mime,
+            uploaded_image_url=uploaded_url,
+            figma_url=figma_url.strip(),
+            figma_token=figma_token.strip(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    title = generated["title"]
+    base_slug = _slugify(title)
+    slug = base_slug
+    idx = 2
+    while (await db.execute(select(WebPageSite.id).where(WebPageSite.slug == slug))).scalar_one_or_none():
+        slug = f"{base_slug}-{idx}"
+        idx += 1
+
+    site = WebPageSite(
+        tenant_id=tid,
+        slug=slug,
+        title=title,
+        tagline=f"{'Figma linkindən' if clean_mode == 'figma' else 'Şəkildən'} avtomatik yaradıldı",
+        template_key=f"ai_{clean_mode}",
+        status="draft",
+        seo_title=title,
+        seo_description=prompt_notes.strip()[:240] or f"{title} — rəsmi veb səhifə",
+        theme=generated["theme"],
+        sections=generated["sections"],
+        created_by=actor,
+    )
+    db.add(site)
+    await db.flush()
+    db.add(
+        WebPageRevision(
+            tenant_id=tid,
+            site_id=site.id,
+            label=f"Avtomatik generasiya ({clean_mode})",
+            theme=deepcopy(generated["theme"]),
+            sections=deepcopy(generated["sections"]),
+            created_by=actor,
+        )
+    )
+    await db.commit()
+    await db.refresh(site)
+
+    return {
+        "ok": True,
+        "site": _serialize_site(site),
+        "analysis": {
+            "engine": generated["engine"],
+            "swatches": generated["swatches"],
+            "sections_count": len(generated["sections"]),
+            "notes": generated["notes"],
+            "uploaded_image_url": uploaded_url,
+        },
     }
 
 

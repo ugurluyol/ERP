@@ -816,40 +816,54 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     code: "10-webpage",
     name: "Web Page (Landing Studio)",
     shortName: "Web Page",
-    tagline: "Kod yazmadan bir neçə dəqiqədə şirkətiniz üçün peşəkar landing page yaradın",
+    tagline: "Dashboard, vizual şablonlar, özəl blok studiyası və Şəkil/Figma-dan avtomatik sayt",
     category: "Satış & Marketinq",
-    defaultTab: "sites",
+    defaultTab: "dashboard",
     summary:
-      "Lojistika şirkətinizin xidmətlərini təqdim edən müasir veb səhifəni hazır şablonlar və blok əsaslı dizayn studiyası ilə dəqiqələr içində hazırlayıb dərc edin, gələn müştəri müraciətlərini birbaşa toplayın.",
+      "Hazır vizual şablonlarla, sıfırdan özəl blok dizayn studiyası ilə və ya sadəcə dizayn şəkli / Figma linki yükləyərək dəqiqələr içində Landing Page yaradın və vahid Dashboard-dan idarə edin.",
     fullDescription:
-      "Web Page servisi proqramçıya və ya xarici agentliyə ehtiyac olmadan lojistika və yükdaşıma şirkətlərinin öz korporativ landing page-lərini hazırlaması üçün yaradılıb. Hazır şablon seçin, Hero, Xidmətlər, Marşrutlar, Üstünlüklər, Qiymət Sorğusu Forması və Əlaqə bloklarını öz brend rənglərinizə uyğun redaktə edin və dərhal canlı linkdə (/sites/[slug]) dərc edin. Səhifədən göndərilən bütün müştəri sorğuları Gələn Müraciətlər bölməsinə düşür.",
+      "Web Page servisi proqramçıya ehtiyac olmadan şirkətlərin öz korporativ Landing Page-lərini hazırlaması və idarə etməsi üçün qurulub. Dashboard bölməsi hazır saytın canlı admin paneli kimi (baxışlar, konversiya, SEO, bölmə görünüşü və son müraciətlər) işləyir. Vizual şablon qalereyasında bütün şablonların real görünüşü əvvəlcədən göstərilir; Dizayn Studiyasında sıfırdan boş kətanla işləmək və özəl bloklar yaratmaq mümkündür; Şəkil / Figma bölməsi isə yüklənən maket və ya Figma linkindən saytı avtomatik hazırlayır.",
     highlights: [
-      "Hazır lojistika şablonları ilə bir neçə dəqiqədə veb sayt",
-      "Kodsuz (No-Code) blok əsaslı Dizayn Studiyası və canlı önizləmə",
-      "Anında dərcetmə (/sites/[slug]) və mobil uyğunluq",
-      "Daxili müraciət (Lead) toplama və CRM ilə əlaqə",
+      "Landing Page Admin Paneli (Dashboard: baxış, konversiya, SEO, canlı idarəetmə)",
+      "Real canlı vizual önizləməli Şablon Qalereyası + Tam Boş Kətan",
+      "Özəl Blok Studiyası (layout, rəng, şəkil yükləmə, kartlar, HTML/CSS)",
+      "Şəkil və ya Figma linkindən avtomatik Landing Page generasiyası",
     ],
     modules: [
       {
-        title: "Səhifələrim & Hazır Şablonlar",
-        tabId: "sites",
-        badge: "Şablonlar",
+        title: "Dashboard (Landing Page Admin Paneli)",
+        tabId: "dashboard",
+        badge: "Admin Panel",
         description:
-          "Şirkətin dərc edilmiş və qaralama səhifələrinin siyahısı, beynəlxalq daşıma, anbar və gömrük brokerliyi üçün hazır peşəkar şablonlar.",
+          "Canlı baxışlar, müraciət konversiyası, SEO/slug ayarları, bölmələrin 1 kliklə gizlədib-göstərilməsi; sayt yoxdursa sürətli yaratma yönləndirməsi.",
       },
       {
-        title: "Dizayn Studiyası (Visual Builder)",
-        tabId: "builder",
-        badge: "No-Code",
+        title: "Şablonlar & Səhifələrim (Vizual Önizləmə)",
+        tabId: "sites",
+        badge: "Vizual Qalereya",
         description:
-          "Başlıq, mətn, şəkil, rəng palitrası, blok sırası, CTA düymələri və müraciət formasının canlı önizləmə ilə vizual redaktəsi.",
+          "Bütün şablonların canlı vizual miniatür və tam ekran önizləməsi, rəng palitrası göstəricisi və sıfırdan boş kətan seçimi.",
+      },
+      {
+        title: "Dizayn Studiyası (Hazır + Özəl Bloklar)",
+        tabId: "builder",
+        badge: "WYSIWYG",
+        description:
+          "3 sütunlu vizual redaktor: Qatlar, Tema/Font, canlı kətan üzərindən idarəetmə, kompüterdən şəkil yükləmə və sıfırdan Özəl Blok (HTML/CSS daxil) dizayneri.",
+      },
+      {
+        title: "Şəkil / Figma → Avtomatik Sayt",
+        tabId: "ai_import",
+        badge: "Avtomatik",
+        description:
+          "Dizayn şəkli (PNG/JPG/WEBP) və ya Figma linki əsasında rəng palitrası və bölmələri avtomatik çıxarıb redaktəyə hazır Landing Page yaradır.",
       },
       {
         title: "Gələn Müraciətlər (Leads)",
         tabId: "leads",
         badge: "CRM Hazır",
         description:
-          "Dərc olunmuş landing page-lərdən gələn bütün yük sorğularının və əlaqə müraciətlərinin siyahısı, status təqibi və satış komandasına ötürülməsi.",
+          "Dərc olunmuş landing page-lərdən gələn bütün yük sorğularının və əlaqə müraciətlərinin siyahısı və status idarəetməsi.",
       },
     ],
     benefits: [

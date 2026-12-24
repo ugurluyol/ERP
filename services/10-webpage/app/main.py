@@ -41,7 +41,10 @@ app.add_middleware(
 attach_service_license_guard(
     app,
     "webpage",
-    exempt_prefixes=("/api/v1/webpage/public/",),
+    exempt_prefixes=(
+        "/api/v1/webpage/public/",
+        "/api/v1/webpage/media/",
+    ),
 )
 
 app.include_router(sites.router)

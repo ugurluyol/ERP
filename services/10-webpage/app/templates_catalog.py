@@ -15,9 +15,9 @@ THEME_PRESETS: list[dict[str, Any]] = [
         "bg_color": "#F2F2F7",
         "surface_color": "#FCFCFC",
         "text_color": "#1E1E1E",
-        "muted_color": "#6B7280",
-        "heading_font": "Inter",
-        "body_font": "Inter",
+        "muted_color": "#52525B",
+        "heading_font": "Poppins",
+        "body_font": "Poppins",
         "button_radius": "12px",
     },
     {
@@ -30,8 +30,8 @@ THEME_PRESETS: list[dict[str, Any]] = [
         "surface_color": "#FFFFFF",
         "text_color": "#0F172A",
         "muted_color": "#64748B",
-        "heading_font": "Inter",
-        "body_font": "Inter",
+        "heading_font": "Poppins",
+        "body_font": "Poppins",
         "button_radius": "10px",
     },
     {
@@ -44,8 +44,8 @@ THEME_PRESETS: list[dict[str, Any]] = [
         "surface_color": "#FFFFFF",
         "text_color": "#064E3B",
         "muted_color": "#4B5563",
-        "heading_font": "Inter",
-        "body_font": "Inter",
+        "heading_font": "Poppins",
+        "body_font": "Poppins",
         "button_radius": "14px",
     },
     {
@@ -58,9 +58,23 @@ THEME_PRESETS: list[dict[str, Any]] = [
         "surface_color": "#FFFFFF",
         "text_color": "#18181B",
         "muted_color": "#52525B",
-        "heading_font": "Inter",
-        "body_font": "Inter",
+        "heading_font": "Poppins",
+        "body_font": "Poppins",
         "button_radius": "999px",
+    },
+    {
+        "key": "luxury_gold",
+        "name": "Premium Qızılı Dark",
+        "primary_color": "#09090B",
+        "accent_color": "#EAB308",
+        "accent_text_color": "#09090B",
+        "bg_color": "#18181B",
+        "surface_color": "#27272A",
+        "text_color": "#FAFAFA",
+        "muted_color": "#A1A1AA",
+        "heading_font": "Poppins",
+        "body_font": "Poppins",
+        "button_radius": "8px",
     },
     {
         "key": "monochrome_studio",
@@ -72,8 +86,8 @@ THEME_PRESETS: list[dict[str, Any]] = [
         "surface_color": "#FFFFFF",
         "text_color": "#111111",
         "muted_color": "#71717A",
-        "heading_font": "Inter",
-        "body_font": "Inter",
+        "heading_font": "Poppins",
+        "body_font": "Poppins",
         "button_radius": "6px",
     },
 ]
@@ -90,14 +104,43 @@ def _blk(block_type: str, bg_mode: str, data: dict[str, Any]) -> dict[str, Any]:
 
 
 BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
+    "custom_block": {
+        "label": "Özəl Blok (Sıfırdan Dizayn)",
+        "category": "Özəl",
+        "bg_mode": "surface",
+        "data": {
+            "name": "Özəl Bölmə",
+            "layout": "split_right",  # centered | split_left | split_right | cards_2 | cards_3 | banner | html_css
+            "badge": "Xüsusi Bölmə",
+            "title": "İstədiyiniz Bloku Özünüz Dizayn Edin",
+            "subtitle": "Layout, rənglər, başlıqlar, kartlar, şəkil və düymələri tam sərbəst qurun.",
+            "body": "Hazır şablonlarda olmayan istənilən biznes bölməsini — marşrut xəritəsi, tərəfdaşlar, komanda, sertifikatlar və ya xüsusi kampaniya — buradan yarada bilərsiniz.",
+            "image_url": "",
+            "bg_color": "",
+            "text_color": "",
+            "accent_color": "",
+            "padding_y": "md",
+            "align": "left",
+            "buttons": [
+                {"label": "Ətraflı Məlumat", "href": "#contact", "style": "primary"},
+            ],
+            "items": [
+                {"tag": "01", "title": "Çevik Quruluş", "desc": "2 və ya 3 sütunlu kartlar, şəkilli bölmə və ya tam genişlikli banner."},
+                {"tag": "02", "title": "Özəl Rəng & Məsafə", "desc": "Hər blok üçün fərdi fon rəngi, yazı rəngi və boşluq seçimi."},
+                {"tag": "03", "title": "HTML / CSS Dəstəyi", "desc": "İstəsəniz tam sərbəst öz HTML/CSS blokunuzu əlavə edə bilərsiniz."},
+            ],
+            "custom_html": "",
+        },
+    },
     "navbar": {
         "label": "Üst Menyu (Navbar)",
+        "category": "Naviqasiya",
         "bg_mode": "dark",
         "data": {
             "brand": "Şirkətiniz",
             "links": [
                 {"label": "Xidmətlər", "href": "#services"},
-                {"label": "Haqqımızda", "href": "#about"},
+                {"label": "Marşrutlar", "href": "#routes"},
                 {"label": "Tariflər", "href": "#pricing"},
                 {"label": "Əlaqə", "href": "#contact"},
             ],
@@ -107,6 +150,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
     },
     "hero": {
         "label": "Əsas Başlıq (Hero)",
+        "category": "Əsas",
         "bg_mode": "dark",
         "data": {
             "badge": "Beynəlxalq Yükdaşıma & Lojistika",
@@ -122,6 +166,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
     },
     "stats": {
         "label": "Rəqəmlər & Göstəricilər",
+        "category": "Güvən",
         "bg_mode": "accent",
         "data": {
             "items": [
@@ -134,6 +179,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
     },
     "services": {
         "label": "Xidmətlər Şəbəkəsi",
+        "category": "Məzmun",
         "bg_mode": "light",
         "data": {
             "title": "Xidmətlərimiz",
@@ -146,8 +192,24 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
             ],
         },
     },
+    "routes": {
+        "label": "Marşrutlar & İstiqamətlər",
+        "category": "Lojistika",
+        "bg_mode": "surface",
+        "data": {
+            "title": "Əsas Beynəlxalq Marşrutlarımız",
+            "subtitle": "Həftəlik sabit çıxışlar və zəmanətli tranzit müddətləri",
+            "items": [
+                {"from": "İstanbul", "to": "Bakı", "days": "4–5 gün", "price": "1,650 $-dan", "mode": "FTL / LTL"},
+                {"from": "Frankfurt", "to": "Bakı", "days": "9–11 gün", "price": "3,900 €-dan", "mode": "Avro-TIR"},
+                {"from": "Moskva", "to": "Bakı", "days": "5–6 gün", "price": "2,100 $-dan", "mode": "Ref / Tent"},
+                {"from": "Tbilisi", "to": "Bakı", "days": "1–2 gün", "price": "750 $-dan", "mode": "Ekspress"},
+            ],
+        },
+    },
     "about": {
         "label": "Haqqımızda & Üstünlüklər",
+        "category": "Məzmun",
         "bg_mode": "surface",
         "data": {
             "title": "Niyə bizi seçirlər?",
@@ -160,8 +222,23 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
             "image_url": "",
         },
     },
+    "gallery": {
+        "label": "Şəkil Qalereyası / Avtopark",
+        "category": "Media",
+        "bg_mode": "light",
+        "data": {
+            "title": "Avtoparkımız və İcra Olunan Layihələr",
+            "subtitle": "Müasir Euro-6 dartıcılar, refrijerator qoşqular və terminal əməliyyatları",
+            "items": [
+                {"title": "Euro-6 Tentli TIR", "caption": "86 m³ / 22 ton beynəlxalq reyslər", "image_url": ""},
+                {"title": "Refrijerator (-18°C)", "caption": "Qida və dərman daşımaları", "image_url": ""},
+                {"title": "Bakı Terminal & Anbar", "caption": "Cross-docking və konsolidasiya", "image_url": ""},
+            ],
+        },
+    },
     "pricing": {
         "label": "Tariflər & Paketlər",
+        "category": "Satış",
         "bg_mode": "light",
         "data": {
             "title": "Populyar İstiqamətlər & Paketlər",
@@ -196,6 +273,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
     },
     "testimonials": {
         "label": "Müştəri Rəyləri",
+        "category": "Güvən",
         "bg_mode": "surface",
         "data": {
             "title": "Müştərilərimiz nə deyir?",
@@ -208,6 +286,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
     },
     "faq": {
         "label": "Tez-tez Verilən Suallar (FAQ)",
+        "category": "Məzmun",
         "bg_mode": "light",
         "data": {
             "title": "Tez-tez verilən suallar",
@@ -220,6 +299,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
     },
     "cta_banner": {
         "label": "Çağırış Zolağı (CTA Banner)",
+        "category": "Satış",
         "bg_mode": "dark",
         "data": {
             "title": "Növbəti yükünüzü bu gün planlaşdıraq",
@@ -230,6 +310,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
     },
     "contact_form": {
         "label": "Əlaqə & Qiymət Sorğusu Formu",
+        "category": "Satış",
         "bg_mode": "surface",
         "data": {
             "title": "Bizimlə Əlaqə / Qiymət Sorğusu",
@@ -243,6 +324,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
     },
     "footer": {
         "label": "Alt Hissə (Footer)",
+        "category": "Naviqasiya",
         "bg_mode": "dark",
         "data": {
             "brand": "Şirkətiniz MMC",
@@ -258,9 +340,9 @@ TEMPLATES: list[dict[str, Any]] = [
         "key": "logistics_pro",
         "name": "Lojistika Pro (U YOL Üslubu)",
         "category": "Lojistika & TIR",
-        "description": "Tünd + laym aksentli güclü beynəlxalq yükdaşıma landing page-i (Hero, Rəqəmlər, Xidmətlər, Haqqımızda, Tariflər, FAQ, Canlı Sorğu Formu).",
+        "description": "Tünd + laym aksentli güclü beynəlxalq yükdaşıma landing page-i (Hero, Rəqəmlər, Marşrutlar, Xidmətlər, Tariflər, FAQ, Canlı Sorğu Formu).",
         "theme_key": "uyol_lime",
-        "blocks": ["navbar", "hero", "stats", "services", "about", "pricing", "faq", "cta_banner", "contact_form", "footer"],
+        "blocks": ["navbar", "hero", "stats", "services", "routes", "pricing", "faq", "cta_banner", "contact_form", "footer"],
     },
     {
         "key": "corporate_clean",
@@ -276,15 +358,31 @@ TEMPLATES: list[dict[str, Any]] = [
         "category": "Kargo & E-ticarət",
         "description": "Sürətli kargo, qruppaj və anbar xidmətləri üçün dinamik narıncı-ağ satış səhifəsi.",
         "theme_key": "sunset_express",
-        "blocks": ["navbar", "hero", "stats", "services", "pricing", "testimonials", "cta_banner", "contact_form", "footer"],
+        "blocks": ["navbar", "hero", "stats", "routes", "pricing", "testimonials", "cta_banner", "contact_form", "footer"],
+    },
+    {
+        "key": "emerald_supply",
+        "name": "Yaşıl Təchizat & Refrijerator",
+        "category": "Lojistika & TIR",
+        "description": "Qida, aqro və soyuq zəncir daşımaları üçün zümrüd yaşıl müasir təqdimat səhifəsi.",
+        "theme_key": "emerald_freight",
+        "blocks": ["navbar", "hero", "stats", "services", "about", "gallery", "contact_form", "footer"],
+    },
+    {
+        "key": "luxury_dark",
+        "name": "Premium Dark Studio",
+        "category": "Korporativ",
+        "description": "VIP ekspeditor və holdinq şirkətləri üçün tünd-qızılı yüksək kontrastlı premium dizayn.",
+        "theme_key": "luxury_gold",
+        "blocks": ["navbar", "hero", "stats", "custom_block", "pricing", "cta_banner", "contact_form", "footer"],
     },
     {
         "key": "blank_canvas",
-        "name": "Boş Şablon (Sıfırdan Qur)",
-        "category": "Minimal",
-        "description": "Yalnız Navbar, Hero, Əlaqə Formu və Footer — istədiyiniz blokları özünüz əlavə edin.",
-        "theme_key": "monochrome_studio",
-        "blocks": ["navbar", "hero", "contact_form", "footer"],
+        "name": "Boş Kətan (Sıfırdan Özün Qur)",
+        "category": "Sıfırdan / Minimal",
+        "description": "Tam boş səhifə — istədiyiniz hazır blokları və ya öz sıfırdan dizayn etdiyiniz özəl blokları azad şəkildə əlavə edin.",
+        "theme_key": "uyol_lime",
+        "blocks": [],
     },
 ]
 
@@ -300,10 +398,29 @@ def build_site_from_template(template_key: str, brand_title: str) -> tuple[dict[
     tpl = next((t for t in TEMPLATES if t["key"] == template_key), TEMPLATES[0])
     theme = get_theme_by_key(tpl["theme_key"])
     sections: list[dict[str, Any]] = []
-    for btype in tpl["blocks"]:
-        bp = BLOCK_BLUEPRINTS[btype]
+    for bk in tpl["blocks"]:
+        bp = BLOCK_BLUEPRINTS.get(bk)
+        if not bp:
+            continue
         data = deepcopy(bp["data"])
-        if btype in ("navbar", "footer"):
-            data["brand"] = brand_title
-        sections.append(_blk(btype, bp["bg_mode"], data))
+        if bk in ("navbar", "footer"):
+            data["brand"] = brand_title or data.get("brand", "Şirkətiniz")
+        if bk == "hero" and brand_title:
+            data["badge"] = f"{brand_title} · {data.get('badge', '')}".strip(" ·")
+        sections.append(_blk(bk, bp["bg_mode"], data))
     return theme, sections
+
+
+def build_templates_with_previews() -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for tpl in TEMPLATES:
+        p_theme, p_sections = build_site_from_template(tpl["key"], tpl["name"].split("(")[0].strip())
+        out.append(
+            {
+                **tpl,
+                "preview_theme": p_theme,
+                "preview_sections": p_sections[:4],  # fast visual miniature preview (Navbar + Hero + Stats/Services)
+                "full_preview_sections": p_sections,
+            }
+        )
+    return out

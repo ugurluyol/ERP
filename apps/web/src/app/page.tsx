@@ -61,6 +61,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Wand2,
   Warehouse,
   X,
 } from "lucide-react";
@@ -248,7 +249,7 @@ export default function UYolErpPlatformApp() {
                   : first === "maru"
                     ? "home"
                     : first === "webpage"
-                      ? "sites"
+                      ? "dashboard"
                       : "dashboard"
         );
       }
@@ -470,10 +471,12 @@ export default function UYolErpPlatformApp() {
     { id: "soraqca", label: "Soraqçalar", icon: Settings2 },
   ];
 
-  // Servis 10: Web Page (:8010) — Sürətli Landing Page Dizayn Studiyası
+  // Servis 10: Web Page (:8010) — Landing Page Dashboard, Visual Templates, Custom Block Studio & Image/Figma Generator
   const webpageTabs = [
-    { id: "sites", label: "Səhifələrim & Şablonlar", icon: LayoutTemplate },
+    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { id: "sites", label: "Şablonlar & Səhifələrim", icon: LayoutTemplate },
     { id: "builder", label: "Dizayn Studiyası", icon: Sparkles },
+    { id: "ai_import", label: "Şəkil / Figma → Sayt", icon: Wand2 },
     { id: "leads", label: "Gələn Müraciətlər", icon: Inbox },
   ];
 
@@ -540,7 +543,7 @@ export default function UYolErpPlatformApp() {
                     : activeService === "email"
                       ? `Korporativ E-mail · ${emailTabs.find((t) => t.id === activeTab)?.label || "Poçt Qutusu"}`
                       : activeService === "webpage"
-                        ? `Web Page · ${webpageTabs.find((t) => t.id === activeTab)?.label || "Səhifələrim"}`
+                        ? `Web Page · ${webpageTabs.find((t) => t.id === activeTab)?.label || "Dashboard"}`
                         : activeService === "maru"
                           ? `Maru · ${maruTabs.find((t) => t.id === activeTab)?.label || "Ana səhifə"}`
                           : `${selectedPlannedSvc?.order}. ${selectedPlannedSvc?.name}`;

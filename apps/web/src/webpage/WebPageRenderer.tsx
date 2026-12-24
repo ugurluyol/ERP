@@ -1,7 +1,25 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, ChevronDown, Globe2, Mail, MapPin, Phone, Shield, Truck, Warehouse } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  CheckCircle2,
+  ChevronDown,
+  Copy,
+  Eye,
+  EyeOff,
+  Globe2,
+  Image as ImageIcon,
+  Mail,
+  MapPin,
+  Phone,
+  Shield,
+  Trash2,
+  Truck,
+  Warehouse,
+} from "lucide-react";
 
 export interface WebPageTheme {
   primary_color?: string;
@@ -11,6 +29,8 @@ export interface WebPageTheme {
   surface_color?: string;
   text_color?: string;
   muted_color?: string;
+  heading_font?: string;
+  body_font?: string;
   button_radius?: string;
 }
 
@@ -28,6 +48,10 @@ interface RendererProps {
   editable?: boolean;
   selectedSectionId?: string | null;
   onSelectSection?: (id: string) => void;
+  onMoveSection?: (idx: number, dir: -1 | 1) => void;
+  onDuplicateSection?: (id: string) => void;
+  onToggleSectionVisibility?: (id: string) => void;
+  onDeleteSection?: (id: string) => void;
   onSubmitLead?: (payload: {
     full_name: string;
     company_name: string;
@@ -52,6 +76,10 @@ export function WebPageRenderer({
   editable = false,
   selectedSectionId = null,
   onSelectSection,
+  onMoveSection,
+  onDuplicateSection,
+  onToggleSectionVisibility,
+  onDeleteSection,
   onSubmitLead,
 }: RendererProps) {
   const primary = theme?.primary_color || "#1E1E1E";
@@ -62,6 +90,7 @@ export function WebPageRenderer({
   const text = theme?.text_color || "#1E1E1E";
   const muted = theme?.muted_color || "#6B7280";
   const radius = theme?.button_radius || "12px";
+  const bodyFont = theme?.body_font ? `'${theme.body_font}', system-ui, sans-serif` : undefined;
 
   const [openFaq, setOpenFaq] = useState<string | null>(null);
   const [leadName, setLeadName] = useState("");
@@ -111,10 +140,10 @@ export function WebPageRenderer({
   };
 
   return (
-    <div style={{ backgroundColor: bg, color: text }} className="min-h-full font-sans antialiased">
+    <div style={{ backgroundColor: bg, color: text, fontFamily: bodyFont }} className="min-h-full font-sans antialiased">
       {sections
         .filter((s) => editable || s.visible !== false)
-        .map((sec) => {
+        .map((sec, idx, arr) => {
           const d = sec.data || {};
           const mode = sec.bg_mode || "light";
           const isSelected = editable && selectedSectionId === sec.id;
@@ -126,9 +155,9 @@ export function WebPageRenderer({
                   e.stopPropagation();
                   onSelectSection?.(sec.id);
                 },
-                className: `relative transition-all cursor-pointer ${
-                  isSelected ? "ring-4 ring-[#DDF32C] ring-inset z-10" : "hover:ring-2 hover:ring-[#1E1E1E]/30 hover:ring-inset"
-                } ${isHidden ? "opacity-40" : ""}`,
+                className: `group relative transition-all cursor-pointer ${
+                  isSelected ? "ring-4 ring-[#DDF32C] ring-inset z-10" : "hover:ring-2 hover:ring-[#1E1E1E]/35 hover:ring-inset"
+                } ${isHidden ? "opacity-45" : ""}`,
               }
             : { className: "relative" };
 
@@ -136,11 +165,68 @@ export function WebPageRenderer({
             <div key={sec.id} style={sectionBg(mode)} {...wrapProps}>
               {editable && (
                 <div
-                  className={`absolute top-2 right-2 z-20 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide ${
-                    isSelected ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-black/60 text-white"
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute top-2.5 right-2.5 z-20 flex items-center gap-1 rounded-full px-2 py-1 shadow-md transition-opacity ${
+                    isSelected
+                      ? "bg-[#1E1E1E] text-[#DDF32C] opacity-100"
+                      : "bg-[#1E1E1E]/85 text-white opacity-0 group-hover:opacity-100"
                   }`}
                 >
-                  {sec.type} {isHidden ? "(Gizli)" : ""}
+                  <span className="px-1.5 text-[10px] font-bold uppercase tracking-wide">
+                    {sec.type === "custom_block" ? d.name || "Özəl Blok" : sec.type} {isHidden ? "(Gizli)" : ""}
+                  </span>
+                  {onMoveSection && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => onMoveSection(idx, -1)}
+                        className="p-1 rounded-full hover:bg-white/15 disabled:opacity-30 cursor-pointer"
+                        title="Yuxarı qaldır"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === arr.length - 1}
+                        onClick={() => onMoveSection(idx, 1)}
+                        className="p-1 rounded-full hover:bg-white/15 disabled:opacity-30 cursor-pointer"
+                        title="Aşağı endir"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                    </>
+                  )}
+                  {onDuplicateSection && (
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateSection(sec.id)}
+                      className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+                      title="Kopyala"
+                    >
+                      <Copy className="w-3 h-3" />
+                    </button>
+                  )}
+                  {onToggleSectionVisibility && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleSectionVisibility(sec.id)}
+                      className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+                      title={isHidden ? "Göstər" : "Gizlət"}
+                    >
+                      {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    </button>
+                  )}
+                  {onDeleteSection && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSection(sec.id)}
+                      className="p-1 rounded-full hover:bg-red-500/30 text-red-300 cursor-pointer"
+                      title="Sil"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -488,6 +574,226 @@ export function WebPageRenderer({
                   </div>
                 </section>
               )}
+
+              {/* ROUTES */}
+              {sec.type === "routes" && (
+                <section id="routes" className="max-w-6xl mx-auto px-5 py-16 space-y-8">
+                  <div className="max-w-2xl">
+                    <h2 className="text-2xl sm:text-3xl font-extrabold">{d.title || "Əsas Marşrutlarımız"}</h2>
+                    {d.subtitle && <p style={{ color: subColor(mode) }} className="mt-2 text-sm">{d.subtitle}</p>}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {(d.items || []).map((it: any, i: number) => (
+                      <div
+                        key={i}
+                        style={{ backgroundColor: bg, color: text }}
+                        className="p-5 rounded-2xl border border-black/10 flex items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 font-extrabold text-base">
+                            <span>{it.from}</span>
+                            <ArrowRight className="w-4 h-4 opacity-60" />
+                            <span>{it.to}</span>
+                          </div>
+                          <div style={{ color: muted }} className="text-xs font-semibold">
+                            {it.days} · {it.mode}
+                          </div>
+                        </div>
+                        <div
+                          style={{ backgroundColor: accent, color: accentText, borderRadius: radius }}
+                          className="px-3.5 py-2 text-xs font-extrabold whitespace-nowrap"
+                        >
+                          {it.price}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* GALLERY */}
+              {sec.type === "gallery" && (
+                <section className="max-w-6xl mx-auto px-5 py-16 space-y-8">
+                  <div className="max-w-2xl">
+                    <h2 className="text-2xl sm:text-3xl font-extrabold">{d.title || "Qalereya"}</h2>
+                    {d.subtitle && <p style={{ color: subColor(mode) }} className="mt-2 text-sm">{d.subtitle}</p>}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                    {(d.items || []).map((it: any, i: number) => (
+                      <div
+                        key={i}
+                        style={{ backgroundColor: surface, color: text }}
+                        className="rounded-2xl border border-black/10 overflow-hidden"
+                      >
+                        {it.image_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={it.image_url} alt={it.title || "Gallery"} className="w-full h-48 object-cover" />
+                        ) : (
+                          <div
+                            style={{ backgroundColor: primary }}
+                            className="w-full h-44 flex flex-col items-center justify-center gap-1.5 text-white/60"
+                          >
+                            <ImageIcon className="w-7 h-7" style={{ color: accent }} />
+                            <span className="text-[11px] font-semibold">Şəkil əlavə edin</span>
+                          </div>
+                        )}
+                        <div className="p-4">
+                          <div className="font-extrabold text-sm">{it.title}</div>
+                          <div style={{ color: muted }} className="text-xs mt-1">{it.caption}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* CUSTOM BLOCK (USER-DESIGNED FROM SCRATCH) */}
+              {sec.type === "custom_block" && (() => {
+                const padCls = d.padding_y === "sm" ? "py-10" : d.padding_y === "lg" ? "py-24" : "py-16";
+                const alignCls = d.align === "center" ? "text-center items-center" : d.align === "right" ? "text-right items-end" : "text-left items-start";
+                const customStyle: React.CSSProperties = {
+                  ...(d.bg_color ? { backgroundColor: d.bg_color } : {}),
+                  ...(d.text_color ? { color: d.text_color } : {}),
+                };
+                const blkAccent = d.accent_color || accent;
+                const layout = d.layout || "split_right";
+
+                if (layout === "html_css") {
+                  return (
+                    <section style={customStyle} className={`max-w-6xl mx-auto px-5 ${padCls}`}>
+                      {d.custom_html ? (
+                        <div dangerouslySetInnerHTML={{ __html: d.custom_html }} />
+                      ) : (
+                        <div className="p-8 rounded-2xl border-2 border-dashed border-current/25 text-center text-sm opacity-75">
+                          Sağ paneldən öz HTML / CSS kodunuzu yazaraq istənilən fərdi bloku yaradın.
+                        </div>
+                      )}
+                    </section>
+                  );
+                }
+
+                const textCol = (
+                  <div className={`flex flex-col gap-3.5 ${alignCls}`}>
+                    {d.badge && (
+                      <span
+                        style={{ backgroundColor: blkAccent, color: accentText }}
+                        className="inline-block px-3 py-1 rounded-full text-xs font-extrabold"
+                      >
+                        {d.badge}
+                      </span>
+                    )}
+                    {d.title && <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">{d.title}</h2>}
+                    {d.subtitle && <p className="text-sm sm:text-base opacity-80 leading-relaxed max-w-2xl">{d.subtitle}</p>}
+                    {d.body && <p className="text-sm opacity-85 leading-relaxed max-w-2xl whitespace-pre-line">{d.body}</p>}
+                    {(d.buttons || []).length > 0 && (
+                      <div className="flex flex-wrap gap-2.5 pt-1">
+                        {(d.buttons || []).map((b: any, bi: number) => (
+                          <a
+                            key={bi}
+                            href={editable ? undefined : b.href || "#contact"}
+                            style={
+                              b.style === "outline"
+                                ? { borderRadius: radius }
+                                : { backgroundColor: blkAccent, color: accentText, borderRadius: radius }
+                            }
+                            className={`px-5 py-3 text-xs sm:text-sm font-extrabold ${
+                              b.style === "outline" ? "border border-current" : ""
+                            }`}
+                          >
+                            {b.label || "Düymə"}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+
+                const mediaCol = d.image_url ? (
+                  <div className="rounded-2xl overflow-hidden border border-black/10 shadow-lg">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={d.image_url} alt={d.title || "Custom"} className="w-full h-72 object-cover" />
+                  </div>
+                ) : (
+                  <div
+                    style={{ backgroundColor: primary }}
+                    className="rounded-2xl h-64 flex flex-col items-center justify-center gap-2 text-white/70 border border-white/10"
+                  >
+                    <ImageIcon className="w-8 h-8" style={{ color: blkAccent }} />
+                    <span className="text-xs font-semibold">Sağ paneldən şəkil yükləyin və ya URL daxil edin</span>
+                  </div>
+                );
+
+                return (
+                  <section style={customStyle} className={padCls}>
+                    <div className="max-w-6xl mx-auto px-5 space-y-8">
+                      {layout === "split_right" ? (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
+                          {textCol}
+                          {mediaCol}
+                        </div>
+                      ) : layout === "split_left" ? (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
+                          {mediaCol}
+                          {textCol}
+                        </div>
+                      ) : layout === "banner" ? (
+                        <div
+                          style={{ backgroundColor: d.bg_color || primary, color: d.text_color || "#FFFFFF" }}
+                          className="p-8 sm:p-12 rounded-3xl flex flex-col md:flex-row items-center justify-between gap-6"
+                        >
+                          <div className="space-y-2 max-w-2xl">
+                            {d.badge && (
+                              <span style={{ backgroundColor: blkAccent, color: accentText }} className="inline-block px-3 py-0.5 rounded-full text-xs font-extrabold">
+                                {d.badge}
+                              </span>
+                            )}
+                            <h2 className="text-2xl sm:text-3xl font-extrabold">{d.title}</h2>
+                            <p className="text-sm opacity-80">{d.subtitle}</p>
+                          </div>
+                          <div className="flex flex-wrap gap-2.5 shrink-0">
+                            {(d.buttons || []).map((b: any, bi: number) => (
+                              <a
+                                key={bi}
+                                href={editable ? undefined : b.href || "#contact"}
+                                style={{ backgroundColor: blkAccent, color: accentText, borderRadius: radius }}
+                                className="px-6 py-3.5 text-sm font-extrabold"
+                              >
+                                {b.label || "Başla"}
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {textCol}
+                          {(layout === "cards_2" || layout === "cards_3") && (d.items || []).length > 0 && (
+                            <div className={`grid grid-cols-1 ${layout === "cards_2" ? "md:grid-cols-2" : "md:grid-cols-3"} gap-5`}>
+                              {(d.items || []).map((it: any, ii: number) => (
+                                <div
+                                  key={ii}
+                                  style={{ backgroundColor: surface, color: text }}
+                                  className="p-5 rounded-2xl border border-black/10 space-y-2"
+                                >
+                                  {it.tag && (
+                                    <span
+                                      style={{ backgroundColor: blkAccent, color: accentText }}
+                                      className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-extrabold"
+                                    >
+                                      {it.tag}
+                                    </span>
+                                  )}
+                                  <h3 className="text-base font-extrabold">{it.title}</h3>
+                                  <p style={{ color: muted }} className="text-xs sm:text-sm leading-relaxed">{it.desc}</p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </section>
+                );
+              })()}
 
               {/* FOOTER */}
               {sec.type === "footer" && (

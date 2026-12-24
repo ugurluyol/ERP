@@ -79,6 +79,65 @@ def render_standalone_html(site: dict[str, Any], lead_endpoint_url: str = "") ->
                 f'<h2>{_e(d.get("title"))}</h2><p class="sub">{_e(d.get("body"))}</p>'
                 f'<ul class="buls">{buls}</ul></div></section>'
             )
+        elif t == "routes":
+            cards = "".join(
+                f'<div class="card"><h3>{_e(i.get("from"))} → {_e(i.get("to"))}</h3>'
+                f'<div class="price">{_e(i.get("price"))}</div><div class="per">{_e(i.get("days"))} · {_e(i.get("mode"))}</div></div>'
+                for i in (d.get("items") or [])
+            )
+            blocks_html.append(
+                f'<section id="routes" class="{cls}"><div class="wrap">'
+                f'<h2>{_e(d.get("title"))}</h2><p class="sub">{_e(d.get("subtitle"))}</p>'
+                f'<div class="grid2">{cards}</div></div></section>'
+            )
+        elif t == "gallery":
+            gal_cards = []
+            for i in (d.get("items") or []):
+                img_u = i.get("image_url")
+                img_tag = (
+                    f'<img src="{_e(img_u)}" style="width:100%;height:180px;object-fit:cover;border-radius:10px;margin-bottom:10px">'
+                    if img_u
+                    else ""
+                )
+                gal_cards.append(f'<div class="card">{img_tag}<h3>{_e(i.get("title"))}</h3><p>{_e(i.get("caption"))}</p></div>')
+            blocks_html.append(
+                f'<section class="{cls}"><div class="wrap"><h2>{_e(d.get("title"))}</h2>'
+                f'<p class="sub">{_e(d.get("subtitle"))}</p><div class="grid3">{"".join(gal_cards)}</div></div></section>'
+            )
+        elif t == "custom_block":
+            style_parts = []
+            if d.get("bg_color"):
+                style_parts.append(f"background:{_e(d.get('bg_color'))}")
+            if d.get("text_color"):
+                style_parts.append(f"color:{_e(d.get('text_color'))}")
+            st_attr = f' style="{";".join(style_parts)}"' if style_parts else ""
+            if d.get("layout") == "html_css" and d.get("custom_html"):
+                blocks_html.append(f'<section class="{cls}"{st_attr}><div class="wrap">{d.get("custom_html")}</div></section>')
+            else:
+                btns = "".join(
+                    f'<a class="btn {"ghost" if b.get("style") == "outline" else ""}" href="{_e(b.get("href", "#contact"))}">{_e(b.get("label"))}</a>'
+                    for b in (d.get("buttons") or [])
+                )
+                items_html = ""
+                if d.get("layout") in ("cards_2", "cards_3") and d.get("items"):
+                    grid_cls = "grid2" if d.get("layout") == "cards_2" else "grid3"
+                    items_html = f'<div class="{grid_cls}">' + "".join(
+                        f'<div class="card"><div class="per">{_e(it.get("tag"))}</div><h3>{_e(it.get("title"))}</h3><p>{_e(it.get("desc"))}</p></div>'
+                        for it in (d.get("items") or [])
+                    ) + "</div>"
+                img_html = (
+                    f'<img src="{_e(d.get("image_url"))}" style="width:100%;max-height:360px;object-fit:cover;border-radius:14px;margin-top:16px">'
+                    if d.get("image_url")
+                    else ""
+                )
+                badge_html = f'<div class="badge">{_e(d.get("badge"))}</div>' if d.get("badge") else ""
+                body_html = f'<p>{_e(d.get("body"))}</p>' if d.get("body") else ""
+                actions_html = f'<div class="actions">{btns}</div>' if btns else ""
+                blocks_html.append(
+                    f'<section class="{cls}"{st_attr}><div class="wrap">'
+                    f'{badge_html}<h2>{_e(d.get("title"))}</h2><p class="sub">{_e(d.get("subtitle"))}</p>'
+                    f'{body_html}{img_html}{items_html}{actions_html}</div></section>'
+                )
         elif t == "pricing":
             plans = "".join(
                 f'<div class="card {"feat" if p.get("featured") else ""}">'
