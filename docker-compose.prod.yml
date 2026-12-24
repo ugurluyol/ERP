@@ -1,4 +1,4 @@
-# U YOL Logistics ERP — Production Docker Compose (Single Hostname: APP_HOST, e.g. erp.uyol.app)
+# U YOL Logistics ERP — Production Docker Compose (Single Hostname: APP_HOST, e.g. logistics.uyol.app)
 # 8 isolated microservices + Next.js standalone + PostgreSQL 16 + Caddy standard automatic HTTPS.
 # Refuses to start if POSTGRES_PASSWORD or APP_HOST is missing.
 

@@ -187,7 +187,7 @@ load_env_file() {
     die "POSTGRES_PASSWORD is empty in $ENV_FILE. Refusing to continue."
   fi
   if [[ -z "${APP_HOST:-}" ]]; then
-    die "APP_HOST is empty in $ENV_FILE (e.g. APP_HOST=erp.uyol.app). Refusing to continue."
+    die "APP_HOST is empty in $ENV_FILE (e.g. APP_HOST=logistics.uyol.app). Refusing to continue."
   fi
 }
 

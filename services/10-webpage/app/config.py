@@ -17,7 +17,7 @@ class WebPageServiceConfig(BaseSettings):
     database_url: str = f"sqlite+aiosqlite:///{(SERVICE_DIR / 'webpage_service.db').as_posix()}"
     default_tenant_id: str = "uyol-tenant-01"
     admin_service_url: str = "http://127.0.0.1:8000"
-    public_base_url: str = "https://erp.uyol.app"
+    public_base_url: str = "https://logistics.uyol.app"
 
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000", "*"]
 

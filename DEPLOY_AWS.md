@@ -1,9 +1,9 @@
 # U YOL ERP — AWS EC2 Manual Deploy, Rollback və Backup Bələdçisi (Tək Hostname: `APP_HOST`)
 
-Bu sənəd **U YOL ERP** platformasının (8 mikroservis + Next.js Frontend + PostgreSQL 16 + Caddy standart avtomatik HTTPS) tək bir **AWS EC2** serverində və **tək bir domen/hostname** (`APP_HOST`, məsələn `erp.uyol.app`) üzərindən təhlükəsiz, təkrarlanabilir manual deploy prosesini təsvir edir.
+Bu sənəd **U YOL ERP** platformasının (mikroservislər + Next.js Frontend + PostgreSQL 16 + Caddy standart avtomatik HTTPS) tək bir **AWS EC2** serverində və **tək bir domen/hostname** (`APP_HOST`, məsələn `logistics.uyol.app`) üzərindən təhlükəsiz, təkrarlanabilir manual deploy prosesini təsvir edir.
 
 > **Vacib Qaydalar:**
-> - **Subdomain və Wildcard DNS yoxdur:** Bütün ERP və bütün şirkətlər yalnız `https://<APP_HOST>` (məs: `https://erp.uyol.app`) üzərindən işləyir.
+> - **Subdomain və Wildcard DNS yoxdur:** Bütün ERP və bütün şirkətlər yalnız `https://<APP_HOST>` (məs: `https://logistics.uyol.app`) üzərindən işləyir.
 > - **`uyol.app` və `api.uyol.app` domenlərinə toxunmayın** — onlar digər layihələrə aiddir.
 > - **Təhlükəsizlik modeli:** GitHub Actions (`.github/workflows/deploy.yml`) **yalnız Docker image-lərini build edib GHCR-ə (`ghcr.io/ugurluyol/erp-*`) push edir**. GitHub-da heç bir `EC2_SSH_KEY` və ya AWS açarı saxlanılmır — serverdə bütün yenilənmələri özünüz yoxladıqdan sonra `./scripts/deploy.sh` ilə icra edirsiniz.
 
@@ -45,9 +45,9 @@ Domen DNS panelinizdə (Route 53, Cloudflare, Namecheap və s.) **yalnız 1 əd�
 
 | Type | Name | Value | Cloudflare istifadə edirsinizsə |
 |---|---|---|---|
-| `A` | `erp` (`erp.uyol.app`) | `<EC2_ELASTIC_IP>` | **DNS Only** (boz bulud — Caddy özü Let's Encrypt HTTPS verir) |
+| `A` | `logistics` (`logistics.uyol.app`) | `<EC2_ELASTIC_IP>` | **DNS Only** (boz bulud — Caddy özü Let's Encrypt HTTPS verir) |
 
-Caddy `{$APP_HOST}` üçün standart avtomatik HTTPS sertifikatı alır (on-demand TLS yoxdur, `admin-service`-dən asılı deyil) və `http://erp.uyol.app` sorğularını avtomatik `https://erp.uyol.app` ünvanına yönləndirir.
+Caddy `{$APP_HOST}` üçün standart avtomatik HTTPS sertifikatı alır (on-demand TLS yoxdur, `admin-service`-dən asılı deyil) və `http://logistics.uyol.app` sorğularını avtomatik `https://logistics.uyol.app` ünvanına yönləndirir.
 
 ---
 
@@ -57,7 +57,7 @@ Caddy `{$APP_HOST}` üçün standart avtomatik HTTPS sertifikatı alır (on-dema
 `apps/web` image-ində `NEXT_PUBLIC_*` dəyişənləri **Docker build zamanı** JS fayllarına yazılır (bake olunur):
 1. GitHub → **Settings → Secrets and variables → Actions → Variables → New repository variable**:
    - Name: `APP_HOST`
-   - Value: `erp.uyol.app` *(fərqli domen seçsəniz onu yazın; default `erp.uyol.app`-dır)*
+   - Value: `logistics.uyol.app` *(fərqli domen seçsəniz onu yazın; default `logistics.uyol.app`-dır)*
 2. **Diqqət:** Gələcəkdə `APP_HOST` domenini dəyişsəniz, yalnız `.env.prod` faylını dəyişmək kifayət deyil — **`web` image-ini yenidən build etməlisiniz** (GitHub Actions-da `APP_HOST` variable-ını yeniləyib workflow-nu işə salın, yaxud serverdə `./scripts/deploy.sh --build deploy web` icra edin).
 
 ### B. GHCR (GitHub Container Registry) Girişi
@@ -81,7 +81,7 @@ CI bütün image-ləri `ghcr.io/ugurluyol/erp-<servis>:<git-sha>` ünvanına pus
 
 ```bash
 cd /opt/uyol-erp
-nano .env.prod   # APP_HOST=erp.uyol.app, ACME_EMAIL, istəyə görə GHCR_TOKEN və S3_BACKUP_BUCKET
+nano .env.prod   # APP_HOST=logistics.uyol.app, ACME_EMAIL, istəyə görə GHCR_TOKEN və S3_BACKUP_BUCKET
 ```
 
 Əvvəlcə dry-run ilə nə baş verəcəyini görün, sonra ilk deploy-u icra edin:
@@ -95,7 +95,7 @@ nano .env.prod   # APP_HOST=erp.uyol.app, ACME_EMAIL, istəyə görə GHCR_TOKEN
 
 ### İlk Deploy-dan Dərhal Sonra Təhlükəsizlik Addımı!
 `services/00-admin/app/main.py` hazırda boş bazada README-dəki test hesablarını (`admin@uyol.az`, `elshan@uyol.az`, `kamran@uyol.az`, `aynura@uyol.az`, `nigar@uyol.az`) yaradır. Sistem qalxan kimi:
-1. `https://erp.uyol.app/login` ünvanına `admin@uyol.az` ilə daxil olub **0. Admin → Hesablar & Rollar → Mənim Hesabım → Şifrəni Dəyişdir** bölməsindən şifrəni dərhal dəyişin.
+1. `https://logistics.uyol.app/login` ünvanına `admin@uyol.az` ilə daxil olub **0. Admin → Hesablar & Rollar → Mənim Hesabım → Şifrəni Dəyişdir** bölməsindən şifrəni dərhal dəyişin.
 2. Demo hesabları (`elshan@uyol.az`, `kamran@uyol.az`, `aynura@uyol.az`, `nigar@uyol.az`) silin və ya deaktiv edin.
 
 ---

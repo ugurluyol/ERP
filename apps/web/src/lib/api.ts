@@ -1,6 +1,6 @@
 const USE_GATEWAY = process.env.NEXT_PUBLIC_USE_GATEWAY === "true";
 
-export const APP_HOST = process.env.NEXT_PUBLIC_APP_HOST || "erp.uyol.app";
+export const APP_HOST = process.env.NEXT_PUBLIC_APP_HOST || "logistics.uyol.app";
 export const ADMIN_API_BASE = process.env.NEXT_PUBLIC_ADMIN_API_URL || (USE_GATEWAY ? "/svc/admin" : "http://127.0.0.1:8000");
 export const API_BASE = process.env.NEXT_PUBLIC_LOGISTICS_API_URL || (USE_GATEWAY ? "/svc/logistics" : "http://127.0.0.1:8001");
 export const TASKS_API_BASE = process.env.NEXT_PUBLIC_TASKS_API_URL || (USE_GATEWAY ? "/svc/tasks" : "http://127.0.0.1:8002");

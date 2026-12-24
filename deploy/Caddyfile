@@ -1,5 +1,5 @@
 {
-	# Standard automatic HTTPS for a single hostname ({$APP_HOST}, e.g. erp.uyol.app).
+	# Standard automatic HTTPS for a single hostname ({$APP_HOST}, e.g. logistics.uyol.app).
 	# No wildcard DNS, no on_demand_tls, and no dependency on admin-service for certificate issuance.
 	email {$ACME_EMAIL:admin@uyol.app}
 }

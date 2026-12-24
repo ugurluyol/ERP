@@ -6,7 +6,7 @@
 
 ## 1. Platformaya Giriş
 
-- **Ünvan:** `https://erp.uyol.app/login`
+- **Ünvan:** `https://logistics.uyol.app/login`
 - **Giriş üsulu:** **U YOL Mərkəzi Hesab (`accounts.uyol.app` v2.0)** e-poçtunuz, istifadəçi adınız və ya telefon nömrəniz + şifrənizlə (aktivdirsə 2FA/MFA kodu ilə) daxil olursunuz. Yalnız **`ERP_BUSINESS_ADMIN`** və **`ERP_USER`** rolları ERP-yə daxil ola bilər.
 - **Hesab yaratma qaydası:**
   - Platformada açıq qeydiyyat yoxdur.
