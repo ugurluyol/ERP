@@ -24,6 +24,7 @@ from app.auth_security import (
 from app.central_account_client import central_account_client, map_central_account_to_erp
 from app.config import config
 from uyol_sdk.service_licenses import (
+    ERP_SERVICES_MANIFEST,
     LICENSED_ERP_SERVICES,
     evaluate_service_licenses,
     fetch_tenant_business_admin_metadata,
@@ -44,18 +45,8 @@ from app.models import (
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth: Login, Logout, Dəvət Linkləri, Rollar & Hesablar"])
 
 ALL_ERP_SERVICES = [
-    {"id": "admin", "label": "0. Admin & Hesablar"},
-    {"id": "logistics", "label": "1. Lojistika"},
-    {"id": "tasks", "label": "2. Tapşırıqlar & Çat"},
-    {"id": "finance", "label": "3. Maliyyə (1C)"},
-    {"id": "hr", "label": "4. İnsan Resursları"},
-    {"id": "crm", "label": "5. CRM & Sosial Media"},
-    {"id": "legal", "label": "6. Hüquq & Gömrük"},
-    {"id": "analytics", "label": "7. Statistika & BI"},
-    {"id": "email", "label": "8. E-mail (mail.uyol.app)"},
-    {"id": "road", "label": "9. Road (Situasiya Reysləri)"},
-    {"id": "webpage", "label": "10. Web Page (Landing Builder)"},
-    {"id": "maru", "label": "11. Maru (Reys & Lojistika)"},
+    {"id": s["id"], "label": f"{s['order']}. {s['name']}"}
+    for s in ERP_SERVICES_MANIFEST
 ]
 ALL_SERVICE_IDS = [s["id"] for s in ALL_ERP_SERVICES]
 

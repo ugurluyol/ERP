@@ -339,6 +339,9 @@ services:
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
       PUBLIC_BASE_URL: https://${APP_HOST:?APP_HOST must be set in .env.prod}
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
     volumes:
       - webpage_storage:/app/service/storage
     depends_on:

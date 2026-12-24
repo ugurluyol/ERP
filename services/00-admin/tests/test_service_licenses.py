@@ -258,11 +258,22 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             assert d["service_licenses"]["hr"]["enabled"] is False
             owner_tok = d["access_token"]
 
-            # 2. GET /api/v1/auth/me exposes allowed_services + service_licenses
+            # 2. GET /api/v1/auth/me exposes allowed_services + service_licenses (dynamically matching LICENSED_ERP_SERVICES)
+            from uyol_sdk.service_licenses import LICENSED_ERP_SERVICES
+
             r_me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {owner_tok}"})
             assert r_me.status_code == 200
             assert r_me.json()["allowed_services"] == ["admin", "logistics"]
-            assert len(r_me.json()["service_licenses"]) == 10
+            assert len(r_me.json()["service_licenses"]) == len(LICENSED_ERP_SERVICES)
+            assert "maru" in r_me.json()["service_licenses"]
+            assert "webpage" in r_me.json()["service_licenses"]
+
+            # 2b. Service Discovery endpoint returns all ERP services dynamically (for admin.uyol.app)
+            r_disc = await client.get("/api/v1/platform/services")
+            assert r_disc.status_code == 200
+            disc_ids = [s["id"] for s in r_disc.json()["services"]]
+            assert disc_ids == LICENSED_ERP_SERVICES
+            assert r_disc.headers.get("access-control-allow-origin") == "*"
 
             # 3. Webhook POST /api/v1/webhooks/accounts (`account.updated`) grants `finance` immediately!
             r_wh = await client.post(
@@ -302,9 +313,9 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             assert "finance" in r_sup.json()["allowed_services"]
             assert "hr" in r_sup.json()["allowed_services"]
             assert "road" in r_sup.json()["allowed_services"]
-
+            assert "maru" in r_sup.json()["allowed_services"]
+    finally:
         app.dependency_overrides.clear()
         await engine.dispose()
-    finally:
         if os.path.exists(tmp.name):
             os.remove(tmp.name)

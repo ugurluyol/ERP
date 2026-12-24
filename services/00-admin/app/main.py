@@ -30,7 +30,7 @@ from app.models import AdminAuditLog, AdminCompanyConfig, AdminCurrency
 from uyol_sdk.currency import SUPPORTED_CURRENCIES, currency_service
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
-from uyol_sdk.service_licenses import attach_service_license_guard
+from uyol_sdk.service_licenses import ERP_SERVICES_MANIFEST, attach_service_license_guard
 
 ADMIN_ENTITY_TABLES = {
     "admin_currencies": "admin_currencies",
@@ -164,6 +164,7 @@ attach_service_license_guard(
         "/api/v1/auth/",
         "/api/v1/notifications/",
         "/api/v1/webhooks/",
+        "/api/v1/platform/services",
         "/api/v1/admin/balance",
         "/api/v1/admin/logs/ingest",
         "/api/v1/admin/config",
@@ -244,6 +245,27 @@ async def health():
         "port": config.port,
         "currency_live": currency_service.snapshot()["is_live"],
     }
+
+
+@app.get("/api/v1/platform/services", tags=["Platform: Service Discovery"])
+async def get_platform_services_manifest():
+    """
+    Canonical machine-readable catalog of all ERP services (Single Source of Truth).
+    Consumed by UYOL Main Admin Panel (`admin.uyol.app`) to auto-discover new ERP services
+    without hardcoding service lists.
+    """
+    return JSONResponse(
+        content={
+            "platform": "U YOL ERP",
+            "version": config.service_version,
+            "total": len(ERP_SERVICES_MANIFEST),
+            "services": ERP_SERVICES_MANIFEST,
+        },
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "public, max-age=60",
+        },
+    )
 
 
 @app.get("/api/v1/admin/config", tags=["Admin: Config"])
