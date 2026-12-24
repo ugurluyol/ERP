@@ -34,9 +34,9 @@ import {
   Bell,
 } from "lucide-react";
 import {
-  ERP_SERVICES_CATALOG,
   ErpServiceCatalogItem,
-  SERVICE_CATEGORIES,
+  MARKETPLACE_CATEGORIES,
+  MARKETPLACE_SERVICES_CATALOG,
   ServiceCategory,
   getServiceCatalogItem,
 } from "./servicesCatalogData";
@@ -49,6 +49,8 @@ interface LicenseRecord {
   durationMonths?: number;
   daysLeft?: number | null;
   expired?: boolean;
+  mandatory?: boolean;
+  ownerOnly?: boolean;
 }
 
 interface ServicesMarketplaceViewProps {
@@ -96,18 +98,20 @@ export function ServicesMarketplaceView({
 
   const getAccessState = (serviceId: string) => {
     const lic = serviceLicenses?.[serviceId];
-    const hasAccess = isSuperAdmin || allowedServices.includes(serviceId);
-    const isExpired = !isSuperAdmin && Boolean(lic?.expired);
-    const daysLeft = typeof lic?.daysLeft === "number" ? lic.daysLeft : null;
-    const isExpiringSoon = !isSuperAdmin && hasAccess && !isExpired && daysLeft !== null && daysLeft <= 5;
-    return { lic, hasAccess, isExpired, daysLeft, isExpiringSoon };
+    const item = getServiceCatalogItem(serviceId);
+    const isMandatory = Boolean(lic?.mandatory || item?.mandatoryForOwner);
+    const hasAccess = isSuperAdmin || isMandatory || allowedServices.includes(serviceId);
+    const isExpired = !isSuperAdmin && !isMandatory && Boolean(lic?.expired);
+    const daysLeft = !isMandatory && typeof lic?.daysLeft === "number" ? lic.daysLeft : null;
+    const isExpiringSoon = !isSuperAdmin && !isMandatory && hasAccess && !isExpired && daysLeft !== null && daysLeft <= 5;
+    return { lic, isMandatory, hasAccess, isExpired, daysLeft, isExpiringSoon };
   };
 
   const stats = useMemo(() => {
     let active = 0;
     let expiringSoon = 0;
     let locked = 0;
-    for (const s of ERP_SERVICES_CATALOG) {
+    for (const s of MARKETPLACE_SERVICES_CATALOG) {
       const st = getAccessState(s.id);
       if (st.hasAccess) {
         active += 1;
@@ -116,12 +120,12 @@ export function ServicesMarketplaceView({
         locked += 1;
       }
     }
-    return { total: ERP_SERVICES_CATALOG.length, active, expiringSoon, locked };
+    return { total: MARKETPLACE_SERVICES_CATALOG.length, active, expiringSoon, locked };
   }, [allowedServices, serviceLicenses, isSuperAdmin]);
 
   const filteredServices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return ERP_SERVICES_CATALOG.filter((svc) => {
+    return MARKETPLACE_SERVICES_CATALOG.filter((svc) => {
       if (selectedCategory !== "ALL" && svc.category !== selectedCategory) return false;
       const st = getAccessState(svc.id);
       if (accessFilter === "ACTIVE" && !st.hasAccess) return false;
@@ -142,10 +146,10 @@ export function ServicesMarketplaceView({
     });
   }, [searchQuery, selectedCategory, accessFilter, allowedServices, serviceLicenses, isSuperAdmin]);
 
-  const selectedService = useMemo(
-    () => getServiceCatalogItem(selectedServiceId),
-    [selectedServiceId]
-  );
+  const selectedService = useMemo(() => {
+    const found = getServiceCatalogItem(selectedServiceId);
+    return found && found.sellable !== false ? found : undefined;
+  }, [selectedServiceId]);
 
   // =========================================================================
   // DETAILS PAGE VIEW
@@ -155,7 +159,7 @@ export function ServicesMarketplaceView({
     const access = getAccessState(selectedService.id);
     const relatedServices = selectedService.integrations
       .map((id) => getServiceCatalogItem(id))
-      .filter((x): x is ErpServiceCatalogItem => Boolean(x));
+      .filter((x): x is ErpServiceCatalogItem => Boolean(x && x.sellable !== false));
 
     const totalDays = (access.lic?.durationMonths || 1) * 30;
     const progressPct =
@@ -222,6 +226,10 @@ export function ServicesMarketplaceView({
                     <span className="px-2.5 py-0.5 rounded-full bg-[#DDF32C]/20 text-[#DDF32C] border border-[#DDF32C]/40 text-[11px] font-semibold">
                       Limitsiz Giriş (Super Admin)
                     </span>
+                  ) : access.isMandatory ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[11px] font-bold">
+                      Sahibkar üçün məcburi · Aktiv
+                    </span>
                   ) : access.hasAccess ? (
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
@@ -278,6 +286,13 @@ export function ServicesMarketplaceView({
                 <div className="font-semibold text-white">Tam İdarəçi Səlahiyyəti</div>
                 <p className="text-[12px] text-[#BDBDC7]">
                   Super Admin olaraq bütün ERP servislərinə və modullarına limitsiz girişiniz var.
+                </p>
+              </div>
+            ) : access.isMandatory ? (
+              <div className="text-[12.5px] text-[#E0E0E8] space-y-1">
+                <div className="font-semibold text-[#DDF32C]">Sahibkar üçün Məcburi Servis</div>
+                <p className="text-[12px] text-[#BDBDC7]">
+                  Bu servis şirkət sahibkarı üçün daimi olaraq aktivdir və əlavə abunəlik tələb etmir.
                 </p>
               </div>
             ) : access.hasAccess ? (
@@ -627,7 +642,7 @@ export function ServicesMarketplaceView({
           >
             Bütün kateqoriyalar
           </button>
-          {SERVICE_CATEGORIES.map((cat) => (
+          {MARKETPLACE_CATEGORIES.map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
@@ -702,6 +717,10 @@ export function ServicesMarketplaceView({
                     {isSuperAdmin ? (
                       <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold shrink-0">
                         Aktiv
+                      </span>
+                    ) : access.isMandatory ? (
+                      <span className="px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold shrink-0">
+                        Məcburi · Aktiv
                       </span>
                     ) : access.hasAccess ? (
                       <span

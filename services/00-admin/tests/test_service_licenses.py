@@ -112,6 +112,9 @@ async def test_service_license_guard_real_time_enforcement(monkeypatch):
     logistics_app = make_service("logistics")
     finance_app = make_service("finance")
     hr_app = make_service("hr")
+    admin_app = make_service("admin")
+    email_app = make_service("email")
+    analytics_app = make_service("analytics")
 
     # 1. enabled=true + expiresAt future -> 200 OK
     async with AsyncClient(transport=ASGITransport(app=logistics_app), base_url="http://test") as c_log:
@@ -120,6 +123,23 @@ async def test_service_license_guard_real_time_enforcement(monkeypatch):
         # Employee accountant also has logistics in role & business license is active -> 200 OK
         r_emp = await c_log.get("/api/v1/logistics/ping", headers={"Authorization": "Bearer tok-emp-accountant"})
         assert r_emp.status_code == 200, r_emp.text
+
+    # 1b. Core rules:
+    # - admin: owner-only (200 for owner, ALWAYS 403 for employee!)
+    async with AsyncClient(transport=ASGITransport(app=admin_app), base_url="http://test") as c_adm:
+        assert (await c_adm.get("/api/v1/admin/ping", headers={"Authorization": "Bearer tok-biz-admin"})).status_code == 200
+        assert (await c_adm.get("/api/v1/admin/ping", headers={"Authorization": "Bearer tok-emp-accountant"})).status_code == 403
+        assert (await c_adm.get("/api/v1/admin/ping", headers={"Authorization": "Bearer tok-super-admin"})).status_code == 200
+
+    # - email: mandatory for EVERYONE (even when absent from serviceLicenses & employee_allowed_services!)
+    async with AsyncClient(transport=ASGITransport(app=email_app), base_url="http://test") as c_mail:
+        assert (await c_mail.get("/api/v1/email/ping", headers={"Authorization": "Bearer tok-biz-admin"})).status_code == 200
+        assert (await c_mail.get("/api/v1/email/ping", headers={"Authorization": "Bearer tok-emp-accountant"})).status_code == 200
+
+    # - analytics (Statistika): mandatory for owner; NOT active for employee unless assigned!
+    async with AsyncClient(transport=ASGITransport(app=analytics_app), base_url="http://test") as c_an:
+        assert (await c_an.get("/api/v1/analytics/ping", headers={"Authorization": "Bearer tok-biz-admin"})).status_code == 200
+        assert (await c_an.get("/api/v1/analytics/ping", headers={"Authorization": "Bearer tok-emp-accountant"})).status_code == 403
 
     # 2. enabled=true + expiresAt past -> 403 SERVICE_LICENSE_EXPIRED_OR_DISABLED (for BOTH Business Admin AND ERP_USER accountant!)
     async with AsyncClient(transport=ASGITransport(app=finance_app), base_url="http://test") as c_fin:
@@ -248,12 +268,15 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
         monkeypatch.setattr(auth_mod, "_broadcast_license_cache_clear", fake_broadcast)
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            # 1. ERP_BUSINESS_ADMIN login returns ONLY active & unexpired services (`admin`, `logistics`), NOT `finance` (expired) or `hr` (disabled)!
+            # 1. ERP_BUSINESS_ADMIN login returns mandatory owner services (`admin`, `analytics`, `email`) + active (`logistics`),
+            #    NOT `finance` (expired) or `hr` (disabled)!
             r_login = await client.post("/api/v1/auth/login", json={"identifier": "owner@azlog.az", "password": "x"})
             assert r_login.status_code == 200, r_login.text
             d = r_login.json()
-            assert d["allowed_services"] == ["admin", "logistics"]
-            assert d["service_licenses"]["admin"]["daysLeft"] <= 5
+            assert d["allowed_services"] == ["admin", "logistics", "analytics", "email"]
+            assert d["service_licenses"]["admin"]["mandatory"] is True
+            assert d["service_licenses"]["analytics"]["mandatory"] is True
+            assert d["service_licenses"]["email"]["mandatory"] is True
             assert d["service_licenses"]["finance"]["expired"] is True
             assert d["service_licenses"]["hr"]["enabled"] is False
             owner_tok = d["access_token"]
@@ -263,16 +286,93 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
 
             r_me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {owner_tok}"})
             assert r_me.status_code == 200
-            assert r_me.json()["allowed_services"] == ["admin", "logistics"]
+            assert r_me.json()["allowed_services"] == ["admin", "logistics", "analytics", "email"]
             assert len(r_me.json()["service_licenses"]) == len(LICENSED_ERP_SERVICES)
             assert "maru" in r_me.json()["service_licenses"]
             assert "webpage" in r_me.json()["service_licenses"]
 
+            # 2a. GET /api/v1/auth/accounts exposes ONLY owner's active non-admin services in `assignable_services`
+            r_accs = await client.get("/api/v1/auth/accounts", headers={"Authorization": f"Bearer {owner_tok}"})
+            assert r_accs.status_code == 200, r_accs.text
+            assignable_ids = [s["id"] for s in r_accs.json()["assignable_services"]]
+            assert assignable_ids == ["logistics", "analytics", "email"]
+            assert "admin" not in assignable_ids
+            assert "finance" not in assignable_ids
+            assert "hr" not in assignable_ids
+
+            # 2a-ii. Employee creation -> OTP required (no invite sent yet), then owner verifies OTP -> invite link sent to personal_email!
+            async def fake_admin_create_account(**kwargs):
+                return {
+                    "synced": True,
+                    "uid": "uid-emp-otp-1",
+                    "otp_required": True,
+                    "primary_email": kwargs.get("primary_email"),
+                    "created_by_uid": "uid-azlog-owner",
+                    "created_by_email": "owner@azlog.az",
+                }
+
+            async def fake_verify_otp(email: str, code: str):
+                if code == "654321" and email == "emp.personal@gmail.com":
+                    return {"ok": True, "account": {"uid": "uid-emp-otp-1"}}
+                return {"ok": False, "status_code": 400, "error": "Yanlış OTP"}
+
+            monkeypatch.setattr(central_account_client, "admin_create_account", fake_admin_create_account)
+            monkeypatch.setattr(central_account_client, "verify_registration_otp", fake_verify_otp)
+
+            r_emp_create = await client.post(
+                "/api/v1/auth/accounts/employee",
+                headers={"Authorization": f"Bearer {owner_tok}"},
+                json={
+                    "full_name": "Murad Həsənov",
+                    "email": "murad@azlog.az",
+                    "personal_email": "emp.personal@gmail.com",
+                    "position": "Baş Dispetçer",
+                    # Attempt to assign `admin` and `finance` (unlicensed) -> backend must strip both & keep `logistics` + mandatory `email`!
+                    "custom_allowed_services": ["admin", "logistics", "finance"],
+                },
+            )
+            assert r_emp_create.status_code == 200, r_emp_create.text
+            emp_d = r_emp_create.json()
+            assert emp_d["otp_required"] is True
+            assert emp_d["invite_url"] == ""  # Must NOT send password link before OTP verification!
+            assert emp_d["account"]["status"] == "pending_otp"
+            assert emp_d["account"]["custom_allowed_services"] == ["logistics", "email"]
+            assert "admin" not in emp_d["account"]["allowed_services"]
+            emp_id = emp_d["account"]["id"]
+
+            # Wrong OTP rejected
+            r_bad_otp = await client.post(
+                f"/api/v1/auth/accounts/{emp_id}/verify-otp",
+                headers={"Authorization": f"Bearer {owner_tok}"},
+                json={"code": "000000"},
+            )
+            assert r_bad_otp.status_code == 400
+
+            # Correct OTP verified by owner -> password setup link sent to personal_email!
+            r_good_otp = await client.post(
+                f"/api/v1/auth/accounts/{emp_id}/verify-otp",
+                headers={"Authorization": f"Bearer {owner_tok}"},
+                json={"code": "654321"},
+            )
+            assert r_good_otp.status_code == 200, r_good_otp.text
+            otp_res = r_good_otp.json()
+            assert otp_res["verified"] is True
+            assert otp_res["invite_sent"] is True
+            assert otp_res["personal_email"] == "emp.personal@gmail.com"
+            assert "/set-password?token=" in otp_res["invite_url"]
+            assert otp_res["account"]["status"] == "pending_password"
+
             # 2b. Service Discovery endpoint returns all ERP services dynamically (for admin.uyol.app)
             r_disc = await client.get("/api/v1/platform/services")
             assert r_disc.status_code == 200
-            disc_ids = [s["id"] for s in r_disc.json()["services"]]
+            disc_svcs = r_disc.json()["services"]
+            disc_ids = [s["id"] for s in disc_svcs]
             assert disc_ids == LICENSED_ERP_SERVICES
+            by_id = {s["id"]: s for s in disc_svcs}
+            assert by_id["admin"]["sellable"] is False
+            assert by_id["admin"]["ownerOnly"] is True
+            assert by_id["email"]["sellable"] is False
+            assert "ERP_BUSINESS_ADMIN" in by_id["analytics"]["mandatoryFor"]
             assert r_disc.headers.get("access-control-allow-origin") == "*"
 
             # 3. Webhook POST /api/v1/webhooks/accounts (`account.updated`) grants `finance` immediately!

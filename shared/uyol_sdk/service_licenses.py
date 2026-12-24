@@ -45,7 +45,10 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "category": "İdarəetmə & Təhlükəsizlik",
         "description": "Hesablar, rollar (RBAC), bildirişlər, biznes balansı, servislər kataloqu, valyuta və silinməz audit logları.",
         "defaultDurationMonths": 1,
-        "licensable": True,
+        "licensable": False,
+        "sellable": False,
+        "ownerOnly": True,
+        "mandatoryFor": ["SUPER_ADMIN", "ERP_ADMIN", "ERP_BUSINESS_ADMIN"],
         "status": "active",
     },
     {
@@ -59,6 +62,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "Ucdan-uca TMS, Anbar (WMS), TIR Carnet, Avtopark, yük birləşdirmə, canlı xəritə və deadline idarəetməsi.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
     {
@@ -72,6 +78,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "Lojistikaya uyğunlaşdırılmış Kanban lövhəsi, fərdi və qrup çatları, təqvim, KPI hesabatları və parametrlər.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
     {
@@ -85,6 +94,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "1C standartlı Reys Rentabelliyi (P&L), e-Qaimə & ƏDV (0%/18%), Debitor/Kreditor (AR/AP), Üzləşdirmə Aktı, Bank/Kassa və FX.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
     {
@@ -98,6 +110,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "Əməkdaşlar, Maaş mərkəzi (AR vergi/DSMF/İTS), sürücü sənəd arxivi, əmək müqavilələri, AETR, məzuniyyət və ad günləri.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
     {
@@ -111,6 +126,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "VÖEN müştəri bazası, Kanban satış qıfı, qiymət təklifləri, omnichannel sosial media inbox, kampaniyalar və SLA.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
     {
@@ -124,6 +142,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "Gömrük (DGK) bəyannamələri, vahid Müqavilələr mərkəzi + Şablon Studiyası, Sənəd Arxivi, E-İmza, CMR iddiaları və DOZVOL.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
     {
@@ -137,6 +158,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "Fərdiləşdirilən BI paneli, interaktiv qrafiklər, bütün datalar cədvəli və seçimli Excel/PDF ixrac studiyası.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": ["SUPER_ADMIN", "ERP_ADMIN", "ERP_BUSINESS_ADMIN"],
         "status": "active",
     },
     {
@@ -149,7 +173,10 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "category": "Kommunikasiya",
         "description": "mail.uyol.app IMAP/SMTP inteqrasiyalı vebmail, şablonlar, korporativ imza və şirkət domenləri.",
         "defaultDurationMonths": 1,
-        "licensable": True,
+        "licensable": False,
+        "sellable": False,
+        "ownerOnly": False,
+        "mandatoryFor": ["ALL"],
         "status": "active",
     },
     {
@@ -163,6 +190,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "Situasiya əsaslı operativ reys planlaması, yeni reys ustası, TIR Carnet, avtopark və soraqçalar.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
     {
@@ -176,6 +206,9 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "Kod yazmadan bir neçə dəqiqədə şirkət üçün landing page dizaynı, canlı dərc (/sites) və müraciət toplama.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
     {
@@ -189,11 +222,23 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "description": "9 mərhələli tam reys idarəetməsi, xərclər, invoice reyestri, bank CSV çıxarışı, bəyannamələr, müqavilələr, TIR Carnet, maaş və avtopark.",
         "defaultDurationMonths": 1,
         "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
         "status": "active",
     },
 ]
 
 LICENSED_ERP_SERVICES: list[str] = [s["id"] for s in ERP_SERVICES_MANIFEST]
+
+# Business policy constants:
+# - admin: owner-only (ERP_BUSINESS_ADMIN / SUPER_ADMIN), never employees, not sellable
+# - email: mandatory for EVERYONE, not sellable
+# - analytics: mandatory for owners (ERP_BUSINESS_ADMIN), assignable to employees
+OWNER_ONLY_SERVICES: set[str] = {"admin"}
+MANDATORY_FOR_ALL_SERVICES: set[str] = {"email"}
+MANDATORY_FOR_OWNER_SERVICES: set[str] = {"admin", "email", "analytics"}
+NON_SELLABLE_SERVICES: set[str] = {"admin", "email"}
 
 UNLIMITED_CENTRAL_ROLES: set[str] = {"SUPER_ADMIN", "ERP_ADMIN"}
 EMPLOYEE_CENTRAL_ROLES: set[str] = {"ERP_USER", "ERP_DRIVER"}
@@ -439,11 +484,64 @@ def evaluate_service_licenses(
         elif is_employee and isinstance(tenant_allowed, list) and len(tenant_allowed) > 0:
             effective_fallback_allowed = [str(x).strip().lower() for x in tenant_allowed if str(x).strip()]
 
-    # 3. Evaluate each of the 10 ERP services
+    # 3. Evaluate each ERP service + enforce mandatory/owner-only core rules:
+    #    - `admin`: ALWAYS active for owner (ERP_BUSINESS_ADMIN), NEVER active for employees (ERP_USER/ERP_DRIVER)
+    #    - `email`: ALWAYS active (mandatory) for EVERYONE
+    #    - `analytics`: ALWAYS active (mandatory) for owner; assignable by owner to employees
     lic_map: dict[str, dict[str, Any]] = {}
     business_active: list[str] = []
 
     for sid in all_svcs:
+        is_owner_only = sid in OWNER_ONLY_SERVICES
+        is_mandatory_all = sid in MANDATORY_FOR_ALL_SERVICES
+        is_mandatory_owner = sid in MANDATORY_FOR_OWNER_SERVICES
+
+        if is_owner_only and is_employee:
+            # Admin service is strictly owner-only; employees can NEVER access it
+            lic_map[sid] = {
+                "serviceId": sid,
+                "enabled": False,
+                "grantedAt": None,
+                "expiresAt": None,
+                "daysLeft": 0,
+                "expired": False,
+                "active": False,
+                "mandatory": False,
+                "ownerOnly": True,
+            }
+            continue
+
+        if is_mandatory_all or (is_mandatory_owner and not is_employee):
+            lic_map[sid] = {
+                "serviceId": sid,
+                "enabled": True,
+                "grantedAt": None,
+                "expiresAt": None,
+                "daysLeft": None,
+                "expired": False,
+                "active": True,
+                "mandatory": True,
+                "ownerOnly": is_owner_only,
+            }
+            business_active.append(sid)
+            continue
+
+        # For employees checking `analytics` (mandatory for owner -> active at business level, assignable to employee)
+        if is_mandatory_owner and is_employee and not is_owner_only:
+            lic_map[sid] = {
+                "serviceId": sid,
+                "enabled": True,
+                "grantedAt": None,
+                "expiresAt": None,
+                "daysLeft": None,
+                "expired": False,
+                "active": True,
+                "mandatory": False,
+                "ownerOnly": False,
+            }
+            business_active.append(sid)
+            continue
+
         if effective_lics is not None:
             entry = effective_lics.get(sid)
             if isinstance(entry, dict):
@@ -475,7 +573,7 @@ def evaluate_service_licenses(
             expired = False
             active = enabled
         else:
-            # Neither serviceLicenses nor allowedServices present -> deny all
+            # Neither serviceLicenses nor allowedServices present -> deny non-mandatory services
             enabled = False
             granted_at = None
             expires_at = None
@@ -491,14 +589,30 @@ def evaluate_service_licenses(
             "daysLeft": days_left,
             "expired": expired,
             "active": active,
+            "mandatory": False,
+            "ownerOnly": is_owner_only,
         }
         if active:
             business_active.append(sid)
 
-    # 4. Employee intersection rule: final_allowed = business_active ∩ employee_role_or_custom_services
-    if is_employee and employee_allowed_services is not None:
-        emp_set = {str(s).strip().lower() for s in employee_allowed_services if str(s).strip()}
-        final_allowed = [sid for sid in business_active if sid in emp_set]
+    # 4. Employee intersection rule:
+    #    - `email` (MANDATORY_FOR_ALL_SERVICES) is ALWAYS included for employees
+    #    - `admin` (OWNER_ONLY_SERVICES) is NEVER included for employees
+    #    - other services: business_active ∩ employee_role_or_custom_services
+    if is_employee:
+        if employee_allowed_services is not None:
+            emp_set = {
+                str(s).strip().lower()
+                for s in employee_allowed_services
+                if str(s).strip() and str(s).strip().lower() not in OWNER_ONLY_SERVICES
+            }
+            final_allowed = [
+                sid
+                for sid in business_active
+                if sid not in OWNER_ONLY_SERVICES and (sid in MANDATORY_FOR_ALL_SERVICES or sid in emp_set)
+            ]
+        else:
+            final_allowed = [sid for sid in business_active if sid not in OWNER_ONLY_SERVICES]
     else:
         final_allowed = list(business_active)
 

@@ -26,6 +26,8 @@ from app.config import config
 from uyol_sdk.service_licenses import (
     ERP_SERVICES_MANIFEST,
     LICENSED_ERP_SERVICES,
+    MANDATORY_FOR_ALL_SERVICES,
+    OWNER_ONLY_SERVICES,
     evaluate_service_licenses,
     fetch_tenant_business_admin_metadata,
     invalidate_license_cache,
@@ -45,10 +47,55 @@ from app.models import (
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth: Login, Logout, Dəvət Linkləri, Rollar & Hesablar"])
 
 ALL_ERP_SERVICES = [
-    {"id": s["id"], "label": f"{s['order']}. {s['name']}"}
+    {
+        "id": s["id"],
+        "label": f"{s['order']}. {s['name']}",
+        "shortName": s["shortName"],
+        "mandatory": s["id"] in MANDATORY_FOR_ALL_SERVICES,
+        "ownerOnly": s["id"] in OWNER_ONLY_SERVICES,
+        "sellable": bool(s.get("sellable", True)),
+    }
     for s in ERP_SERVICES_MANIFEST
 ]
 ALL_SERVICE_IDS = [s["id"] for s in ALL_ERP_SERVICES]
+
+
+async def _get_assignable_services_for_actor(
+    db: AsyncSession,
+    actor: AdminUserAccount,
+    actor_role: AdminRole | None,
+    actor_sess: AdminAuthSession | None = None,
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """
+    Returns the services an owner/super_admin is allowed to assign to employees:
+      - ONLY services currently active for the owner (business_active_services)
+      - NEVER includes OWNER_ONLY_SERVICES (`admin`)
+      - ALWAYS includes MANDATORY_FOR_ALL_SERVICES (`email`) with `mandatory: True`
+    """
+    ent = await _compute_user_entitlement(db, actor, actor_role, sess=actor_sess)
+    if ent.get("unlimited") or actor.role_code == "super_admin":
+        active_set = set(ALL_SERVICE_IDS)
+    else:
+        active_set = set(ent.get("business_active_services") or ent.get("allowed_services") or [])
+
+    active_set = (active_set | set(MANDATORY_FOR_ALL_SERVICES)) - set(OWNER_ONLY_SERVICES)
+    items = [s for s in ALL_ERP_SERVICES if s["id"] in active_set]
+    return items, active_set
+
+
+def _sanitize_employee_services(requested: list[str], assignable_ids: set[str]) -> list[str]:
+    """Filters employee services to owner's active services, strips `admin`, and always includes `email`."""
+    cleaned = [
+        str(s).strip().lower()
+        for s in (requested or [])
+        if str(s).strip().lower() in assignable_ids and str(s).strip().lower() not in OWNER_ONLY_SERVICES
+    ]
+    for mandatory_id in MANDATORY_FOR_ALL_SERVICES:
+        if mandatory_id not in cleaned:
+            cleaned.append(mandatory_id)
+    # Preserve canonical manifest order
+    order_map = {sid: idx for idx, sid in enumerate(ALL_SERVICE_IDS)}
+    return sorted(set(cleaned), key=lambda x: order_map.get(x, 999))
 
 
 def _parse_email_set(raw: str, extra: str = "") -> set[str]:
@@ -1033,6 +1080,10 @@ class AdminResetPasswordBody(BaseModel):
     revoke_sessions: bool = True
 
 
+class AdminVerifyEmployeeOtpBody(BaseModel):
+    code: str = Field(..., min_length=4, max_length=16)
+
+
 class SetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=16, max_length=200)
     new_password: str = Field(..., min_length=8, max_length=128)
@@ -1087,8 +1138,8 @@ class CreateEmployeeRequest(BaseModel):
     phone: str = ""
     department: str = "Əməliyyat"
     position: str = ""
-    role_code: str = "dispatcher"
-    initial_password: str = ""  # Optional: if set, activates & opens mail.uyol.app mailbox immediately in parallel
+    role_code: str = "employee"
+    initial_password: str = ""
     custom_allowed_services: list[str] = Field(default_factory=list)
 
 
@@ -1849,24 +1900,15 @@ async def set_password_from_link(body: SetPasswordRequest, request: Request, db:
         for ar in approved_reqs:
             ar.status = "completed"
 
-    access_token = await _create_session(db, user, request)
-    role = await _get_role(db, user.tenant_id, user.role_code)
-    await _log_auth(
-        db,
-        action="PASSWORD_SET",
-        summary=f"{user.full_name} ({user.role_code}) dəvət/sıfırlama linki vasitəsilə şifrəsini təyin etdi və hesabı aktivləşdi.",
-        actor_name=user.full_name,
-        actor_role=user.role_code,
-        entity_ref=user.email,
-        path="/api/v1/auth/set-password",
-        tenant_id=user.tenant_id,
-    )
-    await db.commit()
+    # Sync newly chosen password to accounts.uyol.app BEFORE creating session so central login succeeds immediately
+    central_access_token = ""
+    central_refresh_token = ""
     if getattr(user, "central_account_uid", "") and central_account_client.has_service_key:
         await central_account_client.admin_reset_password(user.central_account_uid, body.new_password, revoke_sessions=True)
     elif central_account_client.has_service_key:
         c_sync = await central_account_client.admin_create_account(
             email=user.email,
+            primary_email=user.personal_email or user.email,
             password=body.new_password,
             full_name=user.full_name,
             phone=user.phone,
@@ -1878,13 +1920,47 @@ async def set_password_from_link(body: SetPasswordRequest, request: Request, db:
         )
         if c_sync.get("uid"):
             user.central_account_uid = c_sync["uid"]
-            await db.commit()
+
+    if central_account_client.enabled:
+        c_login = await central_account_client.login(
+            user.email, body.new_password, device_name=(request.headers.get("user-agent") or "U YOL ERP Web")[:120]
+        )
+        if c_login.get("ok") and not c_login.get("mfa_required"):
+            central_access_token = c_login.get("access_token") or ""
+            central_refresh_token = c_login.get("refresh_token") or ""
+            acc_dict = c_login.get("account") or {}
+            if isinstance(acc_dict.get("metadata"), dict) and len(acc_dict["metadata"]) > 0:
+                user.central_metadata_json = acc_dict["metadata"]
+
+    access_token = await _create_session(
+        db,
+        user,
+        request,
+        central_access_token=central_access_token,
+        central_refresh_token=central_refresh_token,
+    )
+    role = await _get_role(db, user.tenant_id, user.role_code)
+    await _log_auth(
+        db,
+        action="PASSWORD_SET",
+        summary=f"{user.full_name} ({user.position or user.role_code}) dəvət/sıfırlama linki vasitəsilə şifrəsini təyin etdi və hesabı aktivləşdi.",
+        actor_name=user.full_name,
+        actor_role=user.role_code,
+        entity_ref=user.email,
+        path="/api/v1/auth/set-password",
+        tenant_id=user.tenant_id,
+    )
+    await db.commit()
     await _sync_email_service(user, event="password_updated", raw_password=body.new_password)
+    entitlement = await _compute_user_entitlement(db, user, role)
+    serialized = _serialize_user(user, role, entitlement=entitlement)
     return {
         "activated": True,
         "access_token": access_token,
         "token_type": "bearer",
-        "user": _serialize_user(user, role),
+        "allowed_services": serialized["allowed_services"],
+        "service_licenses": serialized["service_licenses"],
+        "user": serialized,
     }
 
 
@@ -2675,18 +2751,25 @@ async def list_accounts(
                 | (AdminUserAccount.created_by_type == created_by.strip().upper())
             )
     users = (await db.execute(stmt.order_by(desc(AdminUserAccount.created_at)))).scalars().all()
+    assignable_services, _assignable_ids = await _get_assignable_services_for_actor(db, user, role)
 
     out = []
     for u in users:
         r = await _get_role(db, u.tenant_id, u.role_code)
-        item = _serialize_user(u, r)
+        u_ent = await _compute_user_entitlement(db, u, r)
+        item = _serialize_user(u, r, entitlement=u_ent)
         item["can_delete"] = bool(
             u.id != user.id
             and u.role_code != "super_admin"
             and (can_owners or (u.role_code != "owner" and _is_creator_of_target(user, u)))
         )
         out.append(item)
-    return {"total": len(out), "accounts": out, "all_services": ALL_ERP_SERVICES}
+    return {
+        "total": len(out),
+        "accounts": out,
+        "all_services": ALL_ERP_SERVICES,
+        "assignable_services": assignable_services,
+    }
 
 
 @router.post("/accounts/owner")
@@ -2778,17 +2861,19 @@ async def create_employee_account(
 ):
     """
     ERP_BUSINESS_ADMIN creates ERP_USER employee accounts:
-    - Records creator ownership (created_by_user_id / created_by_uid / created_by_email)
-    - Uses actor's central Bearer token (with auto-refresh -> X-Service-Key fallback) so accounts.uyol.app
-      natively records createdBy and enforces tenant + creator-only delete rules
-    - Sends mandatory primaryEmail -> accounts.uyol.app sends 6-digit registration OTP to primaryEmail
+    1. Only services currently active for the owner (excluding `admin`, with `email` mandatory) may be assigned.
+    2. Creates the account in accounts.uyol.app with `primaryEmail = personal_email` -> 6-digit OTP is sent.
+    3. Account stays in `pending_otp` until the owner enters & verifies the OTP via
+       `POST /api/v1/auth/accounts/{id}/verify-otp`, which THEN sends the password-setup link
+       to the employee's personal email!
     """
     actor, actor_role, actor_sess = auth
     can_emps = actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)
     if not can_emps:
         raise HTTPException(status_code=403, detail="Əməkdaş hesabı yaratmaq üçün ERP_BUSINESS_ADMIN icazəsi tələb olunur.")
 
-    if body.role_code in ("super_admin", "owner"):
+    req_role_code = (body.role_code or "employee").strip().lower() or "employee"
+    if req_role_code in ("super_admin", "owner"):
         raise HTTPException(status_code=400, detail="Əməkdaş üçün 'super_admin' və ya 'owner' rolu təyin edilə bilməz.")
 
     email = body.email.strip().lower()
@@ -2797,11 +2882,11 @@ async def create_employee_account(
     if dup:
         raise HTTPException(status_code=409, detail="Bu e-poçt ünvanı ilə hesab artıq mövcuddur.")
 
-    target_role = await _get_role(db, actor.tenant_id, body.role_code)
-    if not target_role:
-        raise HTTPException(status_code=400, detail=f"Naməlum rol kodu: {body.role_code}")
+    target_role = await _get_role(db, actor.tenant_id, req_role_code)
+    _assignable_items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+    sanitized_services = _sanitize_employee_services(body.custom_allowed_services, assignable_ids)
 
-    has_init_pw = bool(body.initial_password and len(body.initial_password.strip()) >= 8)
+    position_label = body.position.strip() or (target_role.name if target_role else "Əməkdaş")
     emp_user = AdminUserAccount(
         tenant_id=actor.tenant_id,
         company_name=actor.company_name if actor.role_code == "owner" else "U YOL Logistics MMC",
@@ -2811,12 +2896,12 @@ async def create_employee_account(
         personal_email=primary_email,
         phone=body.phone.strip(),
         department=body.department.strip() or "Əməliyyat",
-        position=body.position.strip() or target_role.name,
+        position=position_label,
         account_tier="user",
-        role_code=body.role_code,
-        custom_allowed_services=[s for s in body.custom_allowed_services if s in ALL_SERVICE_IDS],
-        password_hash=hash_password(body.initial_password.strip()) if has_init_pw else "",
-        status="active" if has_init_pw else "pending_password",
+        role_code=req_role_code,
+        custom_allowed_services=sanitized_services,
+        password_hash="",
+        status="pending_otp",
         email_verified=False,
         created_by_user_id=actor.id,
         created_by_uid=getattr(actor, "central_account_uid", "") or "",
@@ -2827,40 +2912,19 @@ async def create_employee_account(
     db.add(emp_user)
     await db.flush()
 
-    invite_url = ""
-    delivery_status = "central_otp_sent"
-    if not has_init_pw:
-        invite_url, outbox = await _issue_invite_and_email(
-            db, user=emp_user, role_label=target_role.name, purpose="invite", override_email=primary_email
-        )
-        delivery_status = outbox.delivery_status
-
-    await _log_auth(
-        db,
-        action="EMPLOYEE_CREATED",
-        summary=(
-            f"Yeni əməkdaş (ERP_USER) hesabı yaradıldı: {emp_user.full_name} ({target_role.name}, {email}, primaryEmail: {primary_email})"
-        ),
-        actor_name=actor.full_name,
-        actor_role=actor.role_code,
-        entity_ref=email,
-        path="/api/v1/auth/accounts/employee",
-        tenant_id=actor.tenant_id,
-    )
-    await db.commit()
-
-    central_sync = {"synced": False}
+    central_sync: dict[str, Any] = {"synced": False}
+    otp_required = False
     if central_account_client.enabled and (
         getattr(actor_sess, "central_access_token", "") or central_account_client.has_service_key
     ):
-        central_pw = body.initial_password.strip() if has_init_pw else secrets.token_urlsafe(18)
+        temp_central_pw = secrets.token_urlsafe(18)
         central_sync = await _call_central_with_refresh(
             db,
             actor_sess,
             lambda tok: central_account_client.admin_create_account(
                 email=emp_user.email,
                 primary_email=primary_email,
-                password=central_pw,
+                password=temp_central_pw,
                 full_name=emp_user.full_name,
                 phone=emp_user.phone,
                 role_code="erp_user",
@@ -2871,30 +2935,132 @@ async def create_employee_account(
                 actor_bearer_token=tok,
             ),
         )
+        if not central_sync.get("synced") and not central_sync.get("unreachable"):
+            await db.rollback()
+            raise HTTPException(
+                status_code=central_sync.get("status_code") or 400,
+                detail=central_sync.get("error") or "Mərkəzi Hesab sistemində əməkdaş hesabı yaradıla bilmədi.",
+            )
         if central_sync.get("uid"):
             emp_user.central_account_uid = central_sync["uid"]
             if central_sync.get("created_by_uid"):
                 emp_user.created_by_uid = central_sync["created_by_uid"]
             if central_sync.get("created_by_email"):
                 emp_user.created_by_email = central_sync["created_by_email"]
-            if central_sync.get("otp_required"):
-                emp_user.status = "pending_otp"
-                emp_user.email_verified = False
-            await db.commit()
+        otp_required = bool(central_sync.get("otp_required"))
 
-    mail_sync = await _sync_email_service(
-        emp_user,
-        event="account_created",
-        raw_password=body.initial_password.strip() if has_init_pw else None,
+    invite_url = ""
+    delivery_status = "otp_pending"
+    if otp_required:
+        # Step 1 complete: Owner must enter & verify the OTP first; password-setup link is sent in /verify-otp!
+        emp_user.status = "pending_otp"
+        emp_user.email_verified = False
+    else:
+        # Fallback only when central OTP is not active (e.g. offline dev / already verified central account)
+        emp_user.status = "pending_password"
+        invite_url, outbox = await _issue_invite_and_email(
+            db, user=emp_user, role_label=position_label, purpose="invite", override_email=primary_email
+        )
+        delivery_status = outbox.delivery_status
+
+    await _log_auth(
+        db,
+        action="EMPLOYEE_CREATED",
+        summary=(
+            f"Yeni əməkdaş (ERP_USER) hesabı yaradıldı: {emp_user.full_name} ({position_label}, {email}, "
+            f"şəxsi mail: {primary_email}, OTP gözlənilir: {otp_required})"
+        ),
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=email,
+        path="/api/v1/auth/accounts/employee",
+        tenant_id=actor.tenant_id,
     )
+    await db.commit()
+
+    mail_sync = await _sync_email_service(emp_user, event="account_created", raw_password=None)
+    emp_ent = await _compute_user_entitlement(db, emp_user, target_role)
     return {
-        "account": _serialize_user(emp_user, target_role),
+        "account": _serialize_user(emp_user, target_role, entitlement=emp_ent),
         "invite_url": invite_url,
         "email_delivery_status": delivery_status,
-        "otp_required": bool(central_sync.get("otp_required")),
+        "otp_required": otp_required,
         "primary_email": primary_email,
         "central_sync": central_sync,
         "mailbox_sync": mail_sync,
+    }
+
+
+@router.post("/accounts/{user_id}/verify-otp")
+async def admin_verify_employee_otp_and_send_invite(
+    user_id: str,
+    body: AdminVerifyEmployeeOtpBody,
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Step 2 of Employee Onboarding:
+    1. Owner (`ERP_BUSINESS_ADMIN`) enters the 6-digit OTP sent during employee creation.
+    2. Verifies OTP against `accounts.uyol.app` (`POST /api/v1/auth/registration/verify-otp`) WITHOUT changing owner's session.
+    3. Immediately sends the one-time password-setup link (`/set-password?token=...`) to the employee's personal email!
+    """
+    actor, actor_role, _actor_sess = auth
+    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_employees)):
+        raise HTTPException(status_code=403, detail="OTP təsdiqi üçün sahibkar icazəsi tələb olunur.")
+
+    target = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Əməkdaş hesabı tapılmadı.")
+    if actor.role_code != "super_admin" and target.tenant_id != actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Yalnız öz şirkətinizin əməkdaş hesabını təsdiqləyə bilərsiniz.")
+
+    target_personal_email = (target.personal_email or target.email).strip().lower()
+    if central_account_client.enabled:
+        c_res = await central_account_client.verify_registration_otp(target_personal_email, body.code)
+        if not c_res.get("ok"):
+            raise HTTPException(
+                status_code=c_res.get("status_code") or 400,
+                detail=c_res.get("error") or "OTP kodu yanlışdır və ya müddəti bitib.",
+            )
+        acc_obj = c_res.get("account") or {}
+        if acc_obj.get("uid") and not target.central_account_uid:
+            target.central_account_uid = str(acc_obj["uid"])
+
+    target.email_verified = True
+    target.status = "pending_password"
+
+    target_role = await _get_role(db, target.tenant_id, target.role_code)
+    role_label = target.position.strip() or (target_role.name if target_role else "Əməkdaş")
+    invite_url, outbox = await _issue_invite_and_email(
+        db,
+        user=target,
+        role_label=role_label,
+        purpose="invite",
+        override_email=target_personal_email,
+    )
+    await _log_auth(
+        db,
+        action="EMPLOYEE_OTP_VERIFIED",
+        summary=(
+            f"{actor.full_name} {target.full_name} ({target.email}) üçün qeydiyyat OTP-sini təsdiqlədi -> "
+            f"şifrə təyin etmə linki şəxsi e-poçta ({target_personal_email}) göndərildi."
+        ),
+        actor_name=actor.full_name,
+        actor_role=actor.role_code,
+        entity_ref=target_personal_email,
+        path=f"/api/v1/auth/accounts/{user_id}/verify-otp",
+        tenant_id=target.tenant_id,
+    )
+    await db.commit()
+    target_ent = await _compute_user_entitlement(db, target, target_role)
+    return {
+        "verified": True,
+        "invite_sent": True,
+        "personal_email": target_personal_email,
+        "invite_url": invite_url,
+        "email_delivery_status": outbox.delivery_status,
+        "account": _serialize_user(target, target_role, entitlement=target_ent),
+        "message": f"OTP təsdiqləndi! Şifrə təyin etmə linki əməkdaşın şəxsi e-poçt ünvanına ({target_personal_email}) göndərildi.",
     }
 
 
@@ -2929,7 +3095,11 @@ async def update_account(
             raise HTTPException(status_code=403, detail="Bu rolu təyin etməyə icazəniz yoxdur.")
         target.role_code = body.role_code
     if body.custom_allowed_services is not None:
-        target.custom_allowed_services = [s for s in body.custom_allowed_services if s in ALL_SERVICE_IDS]
+        if target.role_code not in ("super_admin", "owner"):
+            _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+            target.custom_allowed_services = _sanitize_employee_services(body.custom_allowed_services, assignable_ids)
+        else:
+            target.custom_allowed_services = [s for s in body.custom_allowed_services if s in ALL_SERVICE_IDS]
     if body.status in ("active", "suspended"):
         if target.id == actor.id and body.status == "suspended":
             raise HTTPException(status_code=400, detail="Öz hesabınızı deaktiv edə bilməzsiniz.")
@@ -2995,21 +3165,26 @@ async def resend_invite_or_reset(
 
     r = await _get_role(db, target.tenant_id, target.role_code)
     use_purpose = "reset" if (purpose == "reset" or target.password_hash) else "invite"
+    dest_email = (target.personal_email or target.email).strip().lower()
     invite_url, outbox = await _issue_invite_and_email(
-        db, user=target, role_label=r.name if r else target.role_code, purpose=use_purpose
+        db,
+        user=target,
+        role_label=target.position.strip() or (r.name if r else target.role_code),
+        purpose=use_purpose,
+        override_email=dest_email,
     )
     await _log_auth(
         db,
         action="INVITE_RESENT",
-        summary=f"Şifrə təyin/sıfırlama linki yenidən göndərildi: {target.full_name} ({target.email})",
+        summary=f"Şifrə təyin/sıfırlama linki yenidən göndərildi: {target.full_name} ({dest_email})",
         actor_name=actor.full_name,
         actor_role=actor.role_code,
-        entity_ref=target.email,
+        entity_ref=dest_email,
         path=f"/api/v1/auth/accounts/{user_id}/resend-invite",
         tenant_id=target.tenant_id,
     )
     await db.commit()
-    return {"sent": True, "invite_url": invite_url, "email_delivery_status": outbox.delivery_status}
+    return {"sent": True, "email": dest_email, "invite_url": invite_url, "email_delivery_status": outbox.delivery_status}
 
 
 @router.post("/accounts/{user_id}/revoke-sessions")
@@ -3287,6 +3462,7 @@ async def delete_account(user_id: str, auth=Depends(get_current_auth), db: Async
 # ============================================================================
 @router.get("/roles")
 async def list_roles(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    actor, actor_role, actor_sess = auth
     rows = (
         await db.execute(
             select(AdminRole)
@@ -3294,12 +3470,17 @@ async def list_roles(auth=Depends(get_current_auth), db: AsyncSession = Depends(
             .order_by(desc(AdminRole.is_system), AdminRole.created_at)
         )
     ).scalars().all()
-    return {"roles": [_serialize_role(r) for r in rows], "all_services": ALL_ERP_SERVICES}
+    assignable_services, _ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+    return {
+        "roles": [_serialize_role(r) for r in rows],
+        "all_services": ALL_ERP_SERVICES,
+        "assignable_services": assignable_services,
+    }
 
 
 @router.post("/roles")
 async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
-    actor, actor_role, _ = auth
+    actor, actor_role, actor_sess = auth
     if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_roles)):
         raise HTTPException(status_code=403, detail="Rol yaratmaq üçün icazəniz yoxdur.")
     code = re.sub(r"[^a-z0-9_]+", "_", body.code.strip().lower()).strip("_")
@@ -3310,12 +3491,13 @@ async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), d
     ).first()
     if dup:
         raise HTTPException(status_code=409, detail="Bu rol kodu artıq mövcuddur.")
+    _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
     r = AdminRole(
         tenant_id=config.default_tenant_id,
         code=code,
         name=body.name.strip(),
         description=body.description.strip(),
-        allowed_services=[s for s in body.allowed_services if s in ALL_SERVICE_IDS],
+        allowed_services=_sanitize_employee_services(body.allowed_services, assignable_ids),
         can_manage_owners=False,
         can_manage_employees=body.can_manage_employees,
         can_manage_roles=body.can_manage_roles,
@@ -3335,7 +3517,7 @@ async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), d
 async def update_role(
     role_id: str, body: RoleUpdateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
 ):
-    actor, actor_role, _ = auth
+    actor, actor_role, actor_sess = auth
     if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_roles)):
         raise HTTPException(status_code=403, detail="Rolları redaktə etmək üçün icazəniz yoxdur.")
     r = (await db.execute(select(AdminRole).where(AdminRole.id == role_id))).scalar_one_or_none()
@@ -3343,10 +3525,14 @@ async def update_role(
         raise HTTPException(status_code=404, detail="Rol tapılmadı.")
     if r.code == "super_admin" and actor.role_code != "super_admin":
         raise HTTPException(status_code=403, detail="Super Admin rolunu dəyişmək olmaz.")
+    _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
     diffs: dict[str, dict[str, Any]] = {}
     for k, v in body.model_dump(exclude_none=True).items():
         if k == "allowed_services":
-            v = [s for s in v if s in ALL_SERVICE_IDS]
+            if r.code not in ("super_admin", "owner"):
+                v = _sanitize_employee_services(v, assignable_ids)
+            else:
+                v = [s for s in v if s in ALL_SERVICE_IDS]
         old_val = getattr(r, k, None)
         if old_val != v:
             diffs[k] = {"old": old_val, "new": v}

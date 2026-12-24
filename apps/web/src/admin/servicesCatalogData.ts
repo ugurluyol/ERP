@@ -31,6 +31,8 @@ export interface ErpServiceCatalogItem {
   benefits: string[];
   integrations: string[];
   targetRoles: string[];
+  sellable?: boolean;
+  mandatoryForOwner?: boolean;
   specs: {
     dynamicColumns: boolean;
     exportFormats: string[];
@@ -58,6 +60,8 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     code: "00-admin",
     name: "Admin & İdarəetmə",
     shortName: "Admin",
+    sellable: false,
+    mandatoryForOwner: true,
     tagline: "Hesablar, rollar, bildirişlər, valyuta və silinməz audit nəzarəti",
     category: "İdarəetmə & Təhlükəsizlik",
     defaultTab: "accounts",
@@ -141,6 +145,7 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     code: "08-email",
     name: "Korporativ E-mail",
     shortName: "E-mail",
+    sellable: false,
     tagline: "mail.uyol.app üzərindən birbaşa ERP daxilində peşəkar vebmail",
     category: "Kommunikasiya",
     defaultTab: "inbox",
@@ -763,6 +768,8 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     code: "07-analytics",
     name: "Statistika & Analitika (BI)",
     shortName: "Statistika",
+    sellable: true,
+    mandatoryForOwner: true,
     tagline: "Fərdiləşdirilən BI paneli, interaktiv qrafiklər və seçimli Excel/PDF ixracı",
     category: "Analitika",
     defaultTab: "dashboard",
@@ -939,6 +946,14 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     },
   },
 ];
+
+export const MARKETPLACE_SERVICES_CATALOG: ErpServiceCatalogItem[] = ERP_SERVICES_CATALOG.filter(
+  (s) => s.sellable !== false
+);
+
+export const MARKETPLACE_CATEGORIES: ServiceCategory[] = SERVICE_CATEGORIES.filter((cat) =>
+  MARKETPLACE_SERVICES_CATALOG.some((s) => s.category === cat)
+);
 
 export function getServiceCatalogItem(serviceId: string | null | undefined): ErpServiceCatalogItem | undefined {
   if (!serviceId) return undefined;

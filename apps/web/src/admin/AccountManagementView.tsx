@@ -52,6 +52,7 @@ export function AccountManagementView({
   const [accounts, setAccounts] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
   const [allServices, setAllServices] = useState<any[]>([]);
+  const [assignableServices, setAssignableServices] = useState<any[]>([]);
   const [outbox, setOutbox] = useState<any[]>([]);
   const [smtpConfigured, setSmtpConfigured] = useState(false);
   const [sessions, setSessions] = useState<any[]>([]);
@@ -67,7 +68,7 @@ export function AccountManagementView({
   const [ownerPersonalEmail, setOwnerPersonalEmail] = useState("");
   const [ownerPhone, setOwnerPhone] = useState("+994 ");
 
-  // Create Employee Modal (Owner & Super Admin)
+  // Create Employee Modal (Owner & Super Admin) — single Vəzifə input, owner-scoped services, OTP -> password link flow
   const [showCreateEmp, setShowCreateEmp] = useState(false);
   const [empName, setEmpName] = useState("");
   const [empEmail, setEmpEmail] = useState("");
@@ -75,15 +76,30 @@ export function AccountManagementView({
   const [empPhone, setEmpPhone] = useState("+994 ");
   const [empDept, setEmpDept] = useState("Əməliyyat");
   const [empPos, setEmpPos] = useState("");
-  const [empRole, setEmpRole] = useState("dispatcher");
-  const [empInitialPw, setEmpInitialPw] = useState("");
-  const [empServices, setEmpServices] = useState<string[]>([]);
+  const [empServices, setEmpServices] = useState<string[]>(["email"]);
+  const [creatingEmp, setCreatingEmp] = useState(false);
+
+  // Step 2: Owner OTP Verification Modal (after verifying OTP, password-setup link is sent to employee's personal email)
+  const [otpTarget, setOtpTarget] = useState<{
+    id: string;
+    full_name: string;
+    email: string;
+    personal_email: string;
+    position?: string;
+  } | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSubmitting, setOtpSubmitting] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+
+  // Edit Employee Services Modal (only owner's active services, excluding admin, email mandatory)
+  const [editSvcTarget, setEditSvcTarget] = useState<any | null>(null);
+  const [editSvcSelection, setEditSvcSelection] = useState<string[]>(["email"]);
 
   // New Role form
   const [newRoleCode, setNewRoleCode] = useState("");
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDesc, setNewRoleDesc] = useState("");
-  const [newRoleServices, setNewRoleServices] = useState<string[]>(["logistics", "tasks"]);
+  const [newRoleServices, setNewRoleServices] = useState<string[]>(["email"]);
 
   // Profile & Password Renewal
   const [profName, setProfName] = useState(currentUser?.full_name || "");
@@ -116,7 +132,21 @@ export function AccountManagementView({
           apiFetch<any>("/api/v1/auth/outbox"),
         ]);
         setAccounts(accRes.accounts || []);
-        setAllServices(accRes.all_services || roleRes.all_services || []);
+        const allSvcs = accRes.all_services || roleRes.all_services || [];
+        setAllServices(allSvcs);
+        const rawAssignable = accRes.assignable_services || roleRes.assignable_services;
+        if (Array.isArray(rawAssignable) && rawAssignable.length > 0) {
+          setAssignableServices(rawAssignable.filter((s: any) => s.id !== "admin"));
+        } else {
+          const ownerAllowed: string[] = currentUser?.allowed_services || [];
+          setAssignableServices(
+            allSvcs.filter(
+              (s: any) =>
+                s.id !== "admin" &&
+                (currentUser?.role_code === "super_admin" || s.id === "email" || ownerAllowed.includes(s.id))
+            )
+          );
+        }
         setRoles(roleRes.roles || []);
         setOutbox(outRes.emails || []);
         setSmtpConfigured(Boolean(outRes.smtp_configured));
@@ -124,7 +154,7 @@ export function AccountManagementView({
     } catch (e: any) {
       onNotify(`Yüklənmə xətası: ${e?.message}`);
     }
-  }, [canManageEmployees, onlyMyCreated, showDeleted, onNotify]);
+  }, [canManageEmployees, onlyMyCreated, showDeleted, currentUser, onNotify]);
 
   useEffect(() => {
     loadAll();
@@ -173,7 +203,9 @@ export function AccountManagementView({
 
   const handleCreateEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreatingEmp(true);
     try {
+      const selectedWithEmail = Array.from(new Set(["email", ...empServices.filter((s) => s !== "admin")]));
       const res = await apiFetch<any>("/api/v1/auth/accounts/employee", {
         method: "POST",
         body: JSON.stringify({
@@ -183,34 +215,95 @@ export function AccountManagementView({
           phone: empPhone,
           department: empDept,
           position: empPos,
-          role_code: empRole,
-          initial_password: empInitialPw.trim(),
-          custom_allowed_services: empServices,
+          role_code: "employee",
+          custom_allowed_services: selectedWithEmail,
         }),
       });
       setShowCreateEmp(false);
-      if (res.invite_url) {
-        setLatestInvite({
-          name: res.account.full_name,
-          email: res.account.email,
-          url: res.invite_url,
-          role: res.account.role_name,
-        });
-      }
       setEmpName("");
       setEmpEmail("");
       setEmpPersonalEmail("");
       setEmpPhone("+994 ");
       setEmpPos("");
-      setEmpInitialPw("");
-      setEmpServices([]);
+      setEmpServices(["email"]);
       await loadAll();
-      const mbStatus = res.mailbox_sync?.provision_status || "linked";
+
+      if (res.otp_required) {
+        setOtpError(null);
+        setOtpCode("");
+        setOtpTarget({
+          id: res.account.id,
+          full_name: res.account.full_name,
+          email: res.account.email,
+          personal_email: res.primary_email || res.account.personal_email || res.account.email,
+          position: res.account.position,
+        });
+        onNotify(
+          `6 rəqəmli OTP kodu göndərildi (${res.primary_email || res.account.personal_email}). Kodu daxil edib təsdiqlədikdən sonra şifrə linki əməkdaşın şəxsi mailinə göndəriləcək.`
+        );
+      } else if (res.invite_url) {
+        setLatestInvite({
+          name: res.account.full_name,
+          email: res.primary_email || res.account.personal_email || res.account.email,
+          url: res.invite_url,
+          role: res.account.position || res.account.role_name,
+        });
+        onNotify(
+          `Əməkdaş hesabı yaradıldı və şifrə təyin etmə linki şəxsi e-poçta (${res.primary_email || res.account.personal_email}) göndərildi.`
+        );
+      }
+    } catch (e: any) {
+      onNotify(`Xəta: ${e?.message}`);
+    } finally {
+      setCreatingEmp(false);
+    }
+  };
+
+  const handleVerifyEmployeeOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpTarget) return;
+    setOtpSubmitting(true);
+    setOtpError(null);
+    try {
+      const res = await apiFetch<any>(`/api/v1/auth/accounts/${otpTarget.id}/verify-otp`, {
+        method: "POST",
+        body: JSON.stringify({ code: otpCode.trim() }),
+      });
+      const doneTarget = otpTarget;
+      setOtpTarget(null);
+      setOtpCode("");
+      if (res.invite_url) {
+        setLatestInvite({
+          name: doneTarget.full_name,
+          email: res.personal_email || doneTarget.personal_email,
+          url: res.invite_url,
+          role: doneTarget.position || "Əməkdaş",
+        });
+      }
+      await loadAll();
       onNotify(
-        res.invite_url
-          ? `Əməkdaş (user) yaradıldı, şifrə linki göndərildi və mail.uyol.app sinxronu başladıldı (${mbStatus}).`
-          : `Əməkdaş (user) və paralel mail.uyol.app e-poçtu aktivləşdirildi (${mbStatus}).`
+        res.message ||
+          `OTP təsdiqləndi! Şifrə təyin etmə linki əməkdaşın şəxsi mailinə (${res.personal_email || doneTarget.personal_email}) göndərildi.`
       );
+    } catch (e: any) {
+      setOtpError(e?.message || "OTP kodu yanlışdır və ya müddəti bitib.");
+    } finally {
+      setOtpSubmitting(false);
+    }
+  };
+
+  const handleSaveEmployeeServices = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editSvcTarget) return;
+    try {
+      const nextSvcs = Array.from(new Set(["email", ...editSvcSelection.filter((s) => s !== "admin")]));
+      await apiFetch(`/api/v1/auth/accounts/${editSvcTarget.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ custom_allowed_services: nextSvcs }),
+      });
+      setEditSvcTarget(null);
+      await loadAll();
+      onNotify(`${editSvcTarget.full_name} üçün servis icazələri yeniləndi.`);
     } catch (e: any) {
       onNotify(`Xəta: ${e?.message}`);
     }
@@ -553,7 +646,7 @@ export function AccountManagementView({
                 <tr>
                   <th className="px-4 py-3">İstifadəçi / E-poçt</th>
                   <th className="px-4 py-3">Şirkət / Kim Yaradıb</th>
-                  <th className="px-4 py-3">Rol</th>
+                  <th className="px-4 py-3">Vəzifə &amp; Servislər</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Son Giriş</th>
                   <th className="px-4 py-3 text-right">Əməliyyatlar</th>
@@ -591,25 +684,50 @@ export function AccountManagementView({
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      {acc.role_code === "super_admin" || (acc.role_code === "owner" && !canManageOwners) ? (
+                      {acc.role_code === "super_admin" || acc.role_code === "owner" ? (
                         <span className="px-2.5 py-1 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-bold">
                           {acc.role_name}
                         </span>
                       ) : (
-                        <select
-                          value={acc.role_code}
-                          onChange={(e) => handleChangeRole(acc, e.target.value)}
-                          className="uyol-input px-2 py-1 text-[11.5px] bg-white"
-                          disabled={acc.status === "deleted"}
-                        >
-                          {roles
-                            .filter((r) => canManageOwners || (r.code !== "super_admin" && r.code !== "owner"))
-                            .map((r) => (
-                              <option key={r.code} value={r.code}>
-                                {r.name}
-                              </option>
-                            ))}
-                        </select>
+                        <div className="space-y-1.5">
+                          <div className="font-semibold text-[#1E1E1E] text-[12px]">
+                            {acc.position || acc.role_name || "Əməkdaş"}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(acc.allowed_services || []).map((sid: string) => {
+                              const found = allServices.find((s) => s.id === sid);
+                              return (
+                                <span
+                                  key={sid}
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                                    sid === "email"
+                                      ? "bg-[#DDF32C]/40 text-[#1E1E1E] font-semibold"
+                                      : "bg-[#EFEFF5] text-[#444444]"
+                                  }`}
+                                >
+                                  {found?.shortName || sid}
+                                </span>
+                              );
+                            })}
+                            {acc.status !== "deleted" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditSvcTarget(acc);
+                                  const existing = (acc.custom_allowed_services?.length
+                                    ? acc.custom_allowed_services
+                                    : acc.allowed_services || []
+                                  ).filter((x: string) => x !== "admin");
+                                  setEditSvcSelection(Array.from(new Set(["email", ...existing])));
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-semibold cursor-pointer hover:opacity-90"
+                                title="Əməkdaşın servis icazələrini redaktə et"
+                              >
+                                Dəyiş
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -651,23 +769,44 @@ export function AccountManagementView({
                         ) : (
                           <>
                             {acc.status === "pending_otp" && (
+                              <>
+                                <button
+                                  onClick={() => {
+                                    setOtpError(null);
+                                    setOtpCode("");
+                                    setOtpTarget({
+                                      id: acc.id,
+                                      full_name: acc.full_name,
+                                      email: acc.email,
+                                      personal_email: acc.primary_email || acc.personal_email || acc.email,
+                                      position: acc.position,
+                                    });
+                                  }}
+                                  className="uyol-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  title="6 rəqəmli OTP kodunu daxil edib təsdiqlə və şifrə linki göndər"
+                                >
+                                  <ShieldCheck className="w-3 h-3" /> OTP Təsdiqlə
+                                </button>
+                                <button
+                                  onClick={() => handleResendOtp(acc)}
+                                  className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                  title="primaryEmail-ə yeni 6 rəqəmli OTP göndər"
+                                >
+                                  <Send className="w-3 h-3" /> OTP Göndər
+                                </button>
+                              </>
+                            )}
+                            {acc.status !== "pending_otp" && (
                               <button
-                                onClick={() => handleResendOtp(acc)}
+                                onClick={() =>
+                                  handleResendLink(acc, acc.status === "pending_password" ? "invite" : "reset")
+                                }
                                 className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                                title="primaryEmail-ə yeni 6 rəqəmli OTP göndər"
+                                title="Şəxsi e-poçta şifrə linki göndər"
                               >
-                                <Send className="w-3 h-3" /> OTP Göndər
+                                <Send className="w-3 h-3" /> Link
                               </button>
                             )}
-                            <button
-                              onClick={() =>
-                                handleResendLink(acc, acc.status === "pending_password" ? "invite" : "reset")
-                              }
-                              className="uyol-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                              title="Şifrə linki göndər"
-                            >
-                              <Send className="w-3 h-3" /> Link
-                            </button>
                             {acc.id !== currentUser?.id && acc.role_code !== "super_admin" && (
                               <>
                                 <button
@@ -722,9 +861,10 @@ export function AccountManagementView({
               <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
                 <tr>
                   <th className="px-4 py-3">Rol</th>
-                  {allServices.map((s) => (
+                  {assignableServices.map((s) => (
                     <th key={s.id} className="px-2.5 py-3 text-center whitespace-nowrap">
-                      {s.label.split(".")[0]}. {s.id}
+                      {s.shortName || s.id}
+                      {s.mandatory ? " *" : ""}
                     </th>
                   ))}
                   <th className="px-3 py-3 text-center whitespace-nowrap" title="Reyslərə yalnız baxış (redaktə qadağan)">
@@ -739,9 +879,10 @@ export function AccountManagementView({
                       <div className="font-semibold text-[#1E1E1E]">{r.name}</div>
                       <div className="text-[11px] text-[#555555]">{r.description}</div>
                     </td>
-                    {allServices.map((s) => {
-                      const has = (r.allowed_services || []).includes(s.id);
-                      const locked = r.code === "super_admin" || r.code === "owner";
+                    {assignableServices.map((s) => {
+                      const isMandatory = Boolean(s.mandatory || s.id === "email");
+                      const has = isMandatory || (r.allowed_services || []).includes(s.id);
+                      const locked = isMandatory || r.code === "super_admin" || r.code === "owner";
                       return (
                         <td key={s.id} className="px-2.5 py-3 text-center">
                           <button
@@ -750,6 +891,7 @@ export function AccountManagementView({
                             className={`w-6 h-6 rounded-[6px] inline-flex items-center justify-center cursor-pointer disabled:opacity-70 ${
                               has ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-[#EFEFF5] text-[#999999]"
                             }`}
+                            title={isMandatory ? "E-mail hər kəs üçün məcburidir" : undefined}
                           >
                             {has && <Check className="w-3.5 h-3.5" />}
                           </button>
@@ -781,20 +923,23 @@ export function AccountManagementView({
               <input value={newRoleDesc} onChange={(e) => setNewRoleDesc(e.target.value)} placeholder="Təsvir..." className="uyol-input px-3 py-2" />
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {allServices.map((s) => {
-                const on = newRoleServices.includes(s.id);
+              {assignableServices.map((s) => {
+                const isMandatory = Boolean(s.mandatory || s.id === "email");
+                const on = isMandatory || newRoleServices.includes(s.id);
                 return (
                   <button
                     type="button"
                     key={s.id}
+                    disabled={isMandatory}
                     onClick={() =>
                       setNewRoleServices((prev) => (on ? prev.filter((x) => x !== s.id) : [...prev, s.id]))
                     }
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer disabled:cursor-default ${
                       on ? "bg-[#1E1E1E] text-[#DDF32C]" : "bg-[#F2F2F7] text-[#555555]"
                     }`}
                   >
-                    {s.label}
+                    {s.shortName || s.label}
+                    {isMandatory ? " (Məcburi ✓)" : ""}
                   </button>
                 );
               })}
@@ -1081,18 +1226,18 @@ export function AccountManagementView({
         </div>
       )}
 
-      {/* MODAL: OWNER CREATES EMPLOYEE ACCOUNT */}
+      {/* MODAL: OWNER CREATES EMPLOYEE ACCOUNT (Step 1: Info + Owner-Scoped Services -> OTP) */}
       {showCreateEmp && (
         <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
           <form onSubmit={handleCreateEmployee} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-lg overflow-hidden">
             <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
-              <h4 className="text-[14.5px] font-semibold">Yeni Əməkdaş (User) Hesabı &amp; Paralel E-poçt Yarat</h4>
+              <h4 className="text-[14.5px] font-semibold">Yeni Əməkdaş Hesabı &amp; Paralel E-poçt Yarat</h4>
               <button type="button" onClick={() => setShowCreateEmp(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-            <div className="p-5 space-y-3 text-[12.5px]">
-              <p className="text-[11.5px] text-[#555555]">
-                ERP üzərindən yalnız <b>user</b> səviyyəli əməkdaş yaradılır və paralel olaraq <b>mail.uyol.app</b> poçt qutusu açılır. İlkin şifrə yazsanız dərhal aktivləşir; boş saxlasanız şəxsi e-poçta şifrə təyin etmə linki gedir.
-              </p>
+            <div className="p-5 space-y-3.5 text-[12.5px]">
+              <div className="p-3 rounded-[10px] bg-[#F2F2F7] text-[11.5px] text-[#333333] leading-relaxed">
+                <b>Addım 1/2:</b> Hesab yaradıldıqda 6 rəqəmli <b>OTP kodu</b> göndərilir. Sahibkar OTP-ni təsdiqlədikdən sonra əməkdaşın <b>şəxsi e-poçtuna</b> şifrə təyin etmə linki göndəriləcək.
+              </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <input value={empName} onChange={(e) => setEmpName(e.target.value)} placeholder="Ad Soyad *" className="uyol-input px-3 py-2" required />
                 <input type="email" value={empEmail} onChange={(e) => setEmpEmail(e.target.value)} placeholder="Korporativ E-poçt (ad@uyol.app) *" className="uyol-input px-3 py-2" required />
@@ -1102,60 +1247,168 @@ export function AccountManagementView({
                   type="email"
                   value={empPersonalEmail}
                   onChange={(e) => setEmpPersonalEmail(e.target.value)}
-                  placeholder="Şəxsi E-poçt (şifrə yeniləmə üçün) *"
+                  placeholder="Şəxsi E-poçt (OTP və şifrə linki üçün) *"
                   className="uyol-input px-3 py-2"
                   required
                 />
-                <input
-                  type="password"
-                  value={empInitialPw}
-                  onChange={(e) => setEmpInitialPw(e.target.value)}
-                  placeholder="İlkin şifrə (istəyə bağlı, min 8 simvol)"
-                  className="uyol-input px-3 py-2"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
                 <input value={empPhone} onChange={(e) => setEmpPhone(e.target.value)} placeholder="Telefon" className="uyol-input px-3 py-2" />
-                <input value={empDept} onChange={(e) => setEmpDept(e.target.value)} placeholder="Şöbə" className="uyol-input px-3 py-2" />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
-                <input value={empPos} onChange={(e) => setEmpPos(e.target.value)} placeholder="Vəzifə (məs: Dispetçer)" className="uyol-input px-3 py-2" />
-                <select value={empRole} onChange={(e) => setEmpRole(e.target.value)} className="uyol-input px-3 py-2">
-                  {roles
-                    .filter((r) => r.code !== "super_admin" && r.code !== "owner")
-                    .map((r) => (
-                      <option key={r.code} value={r.code}>
-                        {r.name}
-                      </option>
-                    ))}
-                </select>
+                <input value={empDept} onChange={(e) => setEmpDept(e.target.value)} placeholder="Şöbə (məs: Əməliyyat)" className="uyol-input px-3 py-2" />
+                <input value={empPos} onChange={(e) => setEmpPos(e.target.value)} placeholder="Vəzifə (məs: Dispetçer, Mühasib) *" className="uyol-input px-3 py-2" required />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-[#555555] mb-1">
-                  İstəyə bağlı: Bu əməkdaş üçün xüsusi servis icazələri (boş = rol icazələri)
+                <label className="block text-[11px] font-semibold text-[#555555] mb-1.5">
+                  Əməkdaşa veriləcək servis icazələri (yalnız sizin aktiv servisləriniz göstərilir):
                 </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {allServices.map((s) => {
-                    const on = empServices.includes(s.id);
+                  {assignableServices.map((s) => {
+                    const isMandatory = Boolean(s.mandatory || s.id === "email");
+                    const on = isMandatory || empServices.includes(s.id);
                     return (
                       <button
                         type="button"
                         key={s.id}
+                        disabled={isMandatory}
                         onClick={() =>
                           setEmpServices((prev) => (on ? prev.filter((x) => x !== s.id) : [...prev, s.id]))
                         }
-                        className={`px-2.5 py-1 rounded-full text-[11px] cursor-pointer ${
-                          on ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold" : "bg-[#F2F2F7] text-[#555555]"
+                        className={`px-3 py-1.5 rounded-full text-[11.5px] transition-colors cursor-pointer disabled:cursor-default ${
+                          isMandatory
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-bold"
+                            : on
+                              ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold"
+                              : "bg-[#F2F2F7] text-[#555555] hover:bg-[#E8E8F0]"
                         }`}
                       >
-                        {s.label}
+                        {s.shortName || s.label}
+                        {isMandatory ? " (Məcburi ✓)" : on ? " ✓" : ""}
                       </button>
                     );
                   })}
                 </div>
               </div>
-              <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] cursor-pointer">
-                Əməkdaşı Yarat &amp; E-poçta Link Göndər
+              <button
+                type="submit"
+                disabled={creatingEmp}
+                className="uyol-btn-primary w-full py-2.5 text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {creatingEmp ? "Yaradılır..." : "Əməkdaşı Yarat & OTP Göndər"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: STEP 2 — OWNER ENTERS & VERIFIES 6-DIGIT OTP -> SENDS PASSWORD LINK TO PERSONAL EMAIL */}
+      {otpTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form onSubmit={handleVerifyEmployeeOtp} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
+              <h4 className="text-[14.5px] font-semibold inline-flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#DDF32C]" />
+                <span>Addım 2/2: OTP Təsdiqi</span>
+              </h4>
+              <button type="button" onClick={() => setOtpTarget(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-4 text-[12.5px]">
+              <div className="p-3.5 rounded-[10px] bg-[#F2F2F7] space-y-1">
+                <div className="font-bold text-[#1E1E1E]">{otpTarget.full_name}</div>
+                <div className="text-[11.5px] text-[#555555]">
+                  Korporativ: <span className="font-mono text-[#1E1E1E]">{otpTarget.email}</span>
+                </div>
+                <div className="text-[11.5px] text-[#555555]">
+                  Şəxsi e-poçt: <span className="font-mono font-semibold text-emerald-800">{otpTarget.personal_email}</span>
+                </div>
+              </div>
+
+              <p className="text-[12px] text-[#444444] leading-relaxed">
+                Göndərilən <b>6 rəqəmli OTP kodunu</b> aşağıya daxil edib təsdiqləyin. Təsdiqləndikdən dərhal sonra əməkdaşın şəxsi e-poçt ünvanına (
+                <b className="font-mono">{otpTarget.personal_email}</b>) şifrə təyin etmə linki göndəriləcək.
+              </p>
+
+              {otpError && (
+                <div className="p-3 rounded-[9px] bg-red-50 border border-red-300 text-red-900 text-[12px]">
+                  {otpError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11.5px] font-semibold text-[#1E1E1E] mb-1">6 Rəqəmli OTP Kodu *</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="Məs: 482910"
+                  className="uyol-input w-full px-4 py-3 text-center text-[20px] font-mono tracking-[0.35em] font-bold"
+                  required
+                  autoFocus
+                />
+              </div>
+
+              <div className="space-y-2">
+                <button
+                  type="submit"
+                  disabled={otpSubmitting || otpCode.trim().length < 4}
+                  className="uyol-btn-primary w-full py-2.5 text-[13px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {otpSubmitting ? "Təsdiqlənir..." : "OTP-ni Təsdiqlə & Şifrə Linki Göndər"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResendOtp({ id: otpTarget.id, primary_email: otpTarget.personal_email, email: otpTarget.email })}
+                  className="uyol-btn-secondary w-full py-2 text-[12px] cursor-pointer"
+                >
+                  OTP Kodunu Yenidən Göndər
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: EDIT EXISTING EMPLOYEE SERVICES (ONLY OWNER'S ACTIVE SERVICES) */}
+      {editSvcTarget && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveEmployeeServices} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
+              <h4 className="text-[14px] font-semibold">Servis İcazələri: {editSvcTarget.full_name}</h4>
+              <button type="button" onClick={() => setEditSvcTarget(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-4 text-[12.5px]">
+              <p className="text-[11.5px] text-[#555555]">
+                Yalnız sizin biznesinizdə aktiv olan servisləri seçə bilərsiniz. <b>E-mail</b> bütün əməkdaşlar üçün məcburidir; <b>Admin</b> yalnız sahibkar üçündür.
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {assignableServices.map((s) => {
+                  const isMandatory = Boolean(s.mandatory || s.id === "email");
+                  const on = isMandatory || editSvcSelection.includes(s.id);
+                  return (
+                    <button
+                      type="button"
+                      key={s.id}
+                      disabled={isMandatory}
+                      onClick={() =>
+                        setEditSvcSelection((prev) => (on ? prev.filter((x) => x !== s.id) : [...prev, s.id]))
+                      }
+                      className={`px-3 py-1.5 rounded-full text-[11.5px] cursor-pointer disabled:cursor-default ${
+                        isMandatory
+                          ? "bg-[#DDF32C] text-[#1E1E1E] font-bold"
+                          : on
+                            ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold"
+                            : "bg-[#F2F2F7] text-[#555555]"
+                      }`}
+                    >
+                      {s.shortName || s.label}
+                      {isMandatory ? " (Məcburi ✓)" : on ? " ✓" : ""}
+                    </button>
+                  );
+                })}
+              </div>
+              <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] font-semibold cursor-pointer">
+                İcazələri Yadda Saxla
               </button>
             </div>
           </form>

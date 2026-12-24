@@ -232,10 +232,10 @@ export default function UYolErpPlatformApp() {
         setActiveService("admin");
         setActiveTab("accounts");
       } else if (allowed.length === 0) {
-        setActiveService("admin");
-        setActiveTab("accounts");
+        setActiveService("__profile__");
+        setActiveTab("profile");
       } else if (!allowed.includes("logistics")) {
-        const first = allowed[0];
+        const first = allowed.find((id) => id !== "admin") || allowed[0];
         setActiveService(first);
         setActiveTab(
           first === "tasks"
@@ -512,7 +512,12 @@ export default function UYolErpPlatformApp() {
     analytics: PieChart,
     webpage: LayoutTemplate,
   };
-  const ActiveServiceIcon = SERVICE_ICONS[activeService] || Layers;
+  const ActiveServiceIcon =
+    activeService === "__profile__"
+      ? KeyRound
+      : activeService === "__notifications__"
+        ? Bell
+        : SERVICE_ICONS[activeService] || Layers;
 
   const selectedMarketplaceSvc =
     activeService === "admin" && activeTab === "services"
@@ -520,7 +525,11 @@ export default function UYolErpPlatformApp() {
       : undefined;
 
   const activeTitle =
-    activeService === "admin"
+    activeService === "__profile__"
+      ? "Mənim Hesabım & Təhlükəsizlik"
+      : activeService === "__notifications__"
+        ? "Bildirişlər"
+        : activeService === "admin"
       ? selectedMarketplaceSvc
         ? `Admin · Servislər · ${selectedMarketplaceSvc.name}`
         : `Admin · ${adminTabs.find((t) => t.id === activeTab)?.label || "Statistika"}`
@@ -573,49 +582,46 @@ export default function UYolErpPlatformApp() {
           </div>
 
           <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-            {/* 1. Admin */}
-            <div>
-              <div className="px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>Admin</span>
-                </span>
-                {!isSuperAdmin && serviceLicenses.admin && !serviceLicenses.admin.expired && typeof serviceLicenses.admin.daysLeft === "number" && serviceLicenses.admin.daysLeft <= 5 && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#1E1E1E] text-[9.5px] font-bold normal-case">
-                    {serviceLicenses.admin.daysLeft} gün qalıb
+            {/* 1. Admin — STRICTLY owner-only (ERP_BUSINESS_ADMIN & SUPER_ADMIN); hidden completely for employees */}
+            {canAccessService("admin") && (
+              <div>
+                <div className="px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Admin</span>
                   </span>
-                )}
+                </div>
+                <nav className="space-y-1">
+                  {adminTabs.map((t) => {
+                    const Icon = t.icon;
+                    const isActive = activeService === "admin" && activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveService("admin");
+                          setActiveTab(t.id);
+                          if (t.id === "services") {
+                            setSelectedMarketplaceServiceId(null);
+                          }
+                          setMobileMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
-              <nav className="space-y-1">
-                {adminTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeService === "admin" && activeTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveService("admin");
-                        setActiveTab(t.id);
-                        if (t.id === "services") {
-                          setSelectedMarketplaceServiceId(null);
-                        }
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
+            )}
 
-            {/* Licensed Business Services (active + expiring badge OR locked state) */}
+            {/* Active & Permitted Services ONLY — inactive or unauthorized services are completely hidden from navigation */}
             {(
               [
                 { id: "email", label: "E-mail (mail.uyol.app)", tabs: emailTabs },
@@ -632,51 +638,18 @@ export default function UYolErpPlatformApp() {
               ] as const
             ).map((svc) => {
               const hasAccess = canAccessService(svc.id);
+              if (!hasAccess) {
+                return null;
+              }
               const lic = serviceLicenses[svc.id];
               const isExpiringSoon =
                 !isSuperAdmin &&
-                hasAccess &&
+                !lic?.mandatory &&
                 lic &&
                 !lic.expired &&
                 typeof lic.daysLeft === "number" &&
                 lic.daysLeft <= 5;
-              const isLockedSelected = activeService === svc.id && activeTab === "__locked__";
-
               const SvcIcon = SERVICE_ICONS[svc.id] || Layers;
-              if (!hasAccess) {
-                return (
-                  <div key={svc.id}>
-                    <button
-                      onClick={() => {
-                        setActiveService(svc.id);
-                        setActiveTab("__locked__");
-                        setMobileMenu(false);
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] text-[12px] transition-colors cursor-pointer ${
-                        isLockedSelected
-                          ? "bg-white/15 text-white border border-amber-400/50"
-                          : "text-[#9A9AA6] hover:bg-white/5 hover:text-[#D0D0DA]"
-                      }`}
-                      title="Bu servis aktiv deyil və ya 1 aylıq müddəti bitib — yeniləmək üçün UYOL Admin ilə əlaqə saxlayın"
-                    >
-                      <span className="inline-flex items-center gap-2 truncate">
-                        <SvcIcon className="w-3.5 h-3.5 shrink-0 text-[#9A9AA6]" />
-                        <span className="truncate font-medium">{svc.label}</span>
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 inline-flex items-center gap-1 ${
-                          lic?.expired
-                            ? "bg-red-500/25 text-red-200 border border-red-400/30"
-                            : "bg-white/10 text-[#BDBDC7]"
-                        }`}
-                      >
-                        <Lock className="w-2.5 h-2.5" />
-                        {lic?.expired ? "Müddəti bitib" : "Aktiv deyil"}
-                      </span>
-                    </button>
-                  </div>
-                );
-              }
 
               return (
                 <div key={svc.id}>
@@ -823,8 +796,13 @@ export default function UYolErpPlatformApp() {
             {/* Notifications Bell (Platform-Wide, Live Badge & Owner Approval Actions) */}
             <NotificationsBell
               onOpenAll={() => {
-                setActiveService("admin");
-                setActiveTab("notifications");
+                if (canAccessService("admin")) {
+                  setActiveService("admin");
+                  setActiveTab("notifications");
+                } else {
+                  setActiveService("__notifications__");
+                  setActiveTab("notifications");
+                }
               }}
               onNotify={notify}
             />
@@ -832,16 +810,21 @@ export default function UYolErpPlatformApp() {
             {/* Active User Pill + Logout */}
             <button
               onClick={() => {
-                setActiveService("admin");
-                setActiveTab("accounts");
+                if (canAccessService("admin")) {
+                  setActiveService("admin");
+                  setActiveTab("accounts");
+                } else {
+                  setActiveService("__profile__");
+                  setActiveTab("profile");
+                }
               }}
               className="px-3 py-1.5 rounded-[10px] bg-[#F2F2F7] hover:bg-[#E6E6EE] text-[#1E1E1E] text-[12px] inline-flex items-center gap-2 cursor-pointer"
-              title="Hesab İdarəetməsi / Profil"
+              title="Mənim Hesabım / Profil"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span className="font-semibold">{currentUser?.full_name}</span>
               <span className="px-1.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-bold">
-                {currentUser?.role_code}
+                {currentUser?.position || currentUser?.role_code}
               </span>
             </button>
             <button
@@ -878,7 +861,16 @@ export default function UYolErpPlatformApp() {
         )}
 
         <main className={`${activeService === "maru" ? "p-0 max-w-none" : "p-5 max-w-[1600px]"} flex-1 w-full mx-auto`}>
-          {activeTab === "__locked__" || (activeService !== "admin" && !canAccessService(activeService)) ? (
+          {activeService === "__notifications__" ? (
+            <NotificationsPageView currentUser={currentUser} onNotify={notify} />
+          ) : activeService === "__profile__" ? (
+            <AccountManagementView
+              currentUser={currentUser}
+              onUserUpdated={loadAuth}
+              onLogout={handleLogout}
+              onNotify={notify}
+            />
+          ) : activeTab === "__locked__" || !canAccessService(activeService) ? (
             <div className="uyol-card p-10 max-w-xl mx-auto mt-8 text-center space-y-4">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center">
                 <Lock className="w-7 h-7" />
@@ -887,10 +879,10 @@ export default function UYolErpPlatformApp() {
                 {serviceLicenses[activeService]?.expired ? "1 Aylıq Lisenziya Müddəti Bitib" : "Servis Aktiv Deyil"}
               </div>
               <h2 className="text-[20px] font-bold text-[#1E1E1E]">
-                Bu servis aktiv deyil və ya 1 aylıq müddəti bitib
+                Bu servis aktiv deyil və ya giriş icazəniz yoxdur
               </h2>
               <p className="text-[13px] text-[#444444] leading-relaxed">
-                Bu servis aktiv deyil və ya 1 aylıq müddəti bitib — yeniləmək üçün <b>UYOL Admin</b> ilə əlaqə saxlayın.
+                Bu servis hazırda hesabınız üçün aktiv deyil. Ətraflı məlumat üçün rəhbərlik və ya <b>UYOL Admin</b> ilə əlaqə saxlayın.
               </p>
               {serviceLicenses[activeService]?.expiresAt && (
                 <div className="text-[12px] font-mono text-[#555555] bg-[#F2F2F7] inline-block px-3 py-1.5 rounded-[8px]">
@@ -898,25 +890,27 @@ export default function UYolErpPlatformApp() {
                 </div>
               )}
               <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                {canAccessService("admin") && (
+                  <button
+                    onClick={() => {
+                      const lockedId = activeService;
+                      setActiveService("admin");
+                      setActiveTab("services");
+                      setSelectedMarketplaceServiceId(lockedId);
+                    }}
+                    className="uyol-btn-primary px-5 py-2.5 text-[13px] cursor-pointer"
+                  >
+                    Servislər Kataloquna Bax
+                  </button>
+                )}
                 <button
                   onClick={() => {
-                    const lockedId = activeService;
-                    setActiveService("admin");
-                    setActiveTab("services");
-                    setSelectedMarketplaceServiceId(lockedId);
-                  }}
-                  className="uyol-btn-primary px-5 py-2.5 text-[13px] cursor-pointer"
-                >
-                  Bu Servis Haqqında Ətraflı
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveService("admin");
-                    setActiveTab("accounts");
+                    setActiveService("email");
+                    setActiveTab("inbox");
                   }}
                   className="uyol-btn-secondary px-5 py-2.5 text-[13px] cursor-pointer"
                 >
-                  Hesabıma Qayıt
+                  E-mail Servisinə Qayıt
                 </button>
               </div>
             </div>
