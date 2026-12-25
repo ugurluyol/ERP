@@ -126,6 +126,7 @@ async def init_dynamic_columns_schema(engine: AsyncEngine) -> None:
             label TEXT NOT NULL,
             data_type TEXT NOT NULL DEFAULT 'text',
             options_json TEXT DEFAULT '[]',
+            target_forms_json TEXT DEFAULT '[]',
             is_required INTEGER NOT NULL DEFAULT 0,
             default_value TEXT,
             default_file_id TEXT DEFAULT '',
@@ -179,6 +180,15 @@ async def init_dynamic_columns_schema(engine: AsyncEngine) -> None:
         for stmt in ddl_statements:
             await conn.execute(text(stmt))
 
+    # Idempotent migration for existing databases lacking target_forms_json
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("ALTER TABLE uyol_dynamic_columns ADD COLUMN target_forms_json TEXT DEFAULT '[]'")
+            )
+    except Exception:
+        pass
+
 
 async def _table_exists_and_columns(db: AsyncSession, table_name: str) -> tuple[bool, list[str]]:
     if not table_name:
@@ -208,17 +218,43 @@ class ColumnCreateJSON(BaseModel):
     column_key: Optional[str] = None
     data_type: str = "text"
     options: list[str] = Field(default_factory=list)
+    target_forms: list[str] = Field(default_factory=list)
     is_required: bool = False
     default_value: Optional[str] = None
+
+
+class ColumnUpdateJSON(BaseModel):
+    label: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    options: Optional[list[str]] = None
+    target_forms: Optional[list[str]] = None
+    is_required: Optional[bool] = None
+    default_value: Optional[str] = None
+    visible: Optional[bool] = None
+    order_index: Optional[int] = None
 
 
 class CellValueUpdate(BaseModel):
     value: Optional[str] = None
 
 
+class BatchCellsUpdate(BaseModel):
+    cells: dict[str, Optional[str]] = Field(default_factory=dict)
+
+
 class TablePrefsUpdate(BaseModel):
     hidden_columns: list[str] = Field(default_factory=list)
     column_order: list[str] = Field(default_factory=list)
+
+
+def _clean_target_forms(raw: list[str] | None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw or []:
+        cleaned = re.sub(r"[^a-zA-Z0-9_.:-]+", "", str(item).strip())[:64]
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            out.append(cleaned)
+    return out
 
 
 def create_dynamic_columns_router(
@@ -228,13 +264,56 @@ def create_dynamic_columns_router(
     tenant_id: str,
     storage_dir: Path,
     entity_table_map: dict[str, str],
+    actor_resolver: Optional[Callable] = None,
 ) -> APIRouter:
     """
-    Factory that builds a complete, microservice-local Dynamic Columns & Real DB DDL router
+    Factory that builds a complete, multi-tenant Dynamic Columns & Target-Form Input router
     mounted at /api/v1/schema on every U YOL microservice.
     """
     storage_dir.mkdir(parents=True, exist_ok=True)
     router = APIRouter(prefix="/api/v1/schema", tags=[f"{service_name}: Dinamik Cədvəl Sütunları & DB Update"])
+
+    async def _resolve_ctx(request: Request) -> dict[str, Any]:
+        auth_hdr = (request.headers.get("authorization") or "").strip()
+        if auth_hdr.lower().startswith("bearer "):
+            raw_token = auth_hdr[7:].strip()
+            if raw_token:
+                if actor_resolver is not None:
+                    resolved = await actor_resolver(request)
+                    if resolved:
+                        return {
+                            "authenticated": True,
+                            "tenant_id": str(resolved.get("tenant_id") or tenant_id),
+                            "is_owner_or_super": bool(resolved.get("is_owner_or_super", False)),
+                            "permissions": set(resolved.get("permissions") or []),
+                        }
+                try:
+                    from uyol_sdk.service_licenses import _verify_token_identity
+
+                    ident = await _verify_token_identity(raw_token)
+                    if ident:
+                        return {
+                            "authenticated": True,
+                            "tenant_id": str(ident.get("tenant_id") or tenant_id),
+                            "is_owner_or_super": bool(ident.get("is_owner_or_super", False)),
+                            "permissions": set(ident.get("action_permissions") or []),
+                        }
+                except Exception:
+                    pass
+        return {
+            "authenticated": False,
+            "tenant_id": tenant_id,
+            "is_owner_or_super": True,
+            "permissions": set(),
+        }
+
+    def _require_perm(ctx: dict[str, Any], perm_key: str, detail: str) -> None:
+        if not ctx.get("authenticated"):
+            return
+        if ctx.get("is_owner_or_super"):
+            return
+        if perm_key not in (ctx.get("permissions") or set()):
+            raise HTTPException(status_code=403, detail=detail)
 
     def _resolve_physical_table(entity_type: str) -> str:
         if entity_type in entity_table_map:
@@ -242,11 +321,13 @@ def create_dynamic_columns_router(
         return ""
 
     @router.get("/tables")
-    async def list_registered_tables(db: AsyncSession = Depends(get_db)):
+    async def list_registered_tables(request: Request, db: AsyncSession = Depends(get_db)):
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
         rows = (
             await db.execute(
                 text("SELECT entity_type, COUNT(*) FROM uyol_dynamic_columns WHERE tenant_id=:tid GROUP BY entity_type"),
-                {"tid": tenant_id},
+                {"tid": eff_tid},
             )
         ).fetchall()
         counts = {r[0]: int(r[1]) for r in rows}
@@ -258,18 +339,82 @@ def create_dynamic_columns_router(
             ],
         }
 
+    @router.get("/by-target/{target_form_id}")
+    async def list_columns_by_target_form(
+        target_form_id: str,
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+    ):
+        """Returns all custom columns bound as inputs to a specific task form ID for the caller's company."""
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
+        rows = (
+            await db.execute(
+                text(
+                    "SELECT id, entity_type, column_key, physical_column, label, data_type, options_json, "
+                    "target_forms_json, is_required, default_value, default_file_id, default_file_name, visible, order_index, created_at "
+                    "FROM uyol_dynamic_columns "
+                    "WHERE tenant_id=:tid AND visible=1 "
+                    "ORDER BY order_index ASC, created_at ASC"
+                ),
+                {"tid": eff_tid},
+            )
+        ).fetchall()
+        matched: list[dict[str, Any]] = []
+        for r in rows:
+            tforms = json.loads(r[7] or "[]")
+            if target_form_id in tforms:
+                matched.append(
+                    {
+                        "id": r[0],
+                        "entity_type": r[1],
+                        "column_key": r[2],
+                        "physical_column": r[3] or "",
+                        "label": r[4],
+                        "data_type": r[5],
+                        "options": json.loads(r[6] or "[]"),
+                        "target_forms": tforms,
+                        "is_required": bool(r[8]),
+                        "default_value": r[9],
+                        "default_file_id": r[10] or "",
+                        "default_file_name": r[11] or "",
+                        "visible": bool(r[12]),
+                        "order_index": int(r[13]),
+                        "created_at": r[14],
+                    }
+                )
+        return {
+            "service": service_name,
+            "target_form_id": target_form_id,
+            "total": len(matched),
+            "columns": matched,
+        }
+
     # IMPORTANT: Static /files/{file_id}/download route placed ABOVE /{entity_type}
     @router.get("/files/{file_id}/download")
-    async def download_dynamic_file(file_id: str, db: AsyncSession = Depends(get_db)):
+    async def download_dynamic_file(file_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
         row = (
             await db.execute(
                 text(
                     "SELECT original_filename, stored_filename, content_type "
                     "FROM uyol_dynamic_files WHERE id=:fid AND tenant_id=:tid"
                 ),
-                {"fid": file_id, "tid": tenant_id},
+                {"fid": file_id, "tid": eff_tid},
             )
         ).fetchone()
+        if not row:
+            # Fallback to default tenant if file was uploaded without auth header
+            row = (
+                await db.execute(
+                    text(
+                        "SELECT original_filename, stored_filename, content_type "
+                        "FROM uyol_dynamic_files WHERE id=:fid"
+                    ),
+                    {"fid": file_id},
+                )
+            ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Fayl tapılmadı.")
         file_path = storage_dir / row[1]
@@ -278,7 +423,9 @@ def create_dynamic_columns_router(
         return FileResponse(path=str(file_path), filename=row[0], media_type=row[2] or "application/octet-stream")
 
     @router.get("/{entity_type}")
-    async def get_entity_schema(entity_type: str, db: AsyncSession = Depends(get_db)):
+    async def get_entity_schema(entity_type: str, request: Request, db: AsyncSession = Depends(get_db)):
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
         phys_tbl = _resolve_physical_table(entity_type)
         exists, db_cols = await _table_exists_and_columns(db, phys_tbl)
 
@@ -286,14 +433,34 @@ def create_dynamic_columns_router(
             await db.execute(
                 text(
                     "SELECT id, column_key, physical_column, label, data_type, options_json, "
-                    "is_required, default_value, default_file_id, default_file_name, visible, order_index, created_at "
+                    "target_forms_json, is_required, default_value, default_file_id, default_file_name, visible, order_index, created_at "
                     "FROM uyol_dynamic_columns "
                     "WHERE tenant_id=:tid AND entity_type=:et "
                     "ORDER BY order_index ASC, created_at ASC"
                 ),
-                {"tid": tenant_id, "et": entity_type},
+                {"tid": eff_tid, "et": entity_type},
             )
         ).fetchall()
+
+        val_rows = (
+            await db.execute(
+                text(
+                    "SELECT row_id, column_key, value_text, file_id, file_name "
+                    "FROM uyol_dynamic_cell_values WHERE tenant_id=:tid AND entity_type=:et"
+                ),
+                {"tid": eff_tid, "et": entity_type},
+            )
+        ).fetchall()
+        values_map: dict[str, dict[str, Any]] = {}
+        filled_counts: dict[str, int] = {}
+        for r in val_rows:
+            values_map.setdefault(r[0], {})[r[1]] = {
+                "value": r[2],
+                "file_id": r[3] or "",
+                "file_name": r[4] or "",
+            }
+            if (r[2] is not None and str(r[2]).strip() != "") or (r[3] or ""):
+                filled_counts[r[1]] = filled_counts.get(r[1], 0) + 1
 
         columns = [
             {
@@ -303,13 +470,15 @@ def create_dynamic_columns_router(
                 "label": r[3],
                 "data_type": r[4],
                 "options": json.loads(r[5] or "[]"),
-                "is_required": bool(r[6]),
-                "default_value": r[7],
-                "default_file_id": r[8] or "",
-                "default_file_name": r[9] or "",
-                "visible": bool(r[10]),
-                "order_index": int(r[11]),
-                "created_at": r[12],
+                "target_forms": json.loads(r[6] or "[]"),
+                "is_required": bool(r[7]),
+                "default_value": r[8],
+                "default_file_id": r[9] or "",
+                "default_file_name": r[10] or "",
+                "visible": bool(r[11]),
+                "order_index": int(r[12]),
+                "created_at": r[13],
+                "filled_rows_count": filled_counts.get(r[1], 0),
             }
             for r in col_rows
         ]
@@ -320,32 +489,16 @@ def create_dynamic_columns_router(
                     "SELECT hidden_columns_json, column_order_json "
                     "FROM uyol_dynamic_table_prefs WHERE tenant_id=:tid AND entity_type=:et"
                 ),
-                {"tid": tenant_id, "et": entity_type},
+                {"tid": eff_tid, "et": entity_type},
             )
         ).fetchone()
         hidden_columns = json.loads(pref_row[0] or "[]") if pref_row else []
         column_order = json.loads(pref_row[1] or "[]") if pref_row else []
 
-        val_rows = (
-            await db.execute(
-                text(
-                    "SELECT row_id, column_key, value_text, file_id, file_name "
-                    "FROM uyol_dynamic_cell_values WHERE tenant_id=:tid AND entity_type=:et"
-                ),
-                {"tid": tenant_id, "et": entity_type},
-            )
-        ).fetchall()
-        values_map: dict[str, dict[str, Any]] = {}
-        for r in val_rows:
-            values_map.setdefault(r[0], {})[r[1]] = {
-                "value": r[2],
-                "file_id": r[3] or "",
-                "file_name": r[4] or "",
-            }
-
         return {
             "service": service_name,
             "entity_type": entity_type,
+            "tenant_id": eff_tid,
             "physical_table": phys_tbl if exists else "",
             "db_columns": db_cols,
             "columns": columns,
@@ -358,11 +511,13 @@ def create_dynamic_columns_router(
     async def _create_column_impl(
         *,
         db: AsyncSession,
+        eff_tid: str,
         entity_type: str,
         label: str,
         column_key: Optional[str],
         data_type: str,
         options: list[str],
+        target_forms: list[str],
         is_required: bool,
         default_value: Optional[str],
         default_file: Optional[UploadFile],
@@ -378,6 +533,7 @@ def create_dynamic_columns_router(
         if not clean_label:
             raise HTTPException(status_code=422, detail="Sütun adı boş ola bilməz.")
 
+        clean_targets = _clean_target_forms(target_forms)
         has_uploaded_default = default_file is not None and bool(default_file.filename)
         validated_default = _normalize_and_validate_value(
             data_type=dtype,
@@ -391,14 +547,14 @@ def create_dynamic_columns_router(
         col_key = _slugify(column_key or clean_label)
         phys_col = _safe_ident(f"custom_{col_key}")
 
-        # Ensure uniqueness
+        # Ensure uniqueness per company (tenant)
         dup = (
             await db.execute(
                 text(
                     "SELECT id FROM uyol_dynamic_columns "
                     "WHERE tenant_id=:tid AND entity_type=:et AND column_key=:ck"
                 ),
-                {"tid": tenant_id, "et": entity_type, "ck": col_key},
+                {"tid": eff_tid, "et": entity_type, "ck": col_key},
             )
         ).fetchone()
         if dup:
@@ -421,7 +577,7 @@ def create_dynamic_columns_router(
                 ),
                 {
                     "id": default_file_id,
-                    "tid": tenant_id,
+                    "tid": eff_tid,
                     "et": entity_type,
                     "ck": col_key,
                     "orig": orig,
@@ -473,12 +629,12 @@ def create_dynamic_columns_router(
             text(
                 "INSERT INTO uyol_dynamic_columns "
                 "(id, tenant_id, entity_type, physical_table, column_key, physical_column, label, data_type, "
-                "options_json, is_required, default_value, default_file_id, default_file_name, visible, order_index, created_at) "
-                "VALUES (:id, :tid, :et, :pt, :ck, :pc, :lbl, :dt, :opts, :req, :dv, :dfid, :dfname, 1, 100, :ca)"
+                "options_json, target_forms_json, is_required, default_value, default_file_id, default_file_name, visible, order_index, created_at) "
+                "VALUES (:id, :tid, :et, :pt, :ck, :pc, :lbl, :dt, :opts, :tforms, :req, :dv, :dfid, :dfname, 1, 100, :ca)"
             ),
             {
                 "id": col_id,
-                "tid": tenant_id,
+                "tid": eff_tid,
                 "et": entity_type,
                 "pt": phys_tbl,
                 "ck": col_key,
@@ -486,6 +642,7 @@ def create_dynamic_columns_router(
                 "lbl": clean_label,
                 "dt": dtype,
                 "opts": json.dumps(options, ensure_ascii=False),
+                "tforms": json.dumps(clean_targets, ensure_ascii=False),
                 "req": 1 if is_required else 0,
                 "dv": validated_default,
                 "dfid": default_file_id,
@@ -497,6 +654,7 @@ def create_dynamic_columns_router(
 
         return {
             "id": col_id,
+            "tenant_id": eff_tid,
             "entity_type": entity_type,
             "column_key": col_key,
             "physical_table": phys_tbl,
@@ -504,12 +662,14 @@ def create_dynamic_columns_router(
             "label": clean_label,
             "data_type": dtype,
             "options": options,
+            "target_forms": clean_targets,
             "is_required": is_required,
             "default_value": validated_default,
             "default_file_id": default_file_id,
             "default_file_name": default_file_name,
             "visible": True,
             "order_index": 100,
+            "filled_rows_count": 0,
             "db_updated": db_updated,
             "ddl_executed": ddl_executed,
             "backfilled_rows": backfilled_rows,
@@ -521,6 +681,9 @@ def create_dynamic_columns_router(
         request: Request,
         db: AsyncSession = Depends(get_db),
     ):
+        ctx = await _resolve_ctx(request)
+        _require_perm(ctx, "tables.columns.add", "Cədvələ yeni sütun əlavə etmək üçün «tables.columns.add» icazəsi tələb olunur.")
+
         ctype = (request.headers.get("content-type") or "").lower()
         if "multipart/form-data" in ctype:
             form = await request.form()
@@ -529,17 +692,27 @@ def create_dynamic_columns_router(
             data_type = str(form.get("data_type") or "text")
             raw_opts = str(form.get("options") or "")
             options = [s.strip() for s in raw_opts.split(",") if s.strip()] if raw_opts else []
+            raw_targets = str(form.get("target_forms") or "")
+            target_forms = [s.strip() for s in raw_targets.split(",") if s.strip()] if raw_targets else []
+            if target_forms:
+                _require_perm(
+                    ctx,
+                    "tables.columns.bind_inputs",
+                    "Yeni sütunun input yerini (formunu) seçmək üçün «tables.columns.bind_inputs» icazəsi tələb olunur.",
+                )
             is_required = str(form.get("is_required") or "false").lower() in ("true", "1", "yes", "on")
             default_value = str(form.get("default_value") or "") or None
             maybe_file = form.get("default_file")
             upload_obj = maybe_file if hasattr(maybe_file, "read") else None
             return await _create_column_impl(
                 db=db,
+                eff_tid=ctx["tenant_id"],
                 entity_type=entity_type,
                 label=label,
                 column_key=column_key,
                 data_type=data_type,
                 options=options,
+                target_forms=target_forms,
                 is_required=is_required,
                 default_value=default_value,
                 default_file=upload_obj,  # type: ignore[arg-type]
@@ -547,27 +720,126 @@ def create_dynamic_columns_router(
         else:
             raw_json = await request.json()
             parsed = ColumnCreateJSON(**raw_json)
+            if parsed.target_forms:
+                _require_perm(
+                    ctx,
+                    "tables.columns.bind_inputs",
+                    "Yeni sütunun input yerini (formunu) seçmək üçün «tables.columns.bind_inputs» icazəsi tələb olunur.",
+                )
             return await _create_column_impl(
                 db=db,
+                eff_tid=ctx["tenant_id"],
                 entity_type=entity_type,
                 label=parsed.label,
                 column_key=parsed.column_key,
                 data_type=parsed.data_type,
                 options=parsed.options,
+                target_forms=parsed.target_forms,
                 is_required=parsed.is_required,
                 default_value=parsed.default_value,
                 default_file=None,
             )
 
+    @router.patch("/{entity_type}/columns/{column_id}")
+    async def update_dynamic_column(
+        entity_type: str,
+        column_id: str,
+        body: ColumnUpdateJSON,
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+    ):
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
+        updates = body.model_dump(exclude_none=True)
+        if not updates:
+            raise HTTPException(status_code=422, detail="Yenilənəcək sahə göndərilməyib.")
+        if set(updates.keys()) == {"target_forms"}:
+            if ctx.get("authenticated") and not ctx.get("is_owner_or_super"):
+                perms = ctx.get("permissions") or set()
+                if "tables.columns.bind_inputs" not in perms and "tables.columns.edit_placement" not in perms:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Sütunun input yerlərini dəyişmək üçün «tables.columns.bind_inputs» və ya «tables.columns.edit_placement» icazəsi tələb olunur.",
+                    )
+        else:
+            _require_perm(
+                ctx,
+                "tables.columns.edit_placement",
+                "Xüsusi sütun parametrlərini dəyişmək üçün «tables.columns.edit_placement» icazəsi tələb olunur.",
+            )
+
+        row = (
+            await db.execute(
+                text(
+                    "SELECT id, column_key, label, data_type, options_json, target_forms_json, is_required, default_value, visible, order_index "
+                    "FROM uyol_dynamic_columns WHERE id=:cid AND tenant_id=:tid AND entity_type=:et"
+                ),
+                {"cid": column_id, "tid": eff_tid, "et": entity_type},
+            )
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Xüsusi sütun tapılmadı.")
+
+        new_label = updates["label"].strip() if "label" in updates else row[2]
+        new_opts = updates["options"] if "options" in updates else json.loads(row[4] or "[]")
+        new_tforms = _clean_target_forms(updates["target_forms"]) if "target_forms" in updates else json.loads(row[5] or "[]")
+        new_req = bool(updates["is_required"]) if "is_required" in updates else bool(row[6])
+        new_dv = updates["default_value"] if "default_value" in updates else row[7]
+        new_vis = bool(updates["visible"]) if "visible" in updates else bool(row[8])
+        new_ord = int(updates["order_index"]) if "order_index" in updates else int(row[9])
+
+        await db.execute(
+            text(
+                "UPDATE uyol_dynamic_columns "
+                "SET label=:lbl, options_json=:opts, target_forms_json=:tforms, "
+                "is_required=:req, default_value=:dv, visible=:vis, order_index=:ord "
+                "WHERE id=:cid AND tenant_id=:tid"
+            ),
+            {
+                "lbl": new_label,
+                "opts": json.dumps(new_opts, ensure_ascii=False),
+                "tforms": json.dumps(new_tforms, ensure_ascii=False),
+                "req": 1 if new_req else 0,
+                "dv": new_dv,
+                "vis": 1 if new_vis else 0,
+                "ord": new_ord,
+                "cid": column_id,
+                "tid": eff_tid,
+            },
+        )
+        await db.commit()
+        return {
+            "id": column_id,
+            "entity_type": entity_type,
+            "column_key": row[1],
+            "label": new_label,
+            "data_type": row[3],
+            "options": new_opts,
+            "target_forms": new_tforms,
+            "is_required": new_req,
+            "default_value": new_dv,
+            "visible": new_vis,
+            "order_index": new_ord,
+        }
+
     @router.delete("/{entity_type}/columns/{column_id}")
-    async def delete_dynamic_column(entity_type: str, column_id: str, db: AsyncSession = Depends(get_db)):
+    async def delete_dynamic_column(
+        entity_type: str,
+        column_id: str,
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+    ):
+        ctx = await _resolve_ctx(request)
+        _require_perm(ctx, "tables.columns.delete", "Əlavə olunmuş sütunu silmək üçün «tables.columns.delete» icazəsi tələb olunur.")
+        eff_tid = ctx["tenant_id"]
+
         row = (
             await db.execute(
                 text(
                     "SELECT id, column_key, physical_table, physical_column, label "
                     "FROM uyol_dynamic_columns WHERE id=:cid AND tenant_id=:tid AND entity_type=:et"
                 ),
-                {"cid": column_id, "tid": tenant_id, "et": entity_type},
+                {"cid": column_id, "tid": eff_tid, "et": entity_type},
             )
         ).fetchone()
         if not row:
@@ -575,14 +847,14 @@ def create_dynamic_columns_router(
 
         col_key, phys_tbl, phys_col, label = row[1], row[2] or "", row[3] or "", row[4]
 
-        # Clean stored cell values & files
+        # Clean stored cell values & files for this company only
         file_rows = (
             await db.execute(
                 text(
                     "SELECT stored_filename FROM uyol_dynamic_files "
                     "WHERE tenant_id=:tid AND entity_type=:et AND column_key=:ck"
                 ),
-                {"tid": tenant_id, "et": entity_type, "ck": col_key},
+                {"tid": eff_tid, "et": entity_type, "ck": col_key},
             )
         ).fetchall()
         for fr in file_rows:
@@ -595,32 +867,42 @@ def create_dynamic_columns_router(
 
         await db.execute(
             text("DELETE FROM uyol_dynamic_files WHERE tenant_id=:tid AND entity_type=:et AND column_key=:ck"),
-            {"tid": tenant_id, "et": entity_type, "ck": col_key},
+            {"tid": eff_tid, "et": entity_type, "ck": col_key},
         )
         await db.execute(
             text("DELETE FROM uyol_dynamic_cell_values WHERE tenant_id=:tid AND entity_type=:et AND column_key=:ck"),
-            {"tid": tenant_id, "et": entity_type, "ck": col_key},
+            {"tid": eff_tid, "et": entity_type, "ck": col_key},
         )
         await db.execute(
             text("DELETE FROM uyol_dynamic_columns WHERE id=:cid AND tenant_id=:tid"),
-            {"cid": column_id, "tid": tenant_id},
+            {"cid": column_id, "tid": eff_tid},
         )
 
-        # REAL DATABASE DDL: ALTER TABLE DROP COLUMN
+        # REAL DATABASE DDL: ALTER TABLE DROP COLUMN (only if no other tenant uses this physical column!)
         ddl_executed = ""
         db_updated = False
         if phys_tbl and phys_col:
-            exists, existing_cols = await _table_exists_and_columns(db, phys_tbl)
-            if exists and phys_col in existing_cols:
-                safe_tbl = _safe_ident(phys_tbl)
-                safe_col = _safe_ident(phys_col)
-                ddl_sql = f'ALTER TABLE "{safe_tbl}" DROP COLUMN "{safe_col}"'
-                try:
-                    await db.execute(text(ddl_sql))
-                    ddl_executed = ddl_sql
-                    db_updated = True
-                except Exception as exc:
-                    ddl_executed = f"METADATA_REMOVED (DDL fallback: {exc})"
+            other_use = (
+                await db.execute(
+                    text(
+                        "SELECT 1 FROM uyol_dynamic_columns "
+                        "WHERE entity_type=:et AND physical_column=:pc AND tenant_id!=:tid LIMIT 1"
+                    ),
+                    {"et": entity_type, "pc": phys_col, "tid": eff_tid},
+                )
+            ).fetchone()
+            if not other_use:
+                exists, existing_cols = await _table_exists_and_columns(db, phys_tbl)
+                if exists and phys_col in existing_cols:
+                    safe_tbl = _safe_ident(phys_tbl)
+                    safe_col = _safe_ident(phys_col)
+                    ddl_sql = f'ALTER TABLE "{safe_tbl}" DROP COLUMN "{safe_col}"'
+                    try:
+                        await db.execute(text(ddl_sql))
+                        ddl_executed = ddl_sql
+                        db_updated = True
+                    except Exception as exc:
+                        ddl_executed = f"METADATA_REMOVED (DDL fallback: {exc})"
 
         await db.commit()
         return {
@@ -631,21 +913,113 @@ def create_dynamic_columns_router(
             "ddl_executed": ddl_executed,
         }
 
+    @router.post("/{entity_type}/rows/{row_id}/cells/batch")
+    async def update_cells_batch(
+        entity_type: str,
+        row_id: str,
+        body: BatchCellsUpdate,
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+    ):
+        """Saves multiple dynamic column cell values for a single row in one request (used by task forms)."""
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
+        now_iso = _utcnow_iso()
+        saved: dict[str, Optional[str]] = {}
+
+        for column_key, raw_val in (body.cells or {}).items():
+            col = (
+                await db.execute(
+                    text(
+                        "SELECT data_type, options_json, is_required, physical_table, physical_column "
+                        "FROM uyol_dynamic_columns WHERE tenant_id=:tid AND entity_type=:et AND column_key=:ck"
+                    ),
+                    {"tid": eff_tid, "et": entity_type, "ck": column_key},
+                )
+            ).fetchone()
+            if not col:
+                continue
+            dtype, opts_json, is_req, phys_tbl, phys_col = col[0], col[1], bool(col[2]), col[3] or "", col[4] or ""
+            if dtype == "file":
+                continue
+            options = json.loads(opts_json or "[]")
+            validated = _normalize_and_validate_value(
+                data_type=dtype,
+                raw_value=raw_val,
+                is_required=is_req,
+                options=options,
+                has_file=False,
+                is_default_check=False,
+            )
+            existing = (
+                await db.execute(
+                    text(
+                        "SELECT id FROM uyol_dynamic_cell_values "
+                        "WHERE tenant_id=:tid AND entity_type=:et AND row_id=:rid AND column_key=:ck"
+                    ),
+                    {"tid": eff_tid, "et": entity_type, "rid": row_id, "ck": column_key},
+                )
+            ).fetchone()
+            if existing:
+                await db.execute(
+                    text("UPDATE uyol_dynamic_cell_values SET value_text=:v, updated_at=:ua WHERE id=:id"),
+                    {"v": validated, "ua": now_iso, "id": existing[0]},
+                )
+            else:
+                await db.execute(
+                    text(
+                        "INSERT INTO uyol_dynamic_cell_values "
+                        "(id, tenant_id, entity_type, row_id, column_key, value_text, file_id, file_name, updated_at) "
+                        "VALUES (:id, :tid, :et, :rid, :ck, :v, '', '', :ua)"
+                    ),
+                    {
+                        "id": str(uuid4()),
+                        "tid": eff_tid,
+                        "et": entity_type,
+                        "rid": row_id,
+                        "ck": column_key,
+                        "v": validated,
+                        "ua": now_iso,
+                    },
+                )
+            if phys_tbl and phys_col:
+                exists, existing_cols = await _table_exists_and_columns(db, phys_tbl)
+                if exists and phys_col in existing_cols and "id" in existing_cols:
+                    safe_tbl = _safe_ident(phys_tbl)
+                    safe_col = _safe_ident(phys_col)
+                    db_val: Any = validated
+                    if validated is not None:
+                        if dtype == "boolean":
+                            db_val = 1 if validated == "true" else 0
+                        elif dtype in ("number", "currency"):
+                            db_val = float(validated)
+                    await db.execute(
+                        text(f'UPDATE "{safe_tbl}" SET "{safe_col}" = :v WHERE id = :rid'),
+                        {"v": db_val, "rid": row_id},
+                    )
+            saved[column_key] = validated
+
+        await db.commit()
+        return {"row_id": row_id, "entity_type": entity_type, "saved": saved}
+
     @router.put("/{entity_type}/rows/{row_id}/cells/{column_key}")
     async def update_cell_value(
         entity_type: str,
         row_id: str,
         column_key: str,
         body: CellValueUpdate,
+        request: Request,
         db: AsyncSession = Depends(get_db),
     ):
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
         col = (
             await db.execute(
                 text(
                     "SELECT data_type, options_json, is_required, physical_table, physical_column "
                     "FROM uyol_dynamic_columns WHERE tenant_id=:tid AND entity_type=:et AND column_key=:ck"
                 ),
-                {"tid": tenant_id, "et": entity_type, "ck": column_key},
+                {"tid": eff_tid, "et": entity_type, "ck": column_key},
             )
         ).fetchone()
         if not col:
@@ -669,7 +1043,7 @@ def create_dynamic_columns_router(
                     "SELECT id FROM uyol_dynamic_cell_values "
                     "WHERE tenant_id=:tid AND entity_type=:et AND row_id=:rid AND column_key=:ck"
                 ),
-                {"tid": tenant_id, "et": entity_type, "rid": row_id, "ck": column_key},
+                {"tid": eff_tid, "et": entity_type, "rid": row_id, "ck": column_key},
             )
         ).fetchone()
         if existing:
@@ -684,7 +1058,7 @@ def create_dynamic_columns_router(
                     "(id, tenant_id, entity_type, row_id, column_key, value_text, file_id, file_name, updated_at) "
                     "VALUES (:id, :tid, :et, :rid, :ck, :v, '', '', :ua)"
                 ),
-                {"id": str(uuid4()), "tid": tenant_id, "et": entity_type, "rid": row_id, "ck": column_key, "v": validated, "ua": now_iso},
+                {"id": str(uuid4()), "tid": eff_tid, "et": entity_type, "rid": row_id, "ck": column_key, "v": validated, "ua": now_iso},
             )
 
         # Also update the real physical table column!
@@ -712,16 +1086,19 @@ def create_dynamic_columns_router(
         entity_type: str,
         row_id: str,
         column_key: str,
+        request: Request,
         file: UploadFile = File(...),
         db: AsyncSession = Depends(get_db),
     ):
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
         col = (
             await db.execute(
                 text(
                     "SELECT data_type, physical_table, physical_column "
                     "FROM uyol_dynamic_columns WHERE tenant_id=:tid AND entity_type=:et AND column_key=:ck"
                 ),
-                {"tid": tenant_id, "et": entity_type, "ck": column_key},
+                {"tid": eff_tid, "et": entity_type, "ck": column_key},
             )
         ).fetchone()
         if not col:
@@ -748,7 +1125,7 @@ def create_dynamic_columns_router(
             ),
             {
                 "id": file_id,
-                "tid": tenant_id,
+                "tid": eff_tid,
                 "et": entity_type,
                 "rid": row_id,
                 "ck": column_key,
@@ -766,7 +1143,7 @@ def create_dynamic_columns_router(
                     "SELECT id FROM uyol_dynamic_cell_values "
                     "WHERE tenant_id=:tid AND entity_type=:et AND row_id=:rid AND column_key=:ck"
                 ),
-                {"tid": tenant_id, "et": entity_type, "rid": row_id, "ck": column_key},
+                {"tid": eff_tid, "et": entity_type, "rid": row_id, "ck": column_key},
             )
         ).fetchone()
         if existing:
@@ -784,7 +1161,7 @@ def create_dynamic_columns_router(
                     "(id, tenant_id, entity_type, row_id, column_key, value_text, file_id, file_name, updated_at) "
                     "VALUES (:id, :tid, :et, :rid, :ck, :v, :fid, :fn, :ua)"
                 ),
-                {"id": str(uuid4()), "tid": tenant_id, "et": entity_type, "rid": row_id, "ck": column_key, "v": orig, "fid": file_id, "fn": orig, "ua": now_iso},
+                {"id": str(uuid4()), "tid": eff_tid, "et": entity_type, "rid": row_id, "ck": column_key, "v": orig, "fid": file_id, "fn": orig, "ua": now_iso},
             )
 
         if phys_tbl and phys_col:
@@ -809,12 +1186,19 @@ def create_dynamic_columns_router(
         }
 
     @router.put("/{entity_type}/preferences")
-    async def save_table_preferences(entity_type: str, body: TablePrefsUpdate, db: AsyncSession = Depends(get_db)):
+    async def save_table_preferences(
+        entity_type: str,
+        body: TablePrefsUpdate,
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+    ):
+        ctx = await _resolve_ctx(request)
+        eff_tid = ctx["tenant_id"]
         now_iso = _utcnow_iso()
         existing = (
             await db.execute(
                 text("SELECT 1 FROM uyol_dynamic_table_prefs WHERE tenant_id=:tid AND entity_type=:et"),
-                {"tid": tenant_id, "et": entity_type},
+                {"tid": eff_tid, "et": entity_type},
             )
         ).fetchone()
         if existing:
@@ -828,7 +1212,7 @@ def create_dynamic_columns_router(
                     "hc": json.dumps(body.hidden_columns),
                     "co": json.dumps(body.column_order),
                     "ua": now_iso,
-                    "tid": tenant_id,
+                    "tid": eff_tid,
                     "et": entity_type,
                 },
             )
@@ -840,7 +1224,7 @@ def create_dynamic_columns_router(
                     "VALUES (:tid, :et, :hc, :co, :ua)"
                 ),
                 {
-                    "tid": tenant_id,
+                    "tid": eff_tid,
                     "et": entity_type,
                     "hc": json.dumps(body.hidden_columns),
                     "co": json.dumps(body.column_order),

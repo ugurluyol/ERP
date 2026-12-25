@@ -12,7 +12,14 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, downloadApiFile } from "@/lib/api";
-import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import {
+  DynamicTargetInputs,
+  SchemaManageButton,
+  SchemaTdCells,
+  SchemaThCells,
+  useDynamicColumns,
+  useTargetFormDynamicColumns,
+} from "@/components/data-grid/UniversalDynamicColumns";
 
 function fmtAzn(v: string | number | undefined) {
   return `${Number(v ?? 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
@@ -23,6 +30,7 @@ function fmtAzn(v: string | number | undefined) {
 // ============================================================================
 export function LegalCustomsView({ onNotify }: { onNotify: (msg: string) => void }) {
   const customsSchema = useDynamicColumns("legal", "legal_customs");
+  const customsDynamic = useTargetFormDynamicColumns("legal", "legal_customs_create");
   const [decls, setDecls] = useState<any[]>([]);
   const [regimeFilter, setRegimeFilter] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -48,6 +56,11 @@ export function LegalCustomsView({ onNotify }: { onNotify: (msg: string) => void
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const reqErr = customsDynamic.validateRequired();
+    if (reqErr) {
+      onNotify(`Xəta: ${reqErr}`);
+      return;
+    }
     const res = await apiFetch<any>("/api/v1/legal/customs", {
       method: "POST",
       body: JSON.stringify({
@@ -61,6 +74,11 @@ export function LegalCustomsView({ onNotify }: { onNotify: (msg: string) => void
         duty_rate_pct: dutyPct,
       }),
     });
+    if (res?.id) {
+      await customsDynamic.saveForRow(String(res.id));
+      await customsSchema.reload();
+    }
+    customsDynamic.reset();
     setShowCreate(false);
     setCustomer("");
     await load();
@@ -179,6 +197,7 @@ export function LegalCustomsView({ onNotify }: { onNotify: (msg: string) => void
                 </select>
                 <input type="number" step="0.5" value={dutyPct} onChange={(e) => setDutyPct(e.target.value)} placeholder="Rüsum %" className="uyol-input px-2.5 py-2" />
               </div>
+              <DynamicTargetInputs controller={customsDynamic} />
               <button type="submit" className="uyol-btn-primary w-full py-2.5 cursor-pointer">Hesabla və Yarat</button>
             </div>
           </form>

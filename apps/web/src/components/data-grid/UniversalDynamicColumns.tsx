@@ -23,8 +23,12 @@ import {
   FINANCE_API_BASE,
   HR_API_BASE,
   LEGAL_API_BASE,
+  ROAD_API_BASE,
   TASKS_API_BASE,
+  WEBPAGE_API_BASE,
+  getAuthToken,
 } from "@/lib/api";
+import { getTargetLabelById, getTargetsForEntity } from "./DynamicFormTargets";
 
 export type ServiceId =
   | "admin"
@@ -34,23 +38,28 @@ export type ServiceId =
   | "hr"
   | "crm"
   | "legal"
-  | "analytics";
+  | "analytics"
+  | "road"
+  | "webpage";
 
 export type DynamicDataType = "text" | "number" | "currency" | "date" | "boolean" | "select" | "file";
 
 export interface DynamicColumnDef {
   id: string;
+  entity_type?: string;
   column_key: string;
   physical_column: string;
   label: string;
   data_type: DynamicDataType;
   options: string[];
+  target_forms?: string[];
   is_required: boolean;
   default_value: string | null;
   default_file_id: string;
   default_file_name: string;
   visible: boolean;
   order_index: number;
+  filled_rows_count?: number;
 }
 
 export interface DynamicCellData {
@@ -68,7 +77,17 @@ export const SERVICE_BASE_URL: Record<ServiceId, string> = {
   crm: CRM_API_BASE,
   legal: LEGAL_API_BASE,
   analytics: ANALYTICS_API_BASE,
+  road: ROAD_API_BASE,
+  webpage: WEBPAGE_API_BASE,
 };
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const tok = getAuthToken();
+  return {
+    ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+    ...(extra || {}),
+  };
+}
 
 export const DATA_TYPE_LABELS: Record<DynamicDataType, string> = {
   text: "Mətn (Text)",
@@ -95,6 +114,7 @@ export function useDynamicColumns(service: ServiceId, entityType: string) {
     setLoading(true);
     try {
       const resp = await fetch(`${baseUrl}/api/v1/schema/${encodeURIComponent(entityType)}`, {
+        headers: authHeaders(),
         cache: "no-store",
       });
       if (!resp.ok) return;
@@ -119,6 +139,7 @@ export function useDynamicColumns(service: ServiceId, entityType: string) {
     label: string;
     data_type: DynamicDataType;
     options?: string[];
+    target_forms?: string[];
     is_required: boolean;
     default_value?: string;
     default_file?: File | null;
@@ -129,21 +150,24 @@ export function useDynamicColumns(service: ServiceId, entityType: string) {
       fd.append("label", params.label);
       fd.append("data_type", params.data_type);
       fd.append("options", (params.options || []).join(","));
+      fd.append("target_forms", (params.target_forms || []).join(","));
       fd.append("is_required", params.is_required ? "true" : "false");
       if (params.default_value) fd.append("default_value", params.default_value);
       fd.append("default_file", params.default_file);
       resp = await fetch(`${baseUrl}/api/v1/schema/${encodeURIComponent(entityType)}/columns`, {
         method: "POST",
+        headers: authHeaders(),
         body: fd,
       });
     } else {
       resp = await fetch(`${baseUrl}/api/v1/schema/${encodeURIComponent(entityType)}/columns`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           label: params.label,
           data_type: params.data_type,
           options: params.options || [],
+          target_forms: params.target_forms || [],
           is_required: params.is_required,
           default_value: params.default_value || null,
         }),
@@ -162,10 +186,36 @@ export function useDynamicColumns(service: ServiceId, entityType: string) {
     return json;
   };
 
+  const updateColumn = async (
+    columnId: string,
+    patch: {
+      label?: string;
+      options?: string[];
+      target_forms?: string[];
+      is_required?: boolean;
+      default_value?: string | null;
+    }
+  ) => {
+    const resp = await fetch(
+      `${baseUrl}/api/v1/schema/${encodeURIComponent(entityType)}/columns/${encodeURIComponent(columnId)}`,
+      {
+        method: "PATCH",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(patch),
+      }
+    );
+    const json = await resp.json();
+    if (!resp.ok) {
+      throw new Error(json?.detail || `HTTP ${resp.status}`);
+    }
+    await load();
+    return json;
+  };
+
   const deleteColumn = async (columnId: string) => {
     const resp = await fetch(
       `${baseUrl}/api/v1/schema/${encodeURIComponent(entityType)}/columns/${encodeURIComponent(columnId)}`,
-      { method: "DELETE" }
+      { method: "DELETE", headers: authHeaders() }
     );
     const json = await resp.json();
     if (!resp.ok) {
@@ -183,7 +233,7 @@ export function useDynamicColumns(service: ServiceId, entityType: string) {
       `${baseUrl}/api/v1/schema/${encodeURIComponent(entityType)}/rows/${encodeURIComponent(rowId)}/cells/${encodeURIComponent(columnKey)}`,
       {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ value }),
       }
     );
@@ -212,6 +262,7 @@ export function useDynamicColumns(service: ServiceId, entityType: string) {
       `${baseUrl}/api/v1/schema/${encodeURIComponent(entityType)}/rows/${encodeURIComponent(rowId)}/cells/${encodeURIComponent(columnKey)}/upload`,
       {
         method: "POST",
+        headers: authHeaders(),
         body: fd,
       }
     );
@@ -239,7 +290,7 @@ export function useDynamicColumns(service: ServiceId, entityType: string) {
     setColumnOrder(ord);
     await fetch(`${baseUrl}/api/v1/schema/${encodeURIComponent(entityType)}/preferences`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ hidden_columns: nextHidden, column_order: ord }),
     });
   };
@@ -259,6 +310,7 @@ export function useDynamicColumns(service: ServiceId, entityType: string) {
     loading,
     reload: load,
     addColumn,
+    updateColumn,
     deleteColumn,
     updateCell,
     uploadCellFile,
@@ -276,24 +328,44 @@ export function SchemaColumnManagerModal({
   schema,
   tableTitle,
   builtinColumns,
+  canAdd = true,
+  canDelete = true,
+  canBindInputs = true,
+  canEditPlacement = true,
   onClose,
 }: {
   schema: DynamicSchemaHandle;
   tableTitle: string;
   builtinColumns?: { key: string; label: string }[];
+  canAdd?: boolean;
+  canDelete?: boolean;
+  canBindInputs?: boolean;
+  canEditPlacement?: boolean;
   onClose: () => void;
 }) {
+  const availableTargets = getTargetsForEntity(schema.service, schema.entityType);
   const [label, setLabel] = useState("");
   const [dataType, setDataType] = useState<DynamicDataType>("text");
   const [optionsText, setOptionsText] = useState("");
+  const [selectedTargets, setSelectedTargets] = useState<string[]>(() =>
+    availableTargets.length > 0 ? [availableTargets[0].id] : []
+  );
   const [isRequired, setIsRequired] = useState(false);
   const [defaultValue, setDefaultValue] = useState("");
   const [defaultFile, setDefaultFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [editingTargetsColId, setEditingTargetsColId] = useState<string | null>(null);
+  const [editTargetsDraft, setEditTargetsDraft] = useState<string[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const toggleTarget = (id: string) =>
+    setSelectedTargets((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const toggleEditTarget = (id: string) =>
+    setEditTargetsDraft((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const missingRequiredDefault =
     isRequired &&
@@ -301,6 +373,7 @@ export function SchemaColumnManagerModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canAdd) return;
     setErr(null);
     setSuccessMsg(null);
     if (!label.trim()) {
@@ -328,6 +401,7 @@ export function SchemaColumnManagerModal({
         label: label.trim(),
         data_type: dataType,
         options: opts,
+        target_forms: canBindInputs ? selectedTargets : [],
         is_required: isRequired,
         default_value: defaultValue.trim() || undefined,
         default_file: dataType === "file" ? defaultFile : null,
@@ -338,10 +412,11 @@ export function SchemaColumnManagerModal({
       setDefaultValue("");
       setDefaultFile(null);
       setDataType("text");
+      setSelectedTargets(availableTargets.length > 0 ? [availableTargets[0].id] : []);
       setSuccessMsg(
         res.db_updated
           ? `DB yeniləndi: ${res.ddl_executed}${res.backfilled_rows ? ` · ${res.backfilled_rows} sətir default dəyərlə dolduruldu` : ""}`
-          : `«${res.label}» sütunu bazada yadda saxlanıldı.`
+          : `«${res.label}» sütunu bazada yadda saxlanıldı və seçilmiş formlara bağlandı.`
       );
     } catch (e: any) {
       setErr(e?.message || "Sütun əlavə edilə bilmədi.");
@@ -350,7 +425,27 @@ export function SchemaColumnManagerModal({
     }
   };
 
+  const handleSaveColumnTargets = async (col: DynamicColumnDef) => {
+    setErr(null);
+    setSuccessMsg(null);
+    try {
+      await schema.updateColumn(col.id, { target_forms: editTargetsDraft });
+      setEditingTargetsColId(null);
+      setSuccessMsg(`«${col.label}» sütununun input yerləri yeniləndi.`);
+    } catch (e: any) {
+      setErr(e?.message || "Input yerləri yenilənə bilmədi.");
+    }
+  };
+
   const handleDelete = async (col: DynamicColumnDef) => {
+    if (!canDelete) return;
+    const filled = Number(col.filled_rows_count || 0);
+    const boundCount = (col.target_forms || []).length;
+    const confirmMsg =
+      filled > 0
+        ? `«${col.label}» sütununda hazırda ${filled} sətirdə məlumat var${boundCount ? ` və ${boundCount} forma bağlıdır` : ""}. Silinsə həmin sütundakı bütün dəyərlər və formlardakı inputlar tam silinəcək. Davam edilsin?`
+        : `«${col.label}» xüsusi sütununu cədvəldən və bağlı formlardan silmək istəyirsiniz?`;
+    if (!window.confirm(confirmMsg)) return;
     setErr(null);
     setSuccessMsg(null);
     try {
@@ -358,7 +453,7 @@ export function SchemaColumnManagerModal({
       setSuccessMsg(
         res.db_updated
           ? `DB yeniləndi: ${res.ddl_executed}`
-          : `«${col.label}» sütunu silindi.`
+          : `«${col.label}» sütunu və bağlı inputlar silindi.`
       );
     } catch (e: any) {
       setErr(e?.message || "Sütun silinə bilmədi.");
@@ -410,7 +505,8 @@ export function SchemaColumnManagerModal({
             </div>
           )}
 
-          {/* Add Column Form */}
+          {/* Add Column Form (only if user has tables.columns.add) */}
+          {canAdd ? (
           <form onSubmit={handleSubmit} className="p-4 rounded-[12px] bg-[#F2F2F7] border border-[#E2E2EA] space-y-3">
             <div className="text-[13px] font-semibold text-[#1E1E1E]">+ Yeni Sütun Əlavə Et (Avtomatik DB Update)</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -553,6 +649,48 @@ export function SchemaColumnManagerModal({
               </div>
             </div>
 
+            {/* Target Form Input Binding Selection */}
+            {availableTargets.length > 0 && canBindInputs && (
+              <div className="p-3 rounded-[10px] bg-white border border-[#DCDCE6] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11.5px] font-bold text-[#1E1E1E]">
+                    Bu məlumat hansı səhifədə / formda (input olaraq) daxil edilsin?
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#1E1E1E] text-[#DDF32C] font-semibold">
+                    {selectedTargets.length} form seçili
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {availableTargets.map((t) => {
+                    const checked = selectedTargets.includes(t.id);
+                    return (
+                      <label
+                        key={t.id}
+                        className={`flex items-start gap-2 p-2 rounded-[8px] border cursor-pointer transition-colors ${
+                          checked
+                            ? "bg-[#1E1E1E] border-[#1E1E1E] text-white"
+                            : "bg-[#FAFAFD] border-[#E2E2EC] text-[#1E1E1E] hover:bg-[#F2F2F8]"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTarget(t.id)}
+                          className="mt-0.5 accent-[#DDF32C]"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-semibold leading-snug">{t.label}</div>
+                          <div className={`text-[10px] leading-snug ${checked ? "text-[#CFCFD8]" : "text-[#666666]"}`}>
+                            {t.description}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between pt-1">
               {missingRequiredDefault ? (
                 <span className="text-[11px] text-red-700 font-medium">
@@ -560,7 +698,7 @@ export function SchemaColumnManagerModal({
                 </span>
               ) : (
                 <span className="text-[11px] text-[#555555]">
-                  Sütun əlavə edildikdə DB-də <code>ALTER TABLE ADD COLUMN</code> icra olunur.
+                  Sütun əlavə edildikdə DB-də <code>ALTER TABLE ADD COLUMN</code> icra olunur və seçilmiş formlarda input yaranır.
                 </span>
               )}
               <button
@@ -573,6 +711,11 @@ export function SchemaColumnManagerModal({
               </button>
             </div>
           </form>
+          ) : (
+            <div className="p-3 rounded-[10px] bg-amber-50 border border-amber-200 text-[12px] text-amber-900">
+              Yeni sütun əlavə etmək üçün «tables.columns.add» icazəsi tələb olunur.
+            </div>
+          )}
 
           {/* Existing Custom Columns */}
           <div className="space-y-2">
@@ -584,42 +727,113 @@ export function SchemaColumnManagerModal({
                 Bu cədvəldə hələ xüsusi sütun yoxdur. Yuxarıdakı formadan əlavə edə bilərsiniz.
               </div>
             ) : (
-              schema.columns.map((col) => (
-                <div
-                  key={col.id}
-                  className="p-3 rounded-[10px] border border-[#E6E6E6] bg-white flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[13px] font-semibold text-[#1E1E1E]">{col.label}</span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#DDF32C] text-[#1E1E1E]">
-                        {DATA_TYPE_LABELS[col.data_type] || col.data_type}
-                      </span>
-                      {col.is_required && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-800">
-                          Məcburi *
-                        </span>
-                      )}
-                      {col.physical_column && (
-                        <code className="text-[10px] px-1.5 py-0.5 rounded bg-[#F2F2F7] text-[#555555]">
-                          DB: {col.physical_column}
-                        </code>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-[#555555]">
-                      Default: <b>{col.default_file_name || col.default_value || "—"}</b>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(col)}
-                    className="px-2.5 py-1.5 rounded-[8px] bg-red-50 hover:bg-red-100 text-red-700 text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    title="Sütunu cədvəldən və DB-dən sil"
+              schema.columns.map((col) => {
+                const boundTargets = col.target_forms || [];
+                const isEditingTargets = editingTargetsColId === col.id;
+                return (
+                  <div
+                    key={col.id}
+                    className="p-3 rounded-[10px] border border-[#E6E6E6] bg-white space-y-2"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Sil
-                  </button>
-                </div>
-              ))
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[13px] font-semibold text-[#1E1E1E]">{col.label}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#DDF32C] text-[#1E1E1E]">
+                            {DATA_TYPE_LABELS[col.data_type] || col.data_type}
+                          </span>
+                          {col.is_required && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-800">
+                              Məcburi *
+                            </span>
+                          )}
+                          {col.physical_column && (
+                            <code className="text-[10px] px-1.5 py-0.5 rounded bg-[#F2F2F7] text-[#555555]">
+                              DB: {col.physical_column}
+                            </code>
+                          )}
+                          {Number(col.filled_rows_count || 0) > 0 && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold">
+                              {col.filled_rows_count} sətirdə dəyər
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#555555]">
+                          Default: <b>{col.default_file_name || col.default_value || "—"}</b>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          <span className="text-[10.5px] text-[#666666]">Input yerləri:</span>
+                          {boundTargets.length === 0 ? (
+                            <span className="text-[10.5px] text-amber-700">Heç bir forma bağlanmayıb</span>
+                          ) : (
+                            boundTargets.map((tid) => (
+                              <span
+                                key={tid}
+                                className="px-1.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-medium"
+                              >
+                                {getTargetLabelById(tid)}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {availableTargets.length > 0 && (canEditPlacement || canBindInputs) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditingTargets) {
+                                setEditingTargetsColId(null);
+                              } else {
+                                setEditingTargetsColId(col.id);
+                                setEditTargetsDraft([...boundTargets]);
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-[8px] bg-[#F2F2F7] hover:bg-[#E6E6F0] text-[#1E1E1E] text-[11px] font-semibold cursor-pointer"
+                          >
+                            {isEditingTargets ? "Ləğv et" : "Input yerini dəyiş"}
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(col)}
+                            className="px-2.5 py-1.5 rounded-[8px] bg-red-50 hover:bg-red-100 text-red-700 text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            title="Əlavə olunmuş sütunu cədvəldən, DB-dən və formlardan sil"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Sil
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isEditingTargets && (
+                      <div className="p-2.5 rounded-[8px] bg-[#F7F7FC] border border-[#E2E2EE] space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          {availableTargets.map((t) => (
+                            <label key={t.id} className="inline-flex items-center gap-1.5 text-[11.5px] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editTargetsDraft.includes(t.id)}
+                                onChange={() => toggleEditTarget(t.id)}
+                                className="accent-[#1E1E1E]"
+                              />
+                              <span>{t.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveColumnTargets(col)}
+                          className="uyol-btn-primary px-3 py-1 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Input Yerlərini Yadda Saxla
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
 
@@ -662,19 +876,28 @@ export function SchemaManageButton({
   schema,
   tableTitle,
   builtinColumns,
+  canAdd = true,
+  canDelete = true,
+  canBindInputs = true,
+  canEditPlacement = true,
 }: {
   schema: DynamicSchemaHandle;
   tableTitle: string;
   builtinColumns?: { key: string; label: string }[];
+  canAdd?: boolean;
+  canDelete?: boolean;
+  canBindInputs?: boolean;
+  canEditPlacement?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  if (!canAdd && !canDelete && !canEditPlacement && !canBindInputs) return null;
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
         className="uyol-btn-secondary px-2.5 py-1.5 text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-        title="Bu cədvələ sütun əlavə et və ya sil (DB Update)"
+        title="Bu cədvələ sütun əlavə et, input yerini seç və ya sil (DB Update)"
       >
         <Columns3 className="w-3.5 h-3.5" />
         <span>Sütunlar {schema.columns.length > 0 ? `(+${schema.columns.length})` : "(+/-)"}</span>
@@ -684,6 +907,10 @@ export function SchemaManageButton({
           schema={schema}
           tableTitle={tableTitle}
           builtinColumns={builtinColumns}
+          canAdd={canAdd}
+          canDelete={canDelete}
+          canBindInputs={canBindInputs}
+          canEditPlacement={canEditPlacement}
           onClose={() => setOpen(false)}
         />
       )}
@@ -897,5 +1124,228 @@ export function SchemaTdCells({
         </td>
       ))}
     </>
+  );
+}
+
+// ============================================================================
+// DYNAMIC TARGET FORM INPUTS (Renders inputs for columns bound to a task form)
+// ============================================================================
+export function useTargetFormDynamicColumns(service: ServiceId, targetFormId: string) {
+  const baseUrl = SERVICE_BASE_URL[service];
+  const [columns, setColumns] = useState<DynamicColumnDef[]>([]);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [files, setFiles] = useState<Record<string, File | null>>({});
+  const [loading, setLoading] = useState(false);
+
+  const reload = useCallback(async () => {
+    if (!targetFormId) return;
+    setLoading(true);
+    try {
+      const resp = await fetch(
+        `${baseUrl}/api/v1/schema/by-target/${encodeURIComponent(targetFormId)}`,
+        { headers: authHeaders(), cache: "no-store" }
+      );
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const cols: DynamicColumnDef[] = data.columns || [];
+      setColumns(cols);
+      setValues((prev) => {
+        const next: Record<string, string> = { ...prev };
+        for (const c of cols) {
+          if (next[c.column_key] === undefined) {
+            next[c.column_key] = c.default_value ?? (c.data_type === "boolean" ? "false" : "");
+          }
+        }
+        return next;
+      });
+    } catch {
+      // ignore if service temporarily unavailable
+    } finally {
+      setLoading(false);
+    }
+  }, [baseUrl, targetFormId]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const setValue = (columnKey: string, value: string) =>
+    setValues((prev) => ({ ...prev, [columnKey]: value }));
+
+  const setFile = (columnKey: string, file: File | null) =>
+    setFiles((prev) => ({ ...prev, [columnKey]: file }));
+
+  const reset = () => {
+    const next: Record<string, string> = {};
+    for (const c of columns) {
+      next[c.column_key] = c.default_value ?? (c.data_type === "boolean" ? "false" : "");
+    }
+    setValues(next);
+    setFiles({});
+  };
+
+  const validateRequired = (): string | null => {
+    for (const c of columns) {
+      if (!c.is_required) continue;
+      if (c.data_type === "file") {
+        if (!files[c.column_key] && !c.default_file_id && !c.default_value) {
+          return `«${c.label}» fayl sahəsi məcburidir.`;
+        }
+      } else {
+        const v = (values[c.column_key] ?? "").trim();
+        if (!v) return `«${c.label}» sahəsi məcburidir.`;
+      }
+    }
+    return null;
+  };
+
+  /**
+   * Saves all entered dynamic field values & uploaded files for a newly created/updated row.
+   * Groups columns by their `entity_type` and uses batch save + file upload endpoints.
+   */
+  const saveForRow = async (rowId: string) => {
+    if (!rowId || columns.length === 0) return;
+    const byEntity: Record<string, DynamicColumnDef[]> = {};
+    for (const c of columns) {
+      const et = c.entity_type || "";
+      if (!et) continue;
+      if (!byEntity[et]) byEntity[et] = [];
+      byEntity[et].push(c);
+    }
+    for (const [et, cols] of Object.entries(byEntity)) {
+      const batchCells: Record<string, string | null> = {};
+      for (const c of cols) {
+        if (c.data_type === "file") continue;
+        const val = values[c.column_key];
+        if (val !== undefined && val !== "") {
+          batchCells[c.column_key] = val;
+        } else if (c.default_value) {
+          batchCells[c.column_key] = c.default_value;
+        }
+      }
+      if (Object.keys(batchCells).length > 0) {
+        await fetch(
+          `${baseUrl}/api/v1/schema/${encodeURIComponent(et)}/rows/${encodeURIComponent(rowId)}/cells/batch`,
+          {
+            method: "POST",
+            headers: authHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ cells: batchCells }),
+          }
+        );
+      }
+      for (const c of cols) {
+        if (c.data_type !== "file") continue;
+        const f = files[c.column_key];
+        if (!f) continue;
+        const fd = new FormData();
+        fd.append("file", f);
+        await fetch(
+          `${baseUrl}/api/v1/schema/${encodeURIComponent(et)}/rows/${encodeURIComponent(rowId)}/cells/${encodeURIComponent(c.column_key)}/upload`,
+          {
+            method: "POST",
+            headers: authHeaders(),
+            body: fd,
+          }
+        );
+      }
+    }
+  };
+
+  return {
+    columns,
+    values,
+    files,
+    loading,
+    setValue,
+    setFile,
+    reset,
+    reload,
+    validateRequired,
+    saveForRow,
+  };
+}
+
+export type TargetFormDynamicHandle = ReturnType<typeof useTargetFormDynamicColumns>;
+
+export function DynamicTargetInputs({
+  controller,
+  title = "Əlavə Sütunlar (Cədvəldən Qoşulan Sahələr)",
+}: {
+  controller: TargetFormDynamicHandle;
+  title?: string;
+}) {
+  if (!controller.columns || controller.columns.length === 0) return null;
+  return (
+    <div className="p-3.5 rounded-[11px] bg-[#F6F6FB] border border-[#DFDFEC] space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[12px] font-bold text-[#1E1E1E] inline-flex items-center gap-1.5">
+          <Database className="w-3.5 h-3.5 text-[#1E1E1E]" />
+          <span>{title}</span>
+        </div>
+        <span className="px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10px] font-bold">
+          {controller.columns.length} dinamik sahə
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {controller.columns.map((col) => {
+          const val = controller.values[col.column_key] ?? "";
+          return (
+            <div key={col.id} className="space-y-1">
+              <label className="block text-[11px] font-semibold text-[#333333]">
+                {col.label} {col.is_required && <span className="text-red-600">*</span>}
+              </label>
+              {col.data_type === "boolean" ? (
+                <label className="flex items-center gap-2 px-3 py-2 rounded-[9px] bg-white border border-[#DCDCE6] text-[12px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={val === "true" || val === "1"}
+                    onChange={(e) => controller.setValue(col.column_key, e.target.checked ? "true" : "false")}
+                    className="accent-[#1E1E1E]"
+                  />
+                  <span>{val === "true" || val === "1" ? "Bəli" : "Xeyr"}</span>
+                </label>
+              ) : col.data_type === "select" ? (
+                <select
+                  value={val}
+                  required={col.is_required}
+                  onChange={(e) => controller.setValue(col.column_key, e.target.value)}
+                  className="uyol-input w-full px-3 py-2 text-[12px] bg-white"
+                >
+                  <option value="">Seçin...</option>
+                  {(col.options || []).map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              ) : col.data_type === "file" ? (
+                <input
+                  type="file"
+                  required={col.is_required && !col.default_file_id}
+                  onChange={(e) => controller.setFile(col.column_key, e.target.files?.[0] || null)}
+                  className="uyol-input w-full px-2.5 py-1.5 text-[11.5px] bg-white"
+                />
+              ) : (
+                <input
+                  type={
+                    col.data_type === "date"
+                      ? "date"
+                      : col.data_type === "number" || col.data_type === "currency"
+                        ? "number"
+                        : "text"
+                  }
+                  step="any"
+                  required={col.is_required}
+                  value={val}
+                  onChange={(e) => controller.setValue(col.column_key, e.target.value)}
+                  placeholder={col.default_value || `${col.label} daxil edin...`}
+                  className="uyol-input w-full px-3 py-2 text-[12px] bg-white"
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

@@ -27,7 +27,14 @@ import {
   YAxis,
 } from "recharts";
 import { apiFetch, downloadApiFile } from "@/lib/api";
-import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import {
+  DynamicTargetInputs,
+  SchemaManageButton,
+  SchemaTdCells,
+  SchemaThCells,
+  useDynamicColumns,
+  useTargetFormDynamicColumns,
+} from "@/components/data-grid/UniversalDynamicColumns";
 
 function fmtMoney(v: string | number | undefined, curr = "AZN") {
   const sym = curr === "AZN" ? "₼" : curr === "USD" ? "$" : curr === "EUR" ? "€" : curr;
@@ -161,6 +168,7 @@ export function CrmDashboardView({ onNavigate }: { onNavigate: (tab: string) => 
 // ============================================================================
 export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void }) {
   const accSchema = useDynamicColumns("crm", "crm_accounts");
+  const accDynamic = useTargetFormDynamicColumns("crm", "crm_account_create");
   const [accounts, setAccounts] = useState<any[]>([]);
   const [tierFilter, setTierFilter] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -187,6 +195,11 @@ export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void 
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const reqErr = accDynamic.validateRequired();
+    if (reqErr) {
+      onNotify(`Xəta: ${reqErr}`);
+      return;
+    }
     try {
       const created = await apiFetch<any>("/api/v1/crm/accounts", {
         method: "POST",
@@ -202,6 +215,11 @@ export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void 
           sync_to_finance: syncFin,
         }),
       });
+      if (created?.id) {
+        await accDynamic.saveForRow(String(created.id));
+        await accSchema.reload();
+      }
+      accDynamic.reset();
       setShowCreate(false);
       setCompany("");
       setVoen("");
@@ -326,6 +344,7 @@ export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void 
                 <input type="checkbox" checked={syncFin} onChange={(e) => setSyncFin(e.target.checked)} />
                 <span>Avtomatik olaraq Maliyyə servisində (03-finance) kontragent kimi qeydiyyata al</span>
               </label>
+              <DynamicTargetInputs controller={accDynamic} />
               <button type="submit" className="uyol-btn-primary w-full py-2.5 cursor-pointer">Müştərini Yaradın</button>
             </div>
           </form>
@@ -339,6 +358,7 @@ export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void 
 // SCREEN 3: Satış Qıfı — Kanban (Deals -> One-Click Logistics Shipment!)
 // ============================================================================
 export function CrmDealsPipelineView({ onNotify }: { onNotify: (msg: string) => void }) {
+  const dealDynamic = useTargetFormDynamicColumns("crm", "crm_deal_create");
   const [deals, setDeals] = useState<any[]>([]);
   const [stages, setStages] = useState<any[]>([]);
   const [showCreate, setShowCreate] = useState(false);
@@ -379,7 +399,12 @@ export function CrmDealsPipelineView({ onNotify }: { onNotify: (msg: string) => 
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch("/api/v1/crm/deals", {
+    const reqErr = dealDynamic.validateRequired();
+    if (reqErr) {
+      onNotify(`Xəta: ${reqErr}`);
+      return;
+    }
+    const created = await apiFetch<any>("/api/v1/crm/deals", {
       method: "POST",
       body: JSON.stringify({
         title,
@@ -392,6 +417,10 @@ export function CrmDealsPipelineView({ onNotify }: { onNotify: (msg: string) => 
         est_buy_cost_orig: buy,
       }),
     });
+    if (created?.id) {
+      await dealDynamic.saveForRow(String(created.id));
+    }
+    dealDynamic.reset();
     setShowCreate(false);
     setTitle("");
     setCustomer("");
@@ -506,6 +535,7 @@ export function CrmDealsPipelineView({ onNotify }: { onNotify: (msg: string) => 
                 <input type="number" value={sell} onChange={(e) => setSell(e.target.value)} placeholder="Satış qiyməti" className="uyol-input px-3 py-2" required />
                 <input type="number" value={buy} onChange={(e) => setBuy(e.target.value)} placeholder="Təxmini alış" className="uyol-input px-3 py-2" required />
               </div>
+              <DynamicTargetInputs controller={dealDynamic} />
               <button type="submit" className="uyol-btn-primary w-full py-2.5 cursor-pointer">Yaradın</button>
             </div>
           </form>

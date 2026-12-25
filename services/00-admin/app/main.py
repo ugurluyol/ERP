@@ -340,6 +340,7 @@ attach_service_license_guard(
         "/api/v1/public/landing/",
         "/api/v1/admin/landing/",
         "/api/v1/admin/global-roles",
+        "/api/v1/schema/",
     ),
 )
 app.include_router(auth_router)
@@ -363,6 +364,47 @@ async def accounts_webhook_alias(
         x_internal_sync_secret=x_internal_sync_secret,
         db=db,
     )
+async def _resolve_local_schema_actor(request: Request) -> Optional[dict[str, Any]]:
+    """Resolves local ERP session tenant_id & granular action_permissions for 00-admin /api/v1/schema/*."""
+    auth_hdr = (request.headers.get("authorization") or "").strip()
+    if not auth_hdr.lower().startswith("bearer "):
+        return None
+    raw_token = auth_hdr[7:].strip()
+    if not raw_token:
+        return None
+    digest = hash_token(raw_token)
+    async with AsyncSessionLocal() as db:
+        sess = (
+            await db.execute(
+                select(AdminAuthSession).where(
+                    AdminAuthSession.token_hash == digest,
+                    AdminAuthSession.is_revoked.is_(False),
+                )
+            )
+        ).scalar_one_or_none()
+        if sess is None:
+            return None
+        u = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == sess.user_id))).scalar_one_or_none()
+        if u is None:
+            return None
+        from app.auth_router import _get_role
+        from uyol_sdk.permissions import resolve_user_action_permissions
+
+        r = await _get_role(db, u.tenant_id, u.role_code)
+        perms = resolve_user_action_permissions(
+            role_code=u.role_code,
+            role_permissions=getattr(r, "permissions_json", None) if r else None,
+            extra_permissions=getattr(u, "extra_permissions", None),
+            revoked_permissions=getattr(u, "revoked_permissions", None),
+            allowed_services=None,
+        )
+        return {
+            "tenant_id": u.tenant_id or config.default_tenant_id,
+            "is_owner_or_super": u.role_code in ("super_admin", "owner"),
+            "permissions": perms,
+        }
+
+
 app.include_router(
     create_dynamic_columns_router(
         service_name="00-admin",
@@ -370,6 +412,7 @@ app.include_router(
         tenant_id=config.default_tenant_id,
         storage_dir=Path(__file__).resolve().parent.parent / "storage" / "column_files",
         entity_table_map=ADMIN_ENTITY_TABLES,
+        actor_resolver=_resolve_local_schema_actor,
     )
 )
 

@@ -543,7 +543,7 @@ const maruErpInit=()=>{
   const basePerms=rawPerms?rawPerms.split(',').filter(Boolean):['trips_all','trip_new','tir','avtopark','soraqca'];
   if(ro&&!basePerms.includes('trip_ro'))basePerms.push('trip_ro');
   const mappedRole=(role==='super_admin'||role==='owner')?'rehber':(role==='accountant'?'muhasib':'menecer');
-  window.__ROAD_CTX__={name,email,role:mappedRole,erpRole:role,tenant,apiBase,ro,perms:basePerms,embed};
+  window.__ROAD_CTX__={name,email,role:mappedRole,erpRole:role,tenant,apiBase,authToken:'',ro,perms:basePerms,embed};
   window.addEventListener('message',(ev)=>{
     if(ev.origin!==location.origin||!ev.data)return;
     const d=ev.data;
@@ -551,7 +551,7 @@ const maruErpInit=()=>{
       const p=Array.isArray(d.perms)?d.perms.slice():['trips_all','trip_new','tir','avtopark','soraqca'];
       if(d.ro&&!p.includes('trip_ro'))p.push('trip_ro');
       const mr=(d.role==='super_admin'||d.role==='owner')?'rehber':(d.role==='accountant'?'muhasib':'menecer');
-      window.__ROAD_CTX__={name:d.name||name,email:d.email||email,role:mr,erpRole:d.role||role,tenant:d.tenant||tenant,apiBase:d.apiBase||apiBase,ro:!!d.ro,perms:p,embed};
+      window.__ROAD_CTX__={name:d.name||name,email:d.email||email,role:mr,erpRole:d.role||role,tenant:d.tenant||tenant,apiBase:d.apiBase||apiBase,authToken:d.authToken||'',ro:!!d.ro,perms:p,embed};
       try{renderWho();route()}catch(e){}
     }else if(d.type==='ROAD_NAVIGATE'&&d.hash){
       const nextHash='#'+String(d.hash).replace(/^#/,'');
@@ -2997,7 +2997,136 @@ function route(){
   const activeNav=h.startsWith('reys-')?'reysler':/^ap-[tqc]-/.test(h)?'soraqca':/^(ap-|avtopark-)/.test(h)?'avtopark':h;
   for(const a of document.querySelectorAll('.nav'))a.classList.toggle('on',a.dataset.n===activeNav);
   try{if(window.parent!==window){window.parent.postMessage({type:'ROAD_ROUTE_CHANGED',hash:h,navTab:activeNav,msgCount:msgCount()},location.origin)}}catch(e){}
+  try{if(typeof window.__roadMountDynamicInputs==='function')window.__roadMountDynamicInputs(h)}catch(e){}
 }
+/* === U YOL ERP: Dynamic Database Columns Input Bridge for Road (09-road) === */
+(function(){
+  const draftByTarget={};
+  const filesByTarget={};
+  let knownTripIds=new Set();
+  function ctx(){return window.__ROAD_CTX__||{apiBase:'/svc/road',authToken:'',ro:false}}
+  function hdrs(extra){const t=ctx().authToken||'';return Object.assign({},t?{Authorization:'Bearer '+t}:{},extra||{})}
+  async function fetchTargetCols(targetId){
+    try{
+      const r=await fetch(ctx().apiBase+'/api/v1/schema/by-target/'+encodeURIComponent(targetId),{headers:hdrs(),cache:'no-store'});
+      if(!r.ok)return[];
+      const j=await r.json();
+      return Array.isArray(j.columns)?j.columns:[];
+    }catch(e){return[]}
+  }
+  async function fetchEntityValues(entityType){
+    try{
+      const r=await fetch(ctx().apiBase+'/api/v1/schema/'+encodeURIComponent(entityType),{headers:hdrs(),cache:'no-store'});
+      if(!r.ok)return{};
+      const j=await r.json();
+      return j.values||{};
+    }catch(e){return{}}
+  }
+  async function saveCells(entityType,rowId,cells,files){
+    const nonFile={};
+    for(const k of Object.keys(cells||{})){if(cells[k]!==undefined&&cells[k]!=='')nonFile[k]=String(cells[k])}
+    if(Object.keys(nonFile).length){
+      await fetch(ctx().apiBase+'/api/v1/schema/'+encodeURIComponent(entityType)+'/rows/'+encodeURIComponent(rowId)+'/cells/batch',{
+        method:'POST',headers:hdrs({'Content-Type':'application/json'}),body:JSON.stringify({cells:nonFile})
+      });
+    }
+    for(const k of Object.keys(files||{})){
+      const f=files[k];if(!f)continue;
+      const fd=new FormData();fd.append('file',f);
+      await fetch(ctx().apiBase+'/api/v1/schema/'+encodeURIComponent(entityType)+'/rows/'+encodeURIComponent(rowId)+'/cells/'+encodeURIComponent(k)+'/upload',{
+        method:'POST',headers:hdrs(),body:fd
+      });
+    }
+  }
+  function renderFieldHtml(col,val){
+    const req=col.is_required?' required':'';
+    if(col.data_type==='boolean'){
+      const chk=(String(val).toLowerCase()==='true'||val==='1')?' checked':'';
+      return `<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #DCDCE6;border-radius:9px;background:#fff;font-size:13px"><input type="checkbox" data-dyn-key="${esc(col.column_key)}" data-dyn-type="boolean"${chk}><span>${chk?'Bəli':'Xeyr'}</span></label>`;
+    }
+    if(col.data_type==='select'){
+      const opts=(col.options||[]).map(o=>`<option value="${esc(o)}"${val===o?' selected':''}>${esc(o)}</option>`).join('');
+      return `<select class="in" data-dyn-key="${esc(col.column_key)}"${req}><option value="">Seçin...</option>${opts}</select>`;
+    }
+    if(col.data_type==='file'){
+      return `<input type="file" class="in" data-dyn-key="${esc(col.column_key)}" data-dyn-type="file">`;
+    }
+    const tp=col.data_type==='date'?'date':(col.data_type==='number'||col.data_type==='currency')?'number':'text';
+    return `<input type="${tp}" step="any" class="in" data-dyn-key="${esc(col.column_key)}" value="${esc(val||'')}" placeholder="${esc(col.default_value||col.label)}"${req}>`;
+  }
+  window.__roadMountDynamicInputs=async function(h){
+    if(!ctx().apiBase)return;
+    // Detect newly created trip & flush pending road_new_trip dynamic values
+    if(typeof db!=='undefined'&&Array.isArray(db.trips)){
+      const curIds=new Set(db.trips.map(x=>String(x.id)));
+      if(knownTripIds.size>0&&draftByTarget['road_new_trip']){
+        const added=db.trips.filter(x=>!knownTripIds.has(String(x.id)));
+        if(added.length>0){
+          const newest=added[added.length-1];
+          await saveCells('road_trips',String(newest.id),draftByTarget['road_new_trip'],filesByTarget['road_new_trip']||{});
+          delete draftByTarget['road_new_trip'];delete filesByTarget['road_new_trip'];
+          try{toast('Əlavə sütun dəyərləri yeni reysə yazıldı ✓')}catch(e){}
+        }
+      }
+      knownTripIds=curIds;
+    }
+    let targets=[];let entityType='';let rowId='';let rowChoices=[];
+    if(h==='yeni'){targets=['road_new_trip'];entityType='road_trips'}
+    else if(h.startsWith('reys-')){targets=['road_edit_trip'];entityType='road_trips';rowId=h.slice(5)}
+    else if(h==='tir'){targets=['road_tir_create'];entityType='road_tir';rowChoices=(typeof db!=='undefined'&&Array.isArray(db.tir)?db.tir:[]).map(x=>({id:String(x.no||x.id),label:'TIR № '+(x.no||x.id)}))}
+    else if(h==='avtopark'||h.startsWith('avtopark-')){targets=['road_fleet_vehicle','road_fleet_driver'];entityType='road_fleet';const tr=(typeof db!=='undefined'&&Array.isArray(db.trucks)?db.trucks:[]).map(x=>({id:String(x.plate||x.id),label:'Maşın: '+(x.plate||x.id)}));const dr=(typeof db!=='undefined'&&Array.isArray(db.staff)?db.staff:[]).filter(s=>s.role==='surucu').map(x=>({id:String(x.name||x.id),label:'Sürücü: '+x.name}));rowChoices=tr.concat(dr)}
+    if(!targets.length)return;
+    const colLists=await Promise.all(targets.map(fetchTargetCols));
+    const seen=new Set();const cols=[];
+    for(const list of colLists){for(const c of list){if(!seen.has(c.id)){seen.add(c.id);cols.push(c)}}}
+    if(!cols.length)return;
+    const host=document.getElementById('view');if(!host)return;
+    const old=document.getElementById('uyolRoadDynBox');if(old)old.remove();
+    const existingAll=rowId?await fetchEntityValues(entityType):{};
+    const rowVals=rowId?(existingAll[rowId]||{}):{};
+    const box=document.createElement('div');
+    box.id='uyolRoadDynBox';
+    box.className='card';
+    box.style.cssText='margin-top:14px;border:1.5px solid #1E1E1E;background:#F8F8FC;padding:16px;border-radius:12px';
+    const targetKey=targets[0];
+    const draft=draftByTarget[targetKey]||(draftByTarget[targetKey]={});
+    const fDraft=filesByTarget[targetKey]||(filesByTarget[targetKey]={});
+    const pickerHtml=(!rowId&&rowChoices.length)?`<div style="margin-bottom:10px"><label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">Hansı qeydə yazılsın?</label><select id="uyolDynRowPick" class="in">${rowChoices.map(rc=>`<option value="${esc(rc.id)}">${esc(rc.label)}</option>`).join('')}</select></div>`:'';
+    const fieldsHtml=cols.map(col=>{
+      const v=rowId?(rowVals[col.column_key]?.value??col.default_value??''):(draft[col.column_key]??col.default_value??'');
+      return `<div><label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">${esc(col.label)}${col.is_required?' <span style="color:#dc2626">*</span>':''}</label>${renderFieldHtml(col,v)}</div>`;
+    }).join('');
+    box.innerHTML=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><div><strong style="font-size:14px;color:#1E1E1E">Əlavə Sütunlar (Cədvəldən Qoşulan Sahələr)</strong><div style="font-size:11.5px;color:#555">${rowId?'Dəyişiklik edib «Saxla» basın — Cədvəllər bölməsində dərhal yenilənəcək.':(h==='yeni'?'Burada doldurduğunuz sahələr yeni reys yaradıldıqda avtomatik cədvələ yazılacaq.':'Qeyd seçib əlavə sütun dəyərlərini yadda saxlayın.')}</div></div><span style="background:#DDF32C;color:#1E1E1E;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700">${cols.length} sahə</span></div>${pickerHtml}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">${fieldsHtml}</div>${(rowId||rowChoices.length)?`<div style="margin-top:12px;display:flex;justify-content:flex-end"><button type="button" id="uyolDynSaveBtn" class="btn p" style="padding:8px 16px;font-size:13px">Əlavə Sütunları Yadda Saxla</button></div>`:''}`;
+    host.appendChild(box);
+    box.querySelectorAll('[data-dyn-key]').forEach(el=>{
+      const k=el.getAttribute('data-dyn-key');
+      const tp=el.getAttribute('data-dyn-type');
+      el.addEventListener('change',()=>{
+        if(tp==='file'){fDraft[k]=el.files&&el.files[0]?el.files[0]:null}
+        else if(tp==='boolean'){draft[k]=el.checked?'true':'false';const sp=el.nextElementSibling;if(sp)sp.textContent=el.checked?'Bəli':'Xeyr'}
+        else{draft[k]=el.value}
+      });
+      if(tp!=='file'&&tp!=='boolean'){el.addEventListener('input',()=>{draft[k]=el.value})}
+    });
+    const saveBtn=document.getElementById('uyolDynSaveBtn');
+    if(saveBtn){
+      saveBtn.addEventListener('click',async()=>{
+        const rid=rowId||(document.getElementById('uyolDynRowPick')&&document.getElementById('uyolDynRowPick').value)||'';
+        if(!rid){toast('Əvvəlcə qeyd seçin');return}
+        const cells={};
+        box.querySelectorAll('[data-dyn-key]').forEach(el=>{
+          const k=el.getAttribute('data-dyn-key');const tp=el.getAttribute('data-dyn-type');
+          if(tp==='file')return;
+          cells[k]=tp==='boolean'?(el.checked?'true':'false'):el.value;
+        });
+        saveBtn.disabled=true;
+        try{await saveCells(entityType,rid,cells,fDraft);toast('Əlavə sütun dəyərləri cədvələ yazıldı ✓')}
+        catch(err){toast('Xəta: '+(err&&err.message?err.message:'Saxlanmadı'))}
+        finally{saveBtn.disabled=false}
+      });
+    }
+  };
+})();
 const cur=()=>{const h=location.hash.slice(1);return h.startsWith('reys-')?tripBy(h.slice(5)):null};
 document.addEventListener('keydown',e=>{const r=e.target.closest&&e.target.closest('tr[data-act=mtgo],tr[data-act=qtgo],tr[data-act=clgo]');if(r&&(e.key==='Enter'||e.key===' ')&&e.target===r){e.preventDefault();location.hash=apHref(r.dataset.act==='qtgo'?'q':r.dataset.act==='clgo'?'c':'t',r.dataset.v)}});
 window.addEventListener('hashchange',()=>{apIT='u';window.scrollTo(0,0);{const sd=document.querySelector('.side'),mt=document.querySelector('.mtog');if(sd)sd.classList.remove('open');if(mt){mt.setAttribute('aria-expanded','false');mt.textContent='☰ Menyu'}}route()});

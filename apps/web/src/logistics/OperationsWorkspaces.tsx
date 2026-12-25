@@ -5,6 +5,7 @@ import { Layers, Plus, Trash2, Truck, Warehouse, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { StatusBadge } from "@/design-system/StatusBadge";
 import { DynamicDataTable } from "@/components/data-grid/DynamicDataTable";
+import { DynamicTargetInputs, useTargetFormDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
 import { CurrencyMeta, CurrencySelect, currencySymbol } from "@/components/CurrencySelect";
 
 const EXPENSE_CATEGORIES = [
@@ -31,6 +32,7 @@ export function GlobalExpensesWorkspace({
   const [expenses, setExpenses] = useState<any[]>([]);
   const [shipments, setShipments] = useState<any[]>([]);
   const [showAdd, setShowAdd] = useState(false);
+  const expDynamic = useTargetFormDynamicColumns("logistics", "logistics_expense_create");
   const [form, setForm] = useState({
     shipment_id: "",
     category: EXPENSE_CATEGORIES[0],
@@ -132,10 +134,19 @@ export function GlobalExpensesWorkspace({
             onSubmit={async (e) => {
               e.preventDefault();
               if (!form.shipment_id) return;
-              await apiFetch(`/api/v1/logistics/shipments/${form.shipment_id}/expenses`, {
+              const reqErr = expDynamic.validateRequired();
+              if (reqErr) {
+                onNotify(`Xəta: ${reqErr}`);
+                return;
+              }
+              const created = await apiFetch<any>(`/api/v1/logistics/shipments/${form.shipment_id}/expenses`, {
                 method: "POST",
                 body: JSON.stringify({ ...form, amount: Number(form.amount) }),
               });
+              if (created?.id) {
+                await expDynamic.saveForRow(String(created.id));
+              }
+              expDynamic.reset();
               setShowAdd(false);
               onNotify("Yeni əlavə xərc əlavə edildi.");
               load();
@@ -165,6 +176,7 @@ export function GlobalExpensesWorkspace({
                 <input type="checkbox" checked={form.billable_to_customer} onChange={(e) => setForm({ ...form, billable_to_customer: e.target.checked })} />
                 <span>Müştəriyə əks etdirilsin (Billable)</span>
               </label>
+              <DynamicTargetInputs controller={expDynamic} />
               <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] cursor-pointer">Təsdiqləyin</button>
             </div>
           </form>

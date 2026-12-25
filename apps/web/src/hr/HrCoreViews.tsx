@@ -27,7 +27,14 @@ import {
   YAxis,
 } from "recharts";
 import { apiFetch, downloadApiFile } from "@/lib/api";
-import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import {
+  DynamicTargetInputs,
+  SchemaManageButton,
+  SchemaTdCells,
+  SchemaThCells,
+  useDynamicColumns,
+  useTargetFormDynamicColumns,
+} from "@/components/data-grid/UniversalDynamicColumns";
 import { HrDocumentVaultPanel } from "./HrDocumentsAndContractsViews";
 
 function fmtAzn(v: string | number | undefined) {
@@ -177,6 +184,7 @@ export function HrDashboardView({ onNavigate }: { onNavigate: (tab: string) => v
 // ============================================================================
 export function HrEmployeesView({ onNotify }: { onNotify: (msg: string) => void }) {
   const empSchema = useDynamicColumns("hr", "hr_employees");
+  const empDynamic = useTargetFormDynamicColumns("hr", "hr_employee_hire");
   const [employees, setEmployees] = useState<any[]>([]);
   const [meta, setMeta] = useState<{ departments: string[]; system_roles: any[] }>({ departments: [], system_roles: [] });
   const [deptFilter, setDeptFilter] = useState("");
@@ -232,6 +240,11 @@ export function HrEmployeesView({ onNotify }: { onNotify: (msg: string) => void 
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const reqErr = empDynamic.validateRequired();
+    if (reqErr) {
+      onNotify(`Xəta: ${reqErr}`);
+      return;
+    }
     try {
       const created = await apiFetch<any>("/api/v1/hr/employees", {
         method: "POST",
@@ -266,6 +279,11 @@ export function HrEmployeesView({ onNotify }: { onNotify: (msg: string) => void 
             : null,
         }),
       });
+      if (created?.id) {
+        await empDynamic.saveForRow(String(created.id));
+        await empSchema.reload();
+      }
+      empDynamic.reset();
       setShowModal(false);
       setFirstName("");
       setLastName("");
@@ -511,6 +529,8 @@ export function HrEmployeesView({ onNotify }: { onNotify: (msg: string) => void 
                   </div>
                 )}
               </div>
+
+              <DynamicTargetInputs controller={empDynamic} />
 
               <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] cursor-pointer">
                 Əməkdaşı Sistemə Əlavə Edin

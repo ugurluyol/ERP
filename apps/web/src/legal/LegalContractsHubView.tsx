@@ -20,10 +20,12 @@ import {
 import { HR_API_BASE, LEGAL_API_BASE, apiFetch, downloadApiFile } from "@/lib/api";
 import { LegalTemplatesBuilderView } from "./LegalDocsAndTemplatesViews";
 import {
+  DynamicTargetInputs,
   SchemaManageButton,
   SchemaTdCells,
   SchemaThCells,
   useDynamicColumns,
+  useTargetFormDynamicColumns,
 } from "@/components/data-grid/UniversalDynamicColumns";
 
 function fmtAzn(v: string | number | undefined) {
@@ -83,6 +85,7 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
   const [templateDocs, setTemplateDocs] = useState<any[]>([]);
 
   // Create Commercial Contract modal
+  const contractDynamic = useTargetFormDynamicColumns("legal", "legal_contract_create");
   const [showCreate, setShowCreate] = useState(false);
   const [cType, setCType] = useState("forwarding");
   const [cpName, setCpName] = useState("");
@@ -226,6 +229,11 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
 
   const handleCreateCommercial = async (e: React.FormEvent) => {
     e.preventDefault();
+    const reqErr = contractDynamic.validateRequired();
+    if (reqErr) {
+      onNotify(`Xəta: ${reqErr}`);
+      return;
+    }
     try {
       const res = await apiFetch<any>("/api/v1/legal/contracts", {
         method: "POST",
@@ -241,6 +249,11 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
           notes: cNotes,
         }),
       });
+      if (res?.id) {
+        await contractDynamic.saveForRow(String(res.id));
+        await contractsSchema.reload();
+      }
+      contractDynamic.reset();
       setShowCreate(false);
       setCpName("");
       setCpVoen("");
@@ -599,6 +612,7 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
                 <input type="checkbox" checked={cAutoRenew} onChange={(e) => setCAutoRenew(e.target.checked)} />
                 <span>Müddət bitdikdə avtomatik uzadılma (Auto-renew)</span>
               </label>
+              <DynamicTargetInputs controller={contractDynamic} />
               <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] font-semibold cursor-pointer">
                 Müqaviləni Yadda Saxlayın
               </button>

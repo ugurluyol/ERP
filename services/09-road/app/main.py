@@ -13,15 +13,23 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import config
-from app.database import AsyncSessionLocal, init_db
+from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.routers import dashboard, fleet, messages, references, state, tir, trips
 from app.seed import ensure_reference_defaults
+from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import attach_service_license_guard
+
+ROAD_ENTITY_TABLES = {
+    "road_trips": "road_trips",
+    "road_fleet": "road_fleet",
+    "road_tir": "road_tir_carnets",
+}
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await init_dynamic_columns_schema(engine)
     async with AsyncSessionLocal() as db:
         await ensure_reference_defaults(db)
     yield
@@ -50,6 +58,15 @@ app.include_router(fleet.router)
 app.include_router(tir.router)
 app.include_router(references.router)
 app.include_router(messages.router)
+app.include_router(
+    create_dynamic_columns_router(
+        service_name="09-road",
+        get_db=get_db,
+        tenant_id=config.default_tenant_id,
+        storage_dir=Path(__file__).resolve().parent.parent / "storage" / "column_files",
+        entity_table_map=ROAD_ENTITY_TABLES,
+    )
+)
 
 
 @app.get("/health")

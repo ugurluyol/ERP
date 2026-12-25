@@ -1,14 +1,21 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Download, Eye, RefreshCw, Search, Table2 } from "lucide-react";
+import { ArrowRight, Database, Download, Eye, Paperclip, RefreshCw, Search, Table2 } from "lucide-react";
 import { apiFetch, trackAuditEvent } from "@/lib/api";
+import {
+  SchemaManageButton,
+  type ServiceId,
+  useDynamicColumns,
+} from "@/components/data-grid/UniversalDynamicColumns";
+import { getTargetLabelById } from "@/components/data-grid/DynamicFormTargets";
 
 export interface ReadOnlyTableDef {
   id: string;
   label: string;
   permission: string;
-  service: string;
+  service: ServiceId;
+  entityType: string;
   endpoint: string;
   extractRows: (data: any) => any[];
   columns: Array<{ key: string; label: string }>;
@@ -24,6 +31,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Reyslər Cədvəli",
     permission: "tables.trips.view",
     service: "road",
+    entityType: "road_trips",
     endpoint: "/api/v1/road/tables/trips",
     extractRows: (d) => d?.rows || [],
     columns: [
@@ -48,6 +56,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Avtopark & Sürücülər",
     permission: "tables.fleet.view",
     service: "road",
+    entityType: "road_fleet",
     endpoint: "/api/v1/road/tables/fleet",
     extractRows: (d) => d?.rows || [],
     columns: [
@@ -68,6 +77,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "TIR Carnet Cədvəli",
     permission: "tables.tir.view",
     service: "road",
+    entityType: "road_tir",
     endpoint: "/api/v1/road/tables/tir",
     extractRows: (d) => d?.rows || [],
     columns: [
@@ -88,6 +98,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Anbar (WMS) Cədvəli",
     permission: "tables.wms.view",
     service: "logistics",
+    entityType: "wms_items",
     endpoint: "/api/v1/logistics/wms",
     extractRows: (d) => d?.items || d?.rows || (Array.isArray(d) ? d : []),
     columns: [
@@ -108,6 +119,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Əlavə Xərclər Cədvəli",
     permission: "tables.expenses.view",
     service: "logistics",
+    entityType: "expenses",
     endpoint: "/api/v1/logistics/expenses",
     extractRows: (d) => d?.expenses || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -128,6 +140,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Fakturalar & e-Qaimələr",
     permission: "tables.invoices.view",
     service: "finance",
+    entityType: "finance_invoices",
     endpoint: "/api/v1/finance/invoices",
     extractRows: (d) => d?.invoices || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -149,6 +162,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Əməkdaşlar Cədvəli",
     permission: "tables.employees.view",
     service: "hr",
+    entityType: "hr_employees",
     endpoint: "/api/v1/hr/employees",
     extractRows: (d) => d?.employees || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -169,6 +183,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Maaşlar Cədvəli",
     permission: "tables.payroll.view",
     service: "hr",
+    entityType: "hr_payroll",
     endpoint: "/api/v1/hr/payroll",
     extractRows: (d) => d?.records || d?.runs || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -190,6 +205,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Müştərilər Cədvəli (VÖEN)",
     permission: "tables.clients.view",
     service: "crm",
+    entityType: "crm_accounts",
     endpoint: "/api/v1/crm/accounts",
     extractRows: (d) => d?.accounts || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -210,6 +226,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Satış Əqdləri Cədvəli",
     permission: "tables.deals.view",
     service: "crm",
+    entityType: "crm_deals",
     endpoint: "/api/v1/crm/deals",
     extractRows: (d) => d?.deals || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -229,6 +246,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Müqavilələr Cədvəli",
     permission: "tables.contracts.view",
     service: "legal",
+    entityType: "legal_contracts",
     endpoint: "/api/v1/legal/contracts",
     extractRows: (d) => d?.contracts || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -248,6 +266,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Gömrük (DGK) Cədvəli",
     permission: "tables.customs.view",
     service: "legal",
+    entityType: "legal_customs",
     endpoint: "/api/v1/legal/customs",
     extractRows: (d) => d?.declarations || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -267,6 +286,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     label: "Sayt Müraciətləri Cədvəli",
     permission: "tables.leads.view",
     service: "webpage",
+    entityType: "webpage_leads",
     endpoint: "/api/v1/webpage/leads",
     extractRows: (d) => d?.leads || d?.items || (Array.isArray(d) ? d : []),
     columns: [
@@ -288,17 +308,26 @@ export function ReadOnlyTablesWorkspace({
   canOpenTaskPage,
   onOpenTaskPage,
   onNotify,
+  canAddColumns = false,
+  canDeleteColumns = false,
+  canBindColumnInputs = false,
+  canEditColumnPlacement = false,
 }: {
   tableId: string;
   canOpenTaskPage: (taskPageId: string) => boolean;
   onOpenTaskPage: (taskPageId: string) => void;
   onNotify: (msg: string) => void;
+  canAddColumns?: boolean;
+  canDeleteColumns?: boolean;
+  canBindColumnInputs?: boolean;
+  canEditColumnPlacement?: boolean;
 }) {
   const tableDef = useMemo(
     () => READ_ONLY_TABLES.find((t) => t.id === tableId) || READ_ONLY_TABLES[0],
     [tableId]
   );
 
+  const schema = useDynamicColumns(tableDef.service, tableDef.entityType);
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -350,13 +379,24 @@ export function ReadOnlyTablesWorkspace({
   }, [rows, search]);
 
   const handleExportCsv = () => {
-    const header = tableDef.columns.map((c) => `"${c.label.replace(/"/g, '""')}"`).join(",");
+    const customCols = schema.columns || [];
+    const header = [
+      ...tableDef.columns.map((c) => `"${c.label.replace(/"/g, '""')}"`),
+      ...customCols.map((c) => `"${c.label.replace(/"/g, '""')}"`),
+    ].join(",");
     const body = filtered
-      .map((row) =>
-        tableDef.columns
-          .map((c) => `"${String(row?.[c.key] ?? "").replace(/"/g, '""')}"`)
-          .join(",")
-      )
+      .map((row, idx) => {
+        const rid = String(row?.id ?? row?.plate ?? row?.number ?? idx);
+        const builtinVals = tableDef.columns.map(
+          (c) => `"${String(row?.[c.key] ?? "").replace(/"/g, '""')}"`
+        );
+        const customVals = customCols.map((c) => {
+          const cell = schema.values[rid]?.[c.column_key];
+          const val = cell?.file_name || cell?.value || c.default_value || "";
+          return `"${String(val).replace(/"/g, '""')}"`;
+        });
+        return [...builtinVals, ...customVals].join(",");
+      })
       .join("\n");
     const blob = new Blob(["\uFEFF" + header + "\n" + body], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -390,17 +430,29 @@ export function ReadOnlyTablesWorkspace({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-[16px] font-bold text-[#1E1E1E]">{tableDef.label}</h2>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-semibold">
+                <Database className="w-3 h-3" /> DB Cədvəli
+              </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F2F2F7] border border-[#DCDCE6] text-[10.5px] font-semibold text-[#444444]">
-                <Eye className="w-3 h-3" /> Yalnız Baxış (Read-Only)
+                <Eye className="w-3 h-3" /> Sətirlər: Yalnız Baxış
               </span>
             </div>
             <p className="text-[11.5px] text-[#555555] mt-0.5">
-              Burada yalnız cədvəl məlumatlarına baxmaq, axtarmaq və ixrac etmək mümkündür. Dəyişikliklər müvafiq tapşırıq səhifəsində edilir.
+              İcazəniz varsa bu cədvələ yeni DB sütunu əlavə edib onun hansı tapşırıq formunda input kimi çıxacağını seçə və əlavə etdiyiniz sütunları silə bilərsiniz. Sətir dəyişiklikləri müvafiq tapşırıq səhifəsində edilir.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <SchemaManageButton
+            schema={schema}
+            tableTitle={tableDef.label}
+            builtinColumns={tableDef.columns}
+            canAdd={canAddColumns}
+            canDelete={canDeleteColumns}
+            canBindInputs={canBindColumnInputs}
+            canEditPlacement={canEditColumnPlacement}
+          />
           {showEditJump && tableDef.taskPageId && (
             <button
               type="button"
@@ -421,7 +473,10 @@ export function ReadOnlyTablesWorkspace({
           </button>
           <button
             type="button"
-            onClick={loadRows}
+            onClick={() => {
+              loadRows();
+              schema.reload();
+            }}
             className="uyol-btn-secondary p-2 cursor-pointer"
             title="Yenilə"
           >
@@ -435,6 +490,11 @@ export function ReadOnlyTablesWorkspace({
         <div className="p-3.5 border-b border-[#ECECF2] flex flex-wrap items-center justify-between gap-2">
           <div className="text-[12px] text-[#555555]">
             Cəmi: <b className="text-[#1E1E1E]">{filtered.length}</b> / {rows.length} sətir
+            {schema.columns.length > 0 && (
+              <span className="ml-2 px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
+                +{schema.columns.length} xüsusi sütun
+              </span>
+            )}
           </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[#777777] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -458,46 +518,125 @@ export function ReadOnlyTablesWorkspace({
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="bg-[#1E1E1E] text-[#F2F2F2]">
                 <tr>
-                  {tableDef.columns.map((c) => (
-                    <th key={c.key} className="px-4 py-2.5 font-medium whitespace-nowrap">
-                      {c.label}
-                    </th>
-                  ))}
+                  {tableDef.columns
+                    .filter((c) => !schema.hiddenColumns.includes(c.key))
+                    .map((c) => (
+                      <th key={c.key} className="px-4 py-2.5 font-medium whitespace-nowrap">
+                        {c.label}
+                      </th>
+                    ))}
+                  {schema.columns.map((col) => {
+                    const boundLabels = (col.target_forms || []).map(getTargetLabelById).join(", ");
+                    return (
+                      <th
+                        key={col.id}
+                        className="px-4 py-2.5 font-medium whitespace-nowrap"
+                        title={
+                          boundLabels
+                            ? `İnput yerləri: ${boundLabels}`
+                            : "Xüsusi DB sütunu (input formu hələ seçilməyib)"
+                        }
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>{col.label}</span>
+                          {col.is_required && <span className="text-red-400 font-bold">*</span>}
+                          <span className="px-1.5 py-0.5 rounded bg-[#DDF32C] text-[#1E1E1E] text-[9.5px] font-bold">
+                            DB+
+                          </span>
+                        </span>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ECECF2]">
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={tableDef.columns.length}
+                      colSpan={
+                        tableDef.columns.filter((c) => !schema.hiddenColumns.includes(c.key)).length +
+                        schema.columns.length
+                      }
                       className="px-4 py-10 text-center text-[#666666]"
                     >
                       Bu cədvəldə hələ məlumat yoxdur.
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row, idx) => (
-                    <tr key={String(row?.id || idx)} className="hover:bg-[#F7F7FB]">
-                      {tableDef.columns.map((c) => {
-                        const raw = row?.[c.key];
-                        const display =
-                          typeof raw === "boolean"
-                            ? raw
-                              ? "Bəli"
-                              : "Xeyr"
-                            : typeof raw === "number"
-                              ? raw.toLocaleString("az-AZ", { maximumFractionDigits: 2 })
-                              : raw === null || raw === undefined || raw === ""
-                                ? "—"
-                                : String(raw);
-                        return (
-                          <td key={c.key} className="px-4 py-2.5 whitespace-nowrap">
-                            {display}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))
+                  filtered.map((row, idx) => {
+                    const rid = String(row?.id ?? row?.plate ?? row?.number ?? idx);
+                    return (
+                      <tr key={rid} className="hover:bg-[#F7F7FB]">
+                        {tableDef.columns
+                          .filter((c) => !schema.hiddenColumns.includes(c.key))
+                          .map((c) => {
+                            const raw = row?.[c.key];
+                            const display =
+                              typeof raw === "boolean"
+                                ? raw
+                                  ? "Bəli"
+                                  : "Xeyr"
+                                : typeof raw === "number"
+                                  ? raw.toLocaleString("az-AZ", { maximumFractionDigits: 2 })
+                                  : raw === null || raw === undefined || raw === ""
+                                    ? "—"
+                                    : String(raw);
+                            return (
+                              <td key={c.key} className="px-4 py-2.5 whitespace-nowrap">
+                                {display}
+                              </td>
+                            );
+                          })}
+                        {schema.columns.map((col) => {
+                          const cell = schema.values[rid]?.[col.column_key];
+                          const effVal = cell?.value ?? col.default_value ?? "";
+                          const effFileId = cell?.file_id || col.default_file_id || "";
+                          const effFileName = cell?.file_name || col.default_file_name || cell?.value || "";
+                          return (
+                            <td key={col.id} className="px-4 py-2.5 whitespace-nowrap">
+                              {col.data_type === "file" ? (
+                                effFileId ? (
+                                  <a
+                                    href={schema.getFileDownloadUrl(effFileId)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F2F2F7] hover:bg-[#DDF32C] text-[#1E1E1E] text-[11px] font-medium"
+                                  >
+                                    <Paperclip className="w-3 h-3" />
+                                    <span>{effFileName || "Fayl"}</span>
+                                  </a>
+                                ) : (
+                                  <span className="text-[#888888]">{effFileName || "—"}</span>
+                                )
+                              ) : col.data_type === "boolean" ? (
+                                effVal ? (
+                                  String(effVal).toLowerCase() === "true" || effVal === "1" ? (
+                                    <span className="px-2 py-0.5 rounded bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
+                                      Bəli
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded bg-[#F2F2F7] text-[#555555] text-[10.5px] font-semibold">
+                                      Xeyr
+                                    </span>
+                                  )
+                                ) : (
+                                  "—"
+                                )
+                              ) : effVal ? (
+                                col.data_type === "currency" ? (
+                                  `${effVal} ₼`
+                                ) : (
+                                  String(effVal)
+                                )
+                              ) : (
+                                <span className="text-[#999999]">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

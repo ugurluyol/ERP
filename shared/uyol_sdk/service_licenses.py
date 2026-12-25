@@ -907,6 +907,8 @@ async def _verify_token_identity(raw_token: str) -> Optional[dict[str, Any]]:
                         "email": str(account.get("email") or ""),
                         "full_name": full_name,
                         "role_code": sorted(roles)[0] if roles else "user",
+                        "is_owner_or_super": bool(roles & (UNLIMITED_CENTRAL_ROLES | BUSINESS_ADMIN_CENTRAL_ROLES)),
+                        "action_permissions": [],
                         "tenant_id": tid,
                         "roles": list(roles),
                         "account": account,
@@ -933,6 +935,8 @@ async def _verify_token_identity(raw_token: str) -> Optional[dict[str, Any]]:
                     "email": str(data.get("email") or ""),
                     "full_name": str(data.get("full_name") or data.get("email") or ""),
                     "role_code": str(data.get("role_code") or ((data.get("roles") or ["user"])[0])),
+                    "is_owner_or_super": bool(data.get("is_owner_or_super", False)),
+                    "action_permissions": list(data.get("action_permissions") or []),
                     "tenant_id": str(data.get("tenant_id") or ""),
                     "roles": list(data.get("roles") or []),
                     "account": data.get("account") or {

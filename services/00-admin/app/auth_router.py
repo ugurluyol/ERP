@@ -2528,11 +2528,21 @@ async def internal_resolve_entitlement(
         if biz_owner and isinstance(getattr(biz_owner, "central_metadata_json", None), dict):
             effective_meta = dict(biz_owner.central_metadata_json)
 
+    action_perms = resolve_user_action_permissions(
+        role_code=user.role_code,
+        role_permissions=getattr(role, "permissions_json", None) if role else None,
+        extra_permissions=getattr(user, "extra_permissions", None),
+        revoked_permissions=getattr(user, "revoked_permissions", None),
+        allowed_services=None,
+    )
+
     return {
         "uid": getattr(user, "central_account_uid", "") or user.id,
         "email": user.email,
         "full_name": user.full_name,
         "role_code": user.role_code,
+        "is_owner_or_super": user.role_code in ("super_admin", "owner"),
+        "action_permissions": action_perms,
         "tenant_id": user.tenant_id,
         "roles": roles,
         "metadata": effective_meta,

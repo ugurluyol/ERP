@@ -202,6 +202,7 @@ def _describe_entity(service_id: str, path: str) -> tuple[str, bool]:
         ("/api/v1/auth/accounts", "İstifadəçi Hesabları Cədvəli", True),
         ("/api/v1/auth/roles", "Rollar & İcazələr Cədvəli", True),
         ("/api/v1/auth/outbox", "Göndərilmiş E-poçtlar", True),
+        ("/api/v1/schema", "Cədvəl Sütunları (DB Sxemi)", True),
         ("/api/v1/columns", "Dinamik Cədvəl Sütunları", True),
     ]
     for prefix, label, is_tbl in mapping:

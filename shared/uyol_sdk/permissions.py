@@ -171,6 +171,10 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "tables.contracts.view", "category": "tables", "service": "legal", "label": "Müqavilələr cədvəli (Yalnız baxış)", "description": "Şirkətin bütün müqavilələrinin cədvəli"},
     {"key": "tables.customs.view", "category": "tables", "service": "legal", "label": "Gömrük bəyannamələri cədvəli (Yalnız baxış)", "description": "DGK bəyannamələrinin status cədvəli"},
     {"key": "tables.leads.view", "category": "tables", "service": "webpage", "label": "Sayt müraciətləri cədvəli (Yalnız baxış)", "description": "Landing page-lərdən gələn müraciətlər cədvəli"},
+    {"key": "tables.columns.add", "category": "tables", "service": "admin", "label": "Cədvələ yeni sütun əlavə etmək (DB)", "description": "İcazəli cədvəl səhifələrində yeni verilənlər bazası sütunu yaratmaq"},
+    {"key": "tables.columns.delete", "category": "tables", "service": "admin", "label": "Əlavə olunmuş sütunu silmək (DB)", "description": "Sonradan əlavə edilmiş xüsusi cədvəl sütunlarını və bağlı inputları silmək"},
+    {"key": "tables.columns.bind_inputs", "category": "tables", "service": "admin", "label": "Yeni sütunun input yerini (formunu) seçmək", "description": "Əlavə olunan sütun üçün məlumatın hansı tapşırıq formlarında daxil ediləcəyini seçmək"},
+    {"key": "tables.columns.edit_placement", "category": "tables", "service": "admin", "label": "Xüsusi sütun parametrlərini və input yerlərini dəyişmək", "description": "Mövcud xüsusi sütunun adını, məcburiliyini və bağlı formlarını yeniləmək"},
 ]
 
 ALL_PERMISSION_KEYS: list[str] = [p["key"] for p in PERMISSIONS_CATALOG]
@@ -189,9 +193,11 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
     "super_admin": list(ALL_PERMISSION_KEYS),
     "owner": list(ALL_PERMISSION_KEYS),
     # Company Admin (Multi-Admin!): can manage users, roles, audit logs & all operations.
-    # Balance permissions are NOT auto-enabled on company_admin by default — Owner decides!
+    # Balance permissions & destructive column deletion are NOT auto-enabled by default — Owner decides!
     "company_admin": [
-        k for k in ALL_PERMISSION_KEYS if k not in ("admin.balance.view", "admin.balance.topup")
+        k
+        for k in ALL_PERMISSION_KEYS
+        if k not in ("admin.balance.view", "admin.balance.topup", "tables.columns.delete")
     ],
     "manager": [
         *_keys_by_category("logistics", "tasks", "crm", "analytics"),
@@ -307,7 +313,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "logistics.trip.view_readonly",
         "email.inbox.use",
         "analytics.dashboard.view",
-        *_keys_by_category("tables"),
+        *[k for k in _keys_by_category("tables") if k.endswith(".view")],
     ],
 }
 

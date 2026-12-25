@@ -14,7 +14,14 @@ import {
   X,
 } from "lucide-react";
 import { downloadApiFile, financeFetch } from "@/lib/api";
-import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import {
+  DynamicTargetInputs,
+  SchemaManageButton,
+  SchemaTdCells,
+  SchemaThCells,
+  useDynamicColumns,
+  useTargetFormDynamicColumns,
+} from "@/components/data-grid/UniversalDynamicColumns";
 import { fmtMoney } from "./FinanceDashboardAndTrips";
 
 const EQAIME_LABELS: Record<string, string> = {
@@ -42,6 +49,7 @@ export function FinanceInvoicesView({
   onNotify: (msg: string) => void;
 }) {
   const invSchema = useDynamicColumns("finance", "finance_invoices");
+  const invDynamic = useTargetFormDynamicColumns("finance", "finance_invoice_create");
   const [invoices, setInvoices] = useState<any[]>([]);
   const [counterparties, setCounterparties] = useState<any[]>([]);
   const [trips, setTrips] = useState<any[]>([]);
@@ -93,6 +101,11 @@ export function FinanceInvoicesView({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const reqErr = invDynamic.validateRequired();
+    if (reqErr) {
+      onNotify(`Xəta: ${reqErr}`);
+      return;
+    }
     try {
       const created = await financeFetch<any>("/api/v1/finance/invoices", role, {
         method: "POST",
@@ -106,6 +119,11 @@ export function FinanceInvoicesView({
           lines: [{ description: lineDesc, quantity: lineQty, unit_price: linePrice }],
         }),
       });
+      if (created?.id) {
+        await invDynamic.saveForRow(String(created.id));
+        await invSchema.reload();
+      }
+      invDynamic.reset();
       setShowCreate(false);
       await load();
       onNotify(
@@ -398,6 +416,8 @@ export function FinanceInvoicesView({
                 <input type="checkbox" checked={autoPost} onChange={(e) => setAutoPost(e.target.checked)} />
                 <span>Dərhal təsdiqlə və dəyişməz mühasibat jurnalına işlə (Post)</span>
               </label>
+
+              <DynamicTargetInputs controller={invDynamic} />
 
               <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] cursor-pointer">
                 Fakturanı Yaradın

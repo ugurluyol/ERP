@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ROAD_API_BASE } from "@/lib/api";
+import { ROAD_API_BASE, getAuthToken } from "@/lib/api";
 
 interface RoadWorkspaceProps {
   activeTab: string;
@@ -67,6 +67,7 @@ export function RoadWorkspace({
       role: userRole,
       tenant: tenantId,
       apiBase: ROAD_API_BASE,
+      authToken: getAuthToken(),
       ro: readOnly,
       perms: effectivePerms,
     });
@@ -84,6 +85,7 @@ export function RoadWorkspace({
       role: userRole,
       tenant: tenantId,
       apiBase: ROAD_API_BASE,
+      authToken: getAuthToken(),
       ro: readOnly,
       perms: effectivePerms,
     });

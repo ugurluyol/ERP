@@ -1817,6 +1817,10 @@ export default function UYolErpPlatformApp() {
               canOpenTaskPage={canOpenTaskPage}
               onOpenTaskPage={openTaskPage}
               onNotify={notify}
+              canAddColumns={hasPerm("tables.columns.add")}
+              canDeleteColumns={hasPerm("tables.columns.delete")}
+              canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
+              canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
             />
           ) : activeArea === "analytics" ? (
             <>

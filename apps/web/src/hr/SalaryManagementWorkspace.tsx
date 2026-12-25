@@ -21,10 +21,12 @@ import {
 import { apiFetch, downloadApiFile } from "@/lib/api";
 import { HrPayrollExtendedPanel } from "./HrPayrollExtendedPanel";
 import {
+  DynamicTargetInputs,
   SchemaManageButton,
   SchemaTdCells,
   SchemaThCells,
   useDynamicColumns,
+  useTargetFormDynamicColumns,
 } from "@/components/data-grid/UniversalDynamicColumns";
 
 function fmtAzn(v: string | number | undefined) {
@@ -35,6 +37,7 @@ type SalarySubTab = "sheet" | "settlements" | "profiles" | "calculator";
 
 export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string) => void }) {
   const paySchema = useDynamicColumns("hr", "hr_payroll");
+  const payDynamic = useTargetFormDynamicColumns("hr", "hr_payroll_create");
   const [subTab, setSubTab] = useState<SalarySubTab>("sheet");
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
 
@@ -181,6 +184,11 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
   const submitEditRecord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editRec) return;
+    const reqErr = payDynamic.validateRequired();
+    if (reqErr) {
+      onNotify(`Xəta: ${reqErr}`);
+      return;
+    }
     await apiFetch(`/api/v1/hr/payroll/${editRec.id}`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -192,6 +200,9 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
         notes: edNotes,
       }),
     });
+    await payDynamic.saveForRow(String(editRec.id));
+    await paySchema.reload();
+    payDynamic.reset();
     setEditRec(null);
     await loadAll();
     onNotify("Əməkdaşın maaş və tutulmaları yenidən hesablandı.");
@@ -625,6 +636,7 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
                 <label className="block text-[11px] font-semibold mb-1">Qeyd</label>
                 <input value={edNotes} onChange={(e) => setEdNotes(e.target.value)} placeholder="Bonus / tutulma səbəbi" className="uyol-input w-full px-3 py-2" />
               </div>
+              <DynamicTargetInputs controller={payDynamic} />
               <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] font-semibold cursor-pointer">
                 Yadda Saxla və Yenidən Hesabla
               </button>
