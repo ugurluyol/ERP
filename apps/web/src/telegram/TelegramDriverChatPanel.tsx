@@ -67,7 +67,7 @@ export function TelegramDriverChatPanel({
   // Add driver / Invite link modal
   const [showAddDriver, setShowAddDriver] = useState(false);
   const [drvName, setDrvName] = useState("");
-  const [drvPhone, setDrvPhone] = useState("+994 ");
+  const [drvPhone, setDrvPhone] = useState("");
   const [drvPlate, setDrvPlate] = useState("");
   const [drvLang, setDrvLang] = useState("az");
   const [inviteModal, setInviteModal] = useState<{ driverName: string; inviteUrl: string; expiresAt: string } | null>(
@@ -118,7 +118,7 @@ export function TelegramDriverChatPanel({
 
   useEffect(() => {
     loadStatusAndDrivers();
-    const t = setInterval(loadStatusAndDrivers, 8000);
+    const t = setInterval(loadStatusAndDrivers, 4000);
     return () => clearInterval(t);
   }, [loadStatusAndDrivers]);
 
@@ -163,7 +163,7 @@ export function TelegramDriverChatPanel({
       });
       setShowAddDriver(false);
       setDrvName("");
-      setDrvPhone("+994 ");
+      setDrvPhone("");
       setDrvPlate("");
       await loadStatusAndDrivers();
       if (res.driver?.id) setActiveDriverId(res.driver.id);
@@ -379,8 +379,10 @@ export function TelegramDriverChatPanel({
   const registerWebhook = async () => {
     try {
       const res = await apiFetch<any>("/api/v1/telegram/webhook/register", { method: "POST" });
+      await loadStatusAndDrivers();
       if (res.telegram_response?.ok) {
-        onNotify(`Telegram Webhook uğurla qoşuldu: ${res.webhook_url}`);
+        const extra = res.imported_updates ? ` (${res.imported_updates} gözləyən mesaj sinxronlaşdı)` : "";
+        onNotify(`Telegram Webhook uğurla qoşuldu: ${res.webhook_url}${extra}`);
       } else {
         onNotify(`Webhook xətası: ${res.telegram_response?.description || res.telegram_response?.error || "Yoxlayın"}`);
       }
@@ -421,6 +423,18 @@ export function TelegramDriverChatPanel({
               ? `Canlı Telegram Bot · ${statusInfo.linked_drivers}/${statusInfo.total_drivers} sürücü qoşulu`
               : "Bot Tokeni (.env.prod TELEGRAM_BOT_TOKEN) hələ əlavə edilməyib"}
           </span>
+          {statusInfo?.bot_configured && (
+            <span
+              title={statusInfo?.webhook_last_error || statusInfo?.webhook_actual_url || ""}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                statusInfo?.webhook_active
+                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                  : "bg-red-50 text-red-700 border border-red-200"
+              }`}
+            >
+              {statusInfo?.webhook_active ? "Webhook Aktiv ✓" : "Webhook Qoşulmayıb — «Webhook Qoş» basın"}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

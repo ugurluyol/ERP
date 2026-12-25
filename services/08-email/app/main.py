@@ -37,11 +37,19 @@ from app.imap_smtp import (
     send_mail_smtp,
     test_mail_connection,
 )
-from app.models import EmailDomain, EmailDraft, EmailMailbox, EmailProvisionLog, EmailTemplate
+from app.models import EmailDomain, EmailDraft, EmailMailbox, EmailProvisionLog, EmailSchedule, EmailTemplate
 from app.provisioner import (
     provision_domain_on_server,
     provision_mailbox_on_server,
     sync_password_on_server,
+)
+from app.scheduler import (
+    compute_next_run_utc,
+    email_scheduler_loop,
+    execute_email_schedule,
+    parse_hhmm,
+    parse_ymd,
+    resolve_tz,
 )
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import attach_service_license_guard
@@ -139,7 +147,17 @@ async def lifespan(_app: FastAPI):
     await init_dynamic_columns_schema(engine)
     async with AsyncSessionLocal() as db:
         await _seed_email(db)
-    yield
+    stop_evt = asyncio.Event()
+    sched_task = asyncio.create_task(email_scheduler_loop(stop_evt, interval_seconds=20))
+    try:
+        yield
+    finally:
+        stop_evt.set()
+        sched_task.cancel()
+        try:
+            await sched_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -770,6 +788,336 @@ async def delete_template(tpl_id: str, user: dict = Depends(get_current_erp_user
     if not tpl:
         raise HTTPException(status_code=404, detail="Şablon tapılmadı.")
     await db.delete(tpl)
+    await db.commit()
+    return {"deleted": True}
+
+
+# ============================================================================
+# 3B. Scheduled One-Time & Automated Recurring Calendar Emails
+# ============================================================================
+class EmailScheduleCreateRequest(BaseModel):
+    title: str = Field(default="", max_length=180)
+    schedule_type: str = Field(default="once", max_length=32)  # once | calendar_dates | weekly | monthly
+    to_list: str = Field(..., min_length=3)
+    cc_list: str = ""
+    bcc_list: str = ""
+    subject: str = Field(..., min_length=1, max_length=300)
+    body_text: str = ""
+    body_html: str = ""
+    timezone_name: str = Field(default="Asia/Baku", max_length=64)
+    send_time: str = Field(default="09:00", max_length=8)
+    scheduled_date: str = Field(default="", max_length=16)  # YYYY-MM-DD for "once"
+    scheduled_at: Optional[str] = None  # optional full ISO datetime for "once"
+    days_of_week: list[int] = Field(default_factory=list)
+    calendar_dates: list[str] = Field(default_factory=list)
+    days_of_month: list[int] = Field(default_factory=list)
+    start_date: str = Field(default="", max_length=16)
+    end_date: str = Field(default="", max_length=16)
+
+
+class EmailScheduleUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    schedule_type: Optional[str] = None
+    to_list: Optional[str] = None
+    cc_list: Optional[str] = None
+    bcc_list: Optional[str] = None
+    subject: Optional[str] = None
+    body_text: Optional[str] = None
+    body_html: Optional[str] = None
+    timezone_name: Optional[str] = None
+    send_time: Optional[str] = None
+    scheduled_date: Optional[str] = None
+    scheduled_at: Optional[str] = None
+    days_of_week: Optional[list[int]] = None
+    calendar_dates: Optional[list[str]] = None
+    days_of_month: Optional[list[int]] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    status: Optional[str] = None  # active | paused
+
+
+def _resolve_once_utc(
+    scheduled_at_iso: Optional[str],
+    scheduled_date: str,
+    send_time: str,
+    timezone_name: str,
+) -> Optional[datetime]:
+    if scheduled_at_iso:
+        try:
+            dt = datetime.fromisoformat(scheduled_at_iso.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=resolve_tz(timezone_name))
+            return dt.astimezone(timezone.utc)
+        except Exception:
+            pass
+    d = parse_ymd(scheduled_date)
+    if not d:
+        return None
+    hh, mm = parse_hhmm(send_time)
+    from datetime import time as _dt_time
+
+    return datetime.combine(d, _dt_time(hh, mm), tzinfo=resolve_tz(timezone_name)).astimezone(timezone.utc)
+
+
+def _serialize_schedule(s: EmailSchedule) -> dict[str, Any]:
+    tz = resolve_tz(s.timezone_name)
+    next_local = None
+    if s.next_run_at:
+        dt = s.next_run_at if s.next_run_at.tzinfo else s.next_run_at.replace(tzinfo=timezone.utc)
+        next_local = dt.astimezone(tz).strftime("%Y-%m-%d %H:%M")
+    return {
+        "id": s.id,
+        "tenant_id": s.tenant_id,
+        "user_id": s.user_id,
+        "mailbox_email": s.mailbox_email,
+        "title": s.title,
+        "schedule_type": s.schedule_type,
+        "to_list": s.to_list,
+        "cc_list": s.cc_list,
+        "bcc_list": s.bcc_list,
+        "subject": s.subject,
+        "body_text": s.body_text,
+        "body_html": s.body_html,
+        "timezone_name": s.timezone_name,
+        "send_time": s.send_time,
+        "scheduled_at": s.scheduled_at.isoformat() if s.scheduled_at else None,
+        "days_of_week": s.days_of_week or [],
+        "calendar_dates": s.calendar_dates or [],
+        "days_of_month": s.days_of_month or [],
+        "start_date": s.start_date or "",
+        "end_date": s.end_date or "",
+        "status": s.status,
+        "next_run_at": s.next_run_at.isoformat() if s.next_run_at else None,
+        "next_run_local": next_local,
+        "last_run_at": s.last_run_at.isoformat() if s.last_run_at else None,
+        "run_count": int(s.run_count or 0),
+        "last_error": s.last_error or "",
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+    }
+
+
+@app.get("/api/v1/email/schedules", tags=["Planlı & Avtomatik E-mail"])
+async def list_email_schedules(
+    user: dict = Depends(get_current_erp_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(EmailSchedule)
+            .where(
+                EmailSchedule.tenant_id == (user.get("tenant_id") or config.default_tenant_id),
+                EmailSchedule.user_id == user["id"],
+            )
+            .order_by(desc(EmailSchedule.created_at))
+        )
+    ).scalars().all()
+    return {"schedules": [_serialize_schedule(r) for r in rows]}
+
+
+@app.post("/api/v1/email/schedules", status_code=201, tags=["Planlı & Avtomatik E-mail"])
+async def create_email_schedule(
+    body: EmailScheduleCreateRequest,
+    user: dict = Depends(get_current_erp_user),
+    db: AsyncSession = Depends(get_db),
+):
+    st_type = (body.schedule_type or "once").strip().lower()
+    if st_type not in ("once", "calendar_dates", "weekly", "monthly"):
+        raise HTTPException(status_code=400, detail="Dəstəklənən rejim: once, calendar_dates, weekly, monthly.")
+
+    mb = await _get_or_create_mailbox_for_user(db, user)
+    if not decrypt_secret(mb.encrypted_password):
+        raise HTTPException(
+            status_code=400,
+            detail="Planlı/avtomatik məktub yaratmazdan əvvəl poçt qutunuzu (IMAP/SMTP) qoşun.",
+        )
+
+    once_utc: Optional[datetime] = None
+    if st_type == "once":
+        once_utc = _resolve_once_utc(body.scheduled_at, body.scheduled_date, body.send_time, body.timezone_name)
+        if not once_utc:
+            raise HTTPException(status_code=400, detail="Göndərmə tarixi və saatını seçin.")
+        if once_utc <= _utcnow():
+            raise HTTPException(status_code=400, detail="Seçdiyiniz tarix və saat gələcəkdə olmalıdır.")
+    elif st_type == "calendar_dates" and not body.calendar_dates:
+        raise HTTPException(status_code=400, detail="Kalendardan ən azı 1 göndərmə tarixi seçin.")
+    elif st_type == "weekly" and not body.days_of_week:
+        raise HTTPException(status_code=400, detail="Həftənin ən azı 1 gününü seçin.")
+    elif st_type == "monthly" and not body.days_of_month:
+        raise HTTPException(status_code=400, detail="Ayın ən azı 1 gününü seçin.")
+
+    clean_dates = sorted({d.strip()[:10] for d in body.calendar_dates if parse_ymd(d)})
+    clean_dow = sorted({int(x) for x in body.days_of_week if 0 <= int(x) <= 6})
+    clean_dom = sorted({int(x) for x in body.days_of_month if 1 <= int(x) <= 31})
+
+    next_run = compute_next_run_utc(
+        schedule_type=st_type,
+        timezone_name=body.timezone_name,
+        send_time=body.send_time,
+        scheduled_at=once_utc,
+        days_of_week=clean_dow,
+        calendar_dates=clean_dates,
+        days_of_month=clean_dom,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        after_utc=_utcnow(),
+    )
+    if next_run is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Seçilmiş tarixlər/günlər üçün gələcək göndərmə vaxtı tapılmadı. Tarix və saatı yoxlayın.",
+        )
+
+    sched = EmailSchedule(
+        tenant_id=user.get("tenant_id") or config.default_tenant_id,
+        user_id=user["id"],
+        mailbox_email=mb.email_address,
+        title=(body.title.strip() or body.subject.strip())[:180],
+        schedule_type=st_type,
+        to_list=body.to_list.strip(),
+        cc_list=body.cc_list.strip(),
+        bcc_list=body.bcc_list.strip(),
+        subject=body.subject.strip(),
+        body_text=body.body_text,
+        body_html=body.body_html,
+        timezone_name=(body.timezone_name or "Asia/Baku").strip(),
+        send_time=body.send_time.strip() or "09:00",
+        scheduled_at=once_utc,
+        days_of_week=clean_dow,
+        calendar_dates=clean_dates,
+        days_of_month=clean_dom,
+        start_date=body.start_date.strip(),
+        end_date=body.end_date.strip(),
+        status="active",
+        next_run_at=next_run,
+    )
+    db.add(sched)
+    await db.commit()
+    await db.refresh(sched)
+    return {"schedule": _serialize_schedule(sched)}
+
+
+@app.patch("/api/v1/email/schedules/{schedule_id}", tags=["Planlı & Avtomatik E-mail"])
+async def update_email_schedule(
+    schedule_id: str,
+    body: EmailScheduleUpdateRequest,
+    user: dict = Depends(get_current_erp_user),
+    db: AsyncSession = Depends(get_db),
+):
+    sched = (
+        await db.execute(
+            select(EmailSchedule).where(
+                EmailSchedule.id == schedule_id,
+                EmailSchedule.user_id == user["id"],
+            )
+        )
+    ).scalar_one_or_none()
+    if not sched:
+        raise HTTPException(status_code=404, detail="Planlı e-poçt tapılmadı.")
+
+    if body.title is not None:
+        sched.title = body.title.strip()[:180]
+    if body.schedule_type is not None and body.schedule_type in ("once", "calendar_dates", "weekly", "monthly"):
+        sched.schedule_type = body.schedule_type
+    if body.to_list is not None:
+        sched.to_list = body.to_list.strip()
+    if body.cc_list is not None:
+        sched.cc_list = body.cc_list.strip()
+    if body.bcc_list is not None:
+        sched.bcc_list = body.bcc_list.strip()
+    if body.subject is not None:
+        sched.subject = body.subject.strip()
+    if body.body_text is not None:
+        sched.body_text = body.body_text
+    if body.body_html is not None:
+        sched.body_html = body.body_html
+    if body.timezone_name is not None:
+        sched.timezone_name = body.timezone_name.strip() or "Asia/Baku"
+    if body.send_time is not None:
+        sched.send_time = body.send_time.strip() or "09:00"
+    if body.days_of_week is not None:
+        sched.days_of_week = sorted({int(x) for x in body.days_of_week if 0 <= int(x) <= 6})
+    if body.calendar_dates is not None:
+        sched.calendar_dates = sorted({d.strip()[:10] for d in body.calendar_dates if parse_ymd(d)})
+    if body.days_of_month is not None:
+        sched.days_of_month = sorted({int(x) for x in body.days_of_month if 1 <= int(x) <= 31})
+    if body.start_date is not None:
+        sched.start_date = body.start_date.strip()
+    if body.end_date is not None:
+        sched.end_date = body.end_date.strip()
+    if body.scheduled_at is not None or body.scheduled_date is not None:
+        sched.scheduled_at = _resolve_once_utc(
+            body.scheduled_at,
+            body.scheduled_date or "",
+            sched.send_time,
+            sched.timezone_name,
+        )
+
+    if body.status in ("active", "paused"):
+        sched.status = body.status
+
+    if sched.status == "active":
+        sched.next_run_at = compute_next_run_utc(
+            schedule_type=sched.schedule_type,
+            timezone_name=sched.timezone_name,
+            send_time=sched.send_time,
+            scheduled_at=sched.scheduled_at,
+            days_of_week=sched.days_of_week or [],
+            calendar_dates=sched.calendar_dates or [],
+            days_of_month=sched.days_of_month or [],
+            start_date=sched.start_date,
+            end_date=sched.end_date,
+            after_utc=_utcnow(),
+        )
+        if sched.next_run_at is None:
+            sched.status = "completed"
+    elif sched.status == "paused":
+        sched.next_run_at = None
+
+    await db.commit()
+    await db.refresh(sched)
+    return {"schedule": _serialize_schedule(sched)}
+
+
+@app.post("/api/v1/email/schedules/{schedule_id}/send-now", tags=["Planlı & Avtomatik E-mail"])
+async def send_email_schedule_now(
+    schedule_id: str,
+    user: dict = Depends(get_current_erp_user),
+    db: AsyncSession = Depends(get_db),
+):
+    sched = (
+        await db.execute(
+            select(EmailSchedule).where(
+                EmailSchedule.id == schedule_id,
+                EmailSchedule.user_id == user["id"],
+            )
+        )
+    ).scalar_one_or_none()
+    if not sched:
+        raise HTTPException(status_code=404, detail="Planlı e-poçt tapılmadı.")
+    res = await execute_email_schedule(db, sched, manual=True)
+    if not res.get("sent"):
+        raise HTTPException(status_code=502, detail=res.get("error") or "Göndərmə zamanı xəta baş verdi.")
+    await db.refresh(sched)
+    return {"result": res, "schedule": _serialize_schedule(sched)}
+
+
+@app.delete("/api/v1/email/schedules/{schedule_id}", tags=["Planlı & Avtomatik E-mail"])
+async def delete_email_schedule(
+    schedule_id: str,
+    user: dict = Depends(get_current_erp_user),
+    db: AsyncSession = Depends(get_db),
+):
+    sched = (
+        await db.execute(
+            select(EmailSchedule).where(
+                EmailSchedule.id == schedule_id,
+                EmailSchedule.user_id == user["id"],
+            )
+        )
+    ).scalar_one_or_none()
+    if not sched:
+        raise HTTPException(status_code=404, detail="Planlı e-poçt tapılmadı.")
+    await db.delete(sched)
     await db.commit()
     return {"deleted": True}
 

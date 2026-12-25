@@ -123,3 +123,49 @@ class EmailProvisionLog(Base):
     detail: Mapped[str] = mapped_column(Text, default="")
     meta_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class EmailSchedule(Base):
+    """Scheduled one-time emails and recurring automated calendar email rules."""
+
+    __tablename__ = "email_schedules"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    mailbox_email: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+
+    title: Mapped[str] = mapped_column(String(180), default="")
+    # schedule_type: once | calendar_dates | weekly | monthly
+    schedule_type: Mapped[str] = mapped_column(String(32), default="once", index=True)
+    to_list: Mapped[str] = mapped_column(Text, nullable=False)
+    cc_list: Mapped[str] = mapped_column(Text, default="")
+    bcc_list: Mapped[str] = mapped_column(Text, default="")
+    subject: Mapped[str] = mapped_column(String(300), nullable=False)
+    body_text: Mapped[str] = mapped_column(Text, default="")
+    body_html: Mapped[str] = mapped_column(Text, default="")
+
+    timezone_name: Mapped[str] = mapped_column(String(64), default="Asia/Baku")
+    # HH:MM in local timezone (e.g. "09:30")
+    send_time: Mapped[str] = mapped_column(String(8), default="09:00")
+    # Used for schedule_type == "once" (UTC)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Used for schedule_type == "weekly" (0=Mon .. 6=Sun)
+    days_of_week: Mapped[list] = mapped_column(JSON, default=list)
+    # Used for schedule_type == "calendar_dates" (["YYYY-MM-DD", ...])
+    calendar_dates: Mapped[list] = mapped_column(JSON, default=list)
+    # Used for schedule_type == "monthly" ([1..31])
+    days_of_month: Mapped[list] = mapped_column(JSON, default=list)
+    start_date: Mapped[str] = mapped_column(String(16), default="")
+    end_date: Mapped[str] = mapped_column(String(16), default="")
+
+    # status: active | paused | completed | failed
+    status: Mapped[str] = mapped_column(String(24), default="active", index=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    run_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

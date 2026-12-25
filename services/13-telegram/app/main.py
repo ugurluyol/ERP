@@ -225,6 +225,28 @@ async def _issue_invite_link(
 async def lifespan(_app: FastAPI):
     await init_db()
     await init_dynamic_columns_schema(engine)
+    # Auto-register Telegram webhook on container boot + catch up any updates queued before webhook existed
+    if tg_client.configured and (config.public_base_url or "").startswith("https://"):
+        try:
+            info = await tg_client.get_webhook_info()
+            cur_url = str((info.get("result") or {}).get("url") or "")
+            target_url = f"{config.public_base_url.rstrip('/')}/svc/telegram/api/v1/telegram/webhook"
+            if not cur_url:
+                # Drain any queued updates sent before webhook was attached
+                queued = await tg_client.get_updates(limit=50)
+                if queued:
+                    async with AsyncSessionLocal() as db:
+                        max_uid = 0
+                        for upd in queued:
+                            if isinstance(upd.get("update_id"), int):
+                                max_uid = max(max_uid, upd["update_id"])
+                            await _process_telegram_update(db, upd)
+                        if max_uid:
+                            await tg_client.get_updates(offset=max_uid + 1, limit=1)
+            if cur_url != target_url:
+                await tg_client.set_webhook(target_url, secret_token=config.telegram_webhook_secret)
+        except Exception:
+            pass
     yield
 
 
@@ -318,11 +340,18 @@ async def get_telegram_status(
         await db.execute(select(TelegramDriver).where(TelegramDriver.tenant_id == eff_tid))
     ).scalars().all()
     bot_info = await tg_client.get_me() if tg_client.configured else {"username": _bot_username()}
+    wh_info_raw = await tg_client.get_webhook_info() if tg_client.configured else {}
+    wh_res = wh_info_raw.get("result") or {}
     webhook_url = f"{config.public_base_url.rstrip('/')}/svc/telegram/api/v1/telegram/webhook"
+    actual_url = str(wh_res.get("url") or "")
     return {
         "bot_configured": tg_client.configured,
         "bot_username": bot_info.get("username") or _bot_username(),
         "webhook_url": webhook_url,
+        "webhook_actual_url": actual_url,
+        "webhook_active": bool(actual_url and actual_url == webhook_url),
+        "webhook_last_error": str(wh_res.get("last_error_message") or ""),
+        "pending_update_count": int(wh_res.get("pending_update_count") or 0),
         "webhook_secret_set": bool(config.telegram_webhook_secret),
         "total_drivers": len(drivers),
         "linked_drivers": sum(1 for d in drivers if d.status == "linked"),
@@ -336,6 +365,7 @@ async def register_telegram_webhook(
     authorization: Optional[str] = Header(default=None),
     x_internal_sync_secret: Optional[str] = Header(default=None),
     x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
 ):
     actor = await _resolve_actor(
         request,
@@ -344,30 +374,56 @@ async def register_telegram_webhook(
         x_tenant_id=x_tenant_id,
     )
     _require_perm(actor, "telegram.bot.settings", "Bot webhook ayarları üçün «telegram.bot.settings» icazəsi tələb olunur.")
+    # If webhook was not set yet, drain any pending messages via getUpdates before setting webhook
+    imported = 0
+    wh_info = await tg_client.get_webhook_info()
+    if not str((wh_info.get("result") or {}).get("url") or ""):
+        queued = await tg_client.get_updates(limit=50)
+        max_uid = 0
+        for upd in queued:
+            if isinstance(upd.get("update_id"), int):
+                max_uid = max(max_uid, upd["update_id"])
+            await _process_telegram_update(db, upd)
+            imported += 1
+        if max_uid:
+            await tg_client.get_updates(offset=max_uid + 1, limit=1)
     webhook_url = f"{config.public_base_url.rstrip('/')}/svc/telegram/api/v1/telegram/webhook"
     res = await tg_client.set_webhook(webhook_url, secret_token=config.telegram_webhook_secret)
-    return {"webhook_url": webhook_url, "telegram_response": res}
+    return {"webhook_url": webhook_url, "imported_updates": imported, "telegram_response": res}
 
 
 # ---------- Public Telegram Webhook ----------
-@app.post("/api/v1/telegram/webhook", tags=["Telegram: Webhook"])
-async def telegram_webhook(
-    request: Request,
-    x_telegram_bot_api_secret_token: Optional[str] = Header(default=None),
-    db: AsyncSession = Depends(get_db),
-):
-    """Receives live Telegram updates (driver onboarding /start, phone confirm, text, voice, photos, docs)."""
-    if config.telegram_webhook_secret:
-        if not x_telegram_bot_api_secret_token or not secrets.compare_digest(
-            x_telegram_bot_api_secret_token.strip(), config.telegram_webhook_secret.strip()
-        ):
-            raise HTTPException(status_code=403, detail="Invalid Telegram webhook secret token.")
+async def _link_driver_to_chat(
+    db: AsyncSession,
+    driver: TelegramDriver,
+    chat_id: str,
+    tg_username: str,
+    tok: Optional[TelegramLinkToken] = None,
+) -> None:
+    """Unlinks any previous driver bound to this Telegram chat_id and links the target driver cleanly."""
+    old_drivers = (
+        await db.execute(
+            select(TelegramDriver).where(
+                TelegramDriver.chat_id == chat_id,
+                TelegramDriver.id != driver.id,
+            )
+        )
+    ).scalars().all()
+    for od in old_drivers:
+        od.chat_id = ""
+        od.status = "disconnected"
 
-    try:
-        update = await request.json()
-    except Exception:
-        return {"ok": True}
+    driver.chat_id = chat_id
+    if tg_username:
+        driver.telegram_username = tg_username
+    driver.status = "linked"
+    driver.linked_at = _utcnow()
+    if tok is not None:
+        tok.pending_chat_id = chat_id
+        tok.used_at = _utcnow()
 
+
+async def _process_telegram_update(db: AsyncSession, update: dict[str, Any]) -> dict[str, Any]:
     update_id = update.get("update_id")
     if isinstance(update_id, int):
         dup = (
@@ -396,11 +452,24 @@ async def telegram_webhook(
         await db.commit()
         return {"ok": True}
 
-    # 1. Handle `/start <one_time_code>` onboarding
+    # 1. Handle `/start <one_time_code>` onboarding -> INSTANT RELIABLE LINKING
     if text_body.startswith("/start"):
         parts = text_body.split(maxsplit=1)
         code = parts[1].strip() if len(parts) > 1 else ""
         if not code:
+            # Check if this chat_id is already linked
+            existing = (
+                await db.execute(
+                    select(TelegramDriver).where(TelegramDriver.chat_id == chat_id, TelegramDriver.status == "linked")
+                )
+            ).scalars().first()
+            if existing:
+                await tg_client.send_message(
+                    chat_id,
+                    f"Salam, {existing.full_name}! Siz artıq UYOL Logistics çatına qoşulmusunuz. Mesaj, səs və sənədlərinizi bura göndərə bilərsiniz.",
+                )
+                await db.commit()
+                return {"ok": True, "event": "already_linked"}
             await tg_client.send_message(
                 chat_id,
                 "Salam! UYOL Logistics Sürücü Çatına qoşulmaq üçün şirkətinizin ofisindən aldığınız birdəfəlik qoşulma linkinə klikləyin.",
@@ -409,10 +478,19 @@ async def telegram_webhook(
             return {"ok": True, "event": "start_no_code"}
 
         tok = (await db.execute(select(TelegramLinkToken).where(TelegramLinkToken.code == code))).scalar_one_or_none()
-        if not tok or tok.used_at is not None or _as_utc(tok.expires_at) < _utcnow():
+        if not tok or _as_utc(tok.expires_at) < _utcnow():
             await tg_client.send_message(
                 chat_id,
-                "Bu qoşulma linki artıq istifadə olunub və ya vaxtı bitib. Zəhmət olmasa ofisdən yeni link istəyin.",
+                "Bu qoşulma linkinin vaxtı bitib və ya etibarsızdır. Zəhmət olmasa ofisdən yeni link istəyin.",
+            )
+            await db.commit()
+            return {"ok": True, "event": "invalid_or_expired_token"}
+
+        # Allow the same chat_id to re-tap their own invite link safely; block other people if already used
+        if tok.used_at is not None and tok.pending_chat_id and tok.pending_chat_id != chat_id:
+            await tg_client.send_message(
+                chat_id,
+                "Bu qoşulma linki artıq başqa hesabda istifadə olunub. Zəhmət olmasa ofisdən yeni link istəyin.",
             )
             await db.commit()
             return {"ok": True, "event": "invalid_or_expired_token"}
@@ -422,38 +500,19 @@ async def telegram_webhook(
             await db.commit()
             return {"ok": True}
 
-        tok.pending_chat_id = chat_id
-        driver.telegram_username = tg_username
-        if driver.phone:
-            driver.status = "pending_phone"
-            await db.commit()
-            await tg_client.send_message(
-                chat_id,
-                f"Salam, {driver.full_name}! Hesabınızı təsdiqləmək üçün aşağıdakı «Nömrəmi təsdiqlə» düyməsinə basın.",
-                reply_markup={
-                    "keyboard": [[{"text": "📱 Nömrəmi təsdiqlə", "request_contact": True}]],
-                    "resize_keyboard": True,
-                    "one_time_keyboard": True,
-                },
-            )
-            return {"ok": True, "event": "awaiting_phone_confirm"}
-        else:
-            # No phone stored on card -> instant link
-            driver.chat_id = chat_id
-            driver.status = "linked"
-            driver.linked_at = _utcnow()
-            tok.used_at = _utcnow()
-            await db.commit()
-            await tg_client.send_message(
-                chat_id,
-                f"Salam, {driver.full_name}! UYOL Logistics çatına uğurla qoşuldunuz. Mesaj, səs və sənədlərinizi birbaşa bura göndərə bilərsiniz.",
-                reply_markup={"remove_keyboard": True},
-            )
-            return {"ok": True, "event": "linked_instant"}
+        await _link_driver_to_chat(db, driver, chat_id, tg_username, tok)
+        await db.commit()
+        await tg_client.send_message(
+            chat_id,
+            f"Salam, {driver.full_name}! UYOL Logistics çatına uğurla qoşuldunuz. Mesaj, səs və sənədlərinizi birbaşa bura göndərə bilərsiniz.",
+            reply_markup={"remove_keyboard": True},
+        )
+        return {"ok": True, "event": "linked_instant", "driver_id": driver.id}
 
-    # 2. Handle phone confirmation (`contact`)
+    # 2. Handle contact card share (saves phone number & completes any legacy pending_phone token)
     contact = msg.get("contact")
     if isinstance(contact, dict):
+        incoming_phone = str(contact.get("phone_number") or "").strip()
         tok = (
             await db.execute(
                 select(TelegramLinkToken)
@@ -469,42 +528,27 @@ async def telegram_webhook(
                 await db.execute(select(TelegramDriver).where(TelegramDriver.id == tok.driver_id))
             ).scalar_one_or_none()
             if driver:
-                incoming_phone = _norm_phone(str(contact.get("phone_number") or ""))
-                expected_phone = _norm_phone(driver.phone)
-                if expected_phone and incoming_phone != expected_phone:
-                    await db.commit()
-                    await tg_client.send_message(
-                        chat_id,
-                        "Göndərdiyiniz telefon nömrəsi sürücü kartındakı nömrə ilə uyğun gəlmədi. Zəhmət olmasa ofislə əlaqə saxlayın.",
-                        reply_markup={"remove_keyboard": True},
-                    )
-                    return {"ok": True, "event": "phone_mismatch"}
-
-                # Unlink any previous active driver on this chat_id so companies never collide
-                old_drivers = (
-                    await db.execute(
-                        select(TelegramDriver).where(
-                            TelegramDriver.chat_id == chat_id,
-                            TelegramDriver.id != driver.id,
-                        )
-                    )
-                ).scalars().all()
-                for od in old_drivers:
-                    od.chat_id = ""
-                    od.status = "disconnected"
-
-                driver.chat_id = chat_id
-                driver.telegram_username = tg_username
-                driver.status = "linked"
-                driver.linked_at = _utcnow()
-                tok.used_at = _utcnow()
+                if incoming_phone and not driver.phone.strip():
+                    driver.phone = incoming_phone
+                await _link_driver_to_chat(db, driver, chat_id, tg_username, tok)
                 await db.commit()
                 await tg_client.send_message(
                     chat_id,
                     f"Salam, {driver.full_name}! Nömrəniz təsdiqləndi və UYOL Logistics çatına qoşuldunuz. Yazışma, səsli mesaj və sənədlərinizi bura göndərə bilərsiniz.",
                     reply_markup={"remove_keyboard": True},
                 )
-                return {"ok": True, "event": "linked_phone_verified"}
+                return {"ok": True, "event": "linked_phone_verified", "driver_id": driver.id}
+
+        # Update phone on already-linked driver if contact was shared
+        linked_drv = (
+            await db.execute(
+                select(TelegramDriver).where(TelegramDriver.chat_id == chat_id, TelegramDriver.status == "linked")
+            )
+        ).scalars().first()
+        if linked_drv and incoming_phone:
+            linked_drv.phone = incoming_phone
+            await db.commit()
+            return {"ok": True, "event": "phone_updated", "driver_id": linked_drv.id}
 
     # 3. Normal incoming message from a linked driver -> route to their company's ERP Chat
     driver = (
@@ -515,6 +559,27 @@ async def telegram_webhook(
             )
         )
     ).scalars().first()
+
+    # Auto-heal legacy `pending_phone` drivers who already clicked `/start <code>` earlier
+    if not driver:
+        pending_tok = (
+            await db.execute(
+                select(TelegramLinkToken)
+                .where(
+                    TelegramLinkToken.pending_chat_id == chat_id,
+                    TelegramLinkToken.used_at.is_(None),
+                )
+                .order_by(desc(TelegramLinkToken.created_at))
+            )
+        ).scalars().first()
+        if pending_tok and _as_utc(pending_tok.expires_at) >= _utcnow():
+            cand = (
+                await db.execute(select(TelegramDriver).where(TelegramDriver.id == pending_tok.driver_id))
+            ).scalar_one_or_none()
+            if cand:
+                await _link_driver_to_chat(db, cand, chat_id, tg_username, pending_tok)
+                driver = cand
+
     if not driver:
         await tg_client.send_message(
             chat_id,
@@ -651,6 +716,27 @@ async def telegram_webhook(
     await db.commit()
     await db.refresh(rec)
     return {"ok": True, "message_id": rec.id, "document_id": doc_id}
+
+
+@app.post("/api/v1/telegram/webhook", tags=["Telegram: Webhook"])
+async def telegram_webhook(
+    request: Request,
+    x_telegram_bot_api_secret_token: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Receives live Telegram updates (driver onboarding /start, contact share, text, voice, photos, docs)."""
+    if config.telegram_webhook_secret:
+        if not x_telegram_bot_api_secret_token or not secrets.compare_digest(
+            x_telegram_bot_api_secret_token.strip(), config.telegram_webhook_secret.strip()
+        ):
+            raise HTTPException(status_code=403, detail="Invalid Telegram webhook secret token.")
+
+    try:
+        update = await request.json()
+    except Exception:
+        return {"ok": True}
+
+    return await _process_telegram_update(db, update)
 
 
 # ---------- Drivers & Linking ----------

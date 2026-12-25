@@ -3,12 +3,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
   BarChart3,
   Bell,
   BookOpen,
   Briefcase,
   Calendar,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -23,6 +26,7 @@ import {
   FolderArchive,
   Gavel,
   Globe2,
+  GripVertical,
   IdCard,
   Inbox,
   Kanban,
@@ -36,10 +40,12 @@ import {
   Mail,
   Menu,
   MessageCircle,
+  Pencil,
   PieChart,
   Plus,
   PlusCircle,
   Receipt,
+  RotateCcw,
   Route,
   Scale,
   Send,
@@ -500,8 +506,14 @@ export default function UYolErpPlatformApp() {
   const [toast, setToast] = useState<string | null>(null);
   const [licenseAlert, setLicenseAlert] = useState<{ service?: string; expiresAt?: string | null; message: string } | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [expandedWorkGroups, setExpandedWorkGroups] = useState<string[]>(["logistics", "finance"]);
   const [tablesOpen, setTablesOpen] = useState<boolean>(true);
+  const [navEditMode, setNavEditMode] = useState<boolean>(false);
+  const [customNavOrder, setCustomNavOrder] = useState<string[]>([]);
+  const [customTableOrder, setCustomTableOrder] = useState<string[]>([]);
+  const [draggedNavKey, setDraggedNavKey] = useState<string | null>(null);
+  const [dragOverNavKey, setDragOverNavKey] = useState<string | null>(null);
+  const [draggedTableId, setDraggedTableId] = useState<string | null>(null);
+  const [dragOverTableId, setDragOverTableId] = useState<string | null>(null);
 
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
   const [deadlineFeeDraft, setDeadlineFeeDraft] = useState("150");
@@ -731,11 +743,12 @@ export default function UYolErpPlatformApp() {
     [isPrivilegedOwner, hasPerm, canManageAccounts, canViewBalance, financeEnabled]
   );
 
-  // 2. E-POÇT TABS (fixed service)
+  // 2. E-POÇT TABS
   const emailTabs = useMemo(
     () =>
       [
         { id: "inbox", label: "Poçt Qutusu (Webmail)", icon: Mail },
+        { id: "scheduled", label: "Planlı & Avtomatik E-mail", icon: CalendarClock },
         ...(isPrivilegedOwner || hasPerm("email.templates.manage")
           ? [{ id: "templates", label: "Şablonlar & İmza", icon: FileText }]
           : []),
@@ -768,7 +781,7 @@ export default function UYolErpPlatformApp() {
     ];
   }, [canAccessService, isPrivilegedOwner, hasPerm]);
 
-  // 4. İŞLƏRİM (Task-First pages derived strictly from atomic permissions + active licenses)
+  // 4. Task-First pages derived strictly from atomic permissions + active licenses
   const visibleTaskPages = useMemo(
     () =>
       TASK_PAGES.filter(
@@ -776,22 +789,6 @@ export default function UYolErpPlatformApp() {
       ),
     [canAccessService, hasAnyPerm]
   );
-
-  // Group task pages cleanly only when user has > 8 visible tasks (Owner / Company Admin);
-  // for focused employees (<= 8 tasks), render a crisp flat list!
-  const useGroupedTasks = visibleTaskPages.length > 8;
-  const groupedTaskPages = useMemo(() => {
-    const groups: Array<{ id: string; label: string; items: TaskPageDef[] }> = [];
-    for (const tp of visibleTaskPages) {
-      let g = groups.find((x) => x.id === tp.group);
-      if (!g) {
-        g = { id: tp.group, label: tp.groupLabel, items: [] };
-        groups.push(g);
-      }
-      g.items.push(tp);
-    }
-    return groups;
-  }, [visibleTaskPages]);
 
   // 5. CƏDVƏLLƏR (Read-Only table pages matching user's tables.* permissions + active services)
   const visibleTables = useMemo(
@@ -802,7 +799,7 @@ export default function UYolErpPlatformApp() {
     [canAccessService, hasPerm]
   );
 
-  // 6. STATİSTİKA TABS (fixed service)
+  // 6. STATİSTİKA TABS
   const analyticsTabs = useMemo(() => {
     if (!canAccessService("analytics")) return [];
     return [
@@ -817,6 +814,150 @@ export default function UYolErpPlatformApp() {
         : []),
     ];
   }, [canAccessService, isPrivilegedOwner, hasPerm]);
+
+  // Unified flat navigation list (NO service-name headers; user-reorderable in Edit mode)
+  const navStorageSuffix = useMemo(
+    () => String(currentUser?.id || currentUser?.email || "default"),
+    [currentUser?.id, currentUser?.email]
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const savedNav = window.localStorage.getItem(`uyol_nav_order_v1_${navStorageSuffix}`);
+      if (savedNav) {
+        const parsed = JSON.parse(savedNav);
+        if (Array.isArray(parsed)) setCustomNavOrder(parsed.map(String));
+      } else {
+        setCustomNavOrder([]);
+      }
+      const savedTbl = window.localStorage.getItem(`uyol_tables_order_v1_${navStorageSuffix}`);
+      if (savedTbl) {
+        const parsed = JSON.parse(savedTbl);
+        if (Array.isArray(parsed)) setCustomTableOrder(parsed.map(String));
+      } else {
+        setCustomTableOrder([]);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [navStorageSuffix]);
+
+  const flatNavItems = useMemo(() => {
+    const items: Array<{
+      key: string;
+      area: AreaId;
+      tab: string;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+    }> = [];
+    if (canShowAdmin) {
+      for (const t of adminTabs) {
+        items.push({ key: `admin:${t.id}`, area: "admin", tab: t.id, label: t.label, icon: t.icon });
+      }
+    }
+    for (const t of emailTabs) {
+      items.push({ key: `email:${t.id}`, area: "email", tab: t.id, label: t.label, icon: t.icon });
+    }
+    for (const t of tasksTabs) {
+      items.push({ key: `tasks:${t.id}`, area: "tasks", tab: t.id, label: t.label, icon: t.icon });
+    }
+    for (const tp of visibleTaskPages) {
+      items.push({ key: `work:${tp.id}`, area: "work", tab: tp.id, label: tp.label, icon: tp.icon });
+    }
+    for (const t of analyticsTabs) {
+      items.push({ key: `analytics:${t.id}`, area: "analytics", tab: t.id, label: t.label, icon: t.icon });
+    }
+    return items;
+  }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, analyticsTabs]);
+
+  const orderedNavItems = useMemo(() => {
+    if (!customNavOrder.length) return flatNavItems;
+    const rank = new Map(customNavOrder.map((k, i) => [k, i]));
+    return [...flatNavItems].sort((a, b) => {
+      const ra = rank.has(a.key) ? (rank.get(a.key) as number) : 99999;
+      const rb = rank.has(b.key) ? (rank.get(b.key) as number) : 99999;
+      return ra - rb;
+    });
+  }, [flatNavItems, customNavOrder]);
+
+  const orderedTables = useMemo(() => {
+    if (!customTableOrder.length) return visibleTables;
+    const rank = new Map(customTableOrder.map((k, i) => [k, i]));
+    return [...visibleTables].sort((a, b) => {
+      const ra = rank.has(a.id) ? (rank.get(a.id) as number) : 99999;
+      const rb = rank.has(b.id) ? (rank.get(b.id) as number) : 99999;
+      return ra - rb;
+    });
+  }, [visibleTables, customTableOrder]);
+
+  const persistNavOrder = useCallback(
+    (nextKeys: string[]) => {
+      setCustomNavOrder(nextKeys);
+      try {
+        window.localStorage.setItem(`uyol_nav_order_v1_${navStorageSuffix}`, JSON.stringify(nextKeys));
+      } catch {
+        // ignore
+      }
+    },
+    [navStorageSuffix]
+  );
+
+  const persistTableOrder = useCallback(
+    (nextIds: string[]) => {
+      setCustomTableOrder(nextIds);
+      try {
+        window.localStorage.setItem(`uyol_tables_order_v1_${navStorageSuffix}`, JSON.stringify(nextIds));
+      } catch {
+        // ignore
+      }
+    },
+    [navStorageSuffix]
+  );
+
+  const moveNavItem = useCallback(
+    (fromKey: string, toKeyOrDelta: string | number) => {
+      const keys = orderedNavItems.map((i) => i.key);
+      const fromIdx = keys.indexOf(fromKey);
+      if (fromIdx < 0) return;
+      const toIdx =
+        typeof toKeyOrDelta === "number" ? fromIdx + toKeyOrDelta : keys.indexOf(toKeyOrDelta);
+      if (toIdx < 0 || toIdx >= keys.length || toIdx === fromIdx) return;
+      const next = [...keys];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      persistNavOrder(next);
+    },
+    [orderedNavItems, persistNavOrder]
+  );
+
+  const moveTableItem = useCallback(
+    (fromId: string, toIdOrDelta: string | number) => {
+      const ids = orderedTables.map((t) => t.id);
+      const fromIdx = ids.indexOf(fromId);
+      if (fromIdx < 0) return;
+      const toIdx =
+        typeof toIdOrDelta === "number" ? fromIdx + toIdOrDelta : ids.indexOf(toIdOrDelta);
+      if (toIdx < 0 || toIdx >= ids.length || toIdx === fromIdx) return;
+      const next = [...ids];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      persistTableOrder(next);
+    },
+    [orderedTables, persistTableOrder]
+  );
+
+  const resetCustomNav = useCallback(() => {
+    setCustomNavOrder([]);
+    setCustomTableOrder([]);
+    try {
+      window.localStorage.removeItem(`uyol_nav_order_v1_${navStorageSuffix}`);
+      window.localStorage.removeItem(`uyol_tables_order_v1_${navStorageSuffix}`);
+    } catch {
+      // ignore
+    }
+    notify("Naviqasiya sırası standart vəziyyətə qaytarıldı.");
+  }, [navStorageSuffix, notify]);
 
   // Granular Road permissions passed into the upgraded 6-page Road engine
   const roadEnginePerms = useMemo(() => {
@@ -1315,213 +1456,145 @@ export default function UYolErpPlatformApp() {
         }`}
       >
         <div className="flex flex-col h-full overflow-hidden">
-          <div className="px-6 py-5 border-b border-white/10 flex items-center justify-between">
+          <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-2">
             <UYolLogo variant="dark" size="md" subtitle="Lojistika ERP Platforması" />
-            <button onClick={() => setMobileMenu(false)} className="lg:hidden text-white cursor-pointer">
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setNavEditMode((v) => !v)}
+                title={navEditMode ? "Redaktəni bitir" : "Keçidlərin sırasını dəyiş (Edit)"}
+                className={`p-2 rounded-[9px] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                  navEditMode
+                    ? "bg-[#DDF32C] text-[#1E1E1E]"
+                    : "bg-white/10 text-[#F2F2F2] hover:bg-white/20"
+                }`}
+              >
+                {navEditMode ? <Check className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+              </button>
+              <button onClick={() => setMobileMenu(false)} className="lg:hidden text-white cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-            {/* 1. ADMIN (Owner + Multi-Admin employees with admin.* permissions) */}
-            {canShowAdmin && adminTabs.length > 0 && (
-              <div>
-                <div className="px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  <span className="inline-flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Admin</span>
-                  </span>
-                </div>
-                <nav className="space-y-1">
-                  {adminTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeArea === "admin" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveArea("admin");
-                          setActiveTab(t.id);
-                          if (t.id === "services") setSelectedMarketplaceServiceId(null);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
+          {navEditMode && (
+            <div className="px-3.5 py-2.5 bg-white/[0.06] border-b border-white/10 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[#DDF32C] font-medium">Sürüşdürün və ya ↑↓ basın</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={resetCustomNav}
+                  className="px-2 py-1 rounded-[7px] bg-white/10 hover:bg-white/20 text-[#F2F2F2] inline-flex items-center gap-1 cursor-pointer"
+                  title="Standart sıraya qaytar"
+                >
+                  <RotateCcw className="w-3 h-3" /> Sıfırla
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNavEditMode(false)}
+                  className="px-2.5 py-1 rounded-[7px] bg-[#DDF32C] text-[#1E1E1E] font-bold cursor-pointer"
+                >
+                  Bitir
+                </button>
               </div>
-            )}
+            </div>
+          )}
 
-            {/* 2. E-POÇT (Fixed Service) */}
-            <div>
-              <div className="px-3 mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                <Mail className="w-3.5 h-3.5 shrink-0" />
-                <span>E-poçt</span>
-              </div>
-              <nav className="space-y-1">
-                {emailTabs.map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeArea === "email" && activeTab === t.id;
+          <div className="flex-1 overflow-y-auto px-3 py-3.5 space-y-4">
+            {/* UNIFIED SERVICE-NAME-FREE NAVIGATION LINKS */}
+            <nav className="space-y-1">
+              {orderedNavItems.map((item, idx) => {
+                const Icon = item.icon;
+                const isActive = activeArea === item.area && activeTab === item.tab;
+                const isDropTarget = dragOverNavKey === item.key && draggedNavKey !== item.key;
+
+                if (navEditMode) {
                   return (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveArea("email");
-                        setActiveTab(t.id);
-                        setMobileMenu(false);
+                    <div
+                      key={item.key}
+                      draggable
+                      onDragStart={() => setDraggedNavKey(item.key)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverNavKey !== item.key) setDragOverNavKey(item.key);
                       }}
-                      className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                          : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                      onDragLeave={() => {
+                        if (dragOverNavKey === item.key) setDragOverNavKey(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggedNavKey) moveNavItem(draggedNavKey, item.key);
+                        setDraggedNavKey(null);
+                        setDragOverNavKey(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedNavKey(null);
+                        setDragOverNavKey(null);
+                      }}
+                      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border ${
+                        isDropTarget
+                          ? "border-[#DDF32C] bg-white/15"
+                          : "border-white/10 bg-white/[0.04] hover:bg-white/10"
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-
-            {/* 3. TAPŞIRIQLAR (Fixed Service) */}
-            {tasksTabs.length > 0 && (
-              <div>
-                <div className="px-3 mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  <Kanban className="w-3.5 h-3.5 shrink-0" />
-                  <span>Tapşırıqlar</span>
-                </div>
-                <nav className="space-y-1">
-                  {tasksTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeArea === "tasks" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveArea("tasks");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            )}
-
-            {/* 4. İŞLƏRİM (Permission-Based Task Pages — Flat for <=8 tasks, Collapsible Sub-groups for >8 tasks) */}
-            {visibleTaskPages.length > 0 && (
-              <div>
-                <div className="px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>İşlərim</span>
-                  </span>
-                  <span className="text-[10px] text-[#A8A8B5] font-normal normal-case">
-                    {visibleTaskPages.length} səhifə
-                  </span>
-                </div>
-
-                {!useGroupedTasks ? (
-                  <nav className="space-y-1">
-                    {visibleTaskPages.map((tp) => {
-                      const Icon = tp.icon;
-                      const isActive = activeArea === "work" && activeTab === tp.id;
-                      return (
+                      <GripVertical className="w-3.5 h-3.5 text-[#DDF32C] shrink-0 cursor-grab" />
+                      <Icon className="w-3.5 h-3.5 shrink-0 text-[#F2F2F2]/80" />
+                      <span className="truncate flex-1 text-left text-[#F2F2F2]">{item.label}</span>
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
-                          key={tp.id}
-                          onClick={() => openTaskPage(tp.id)}
-                          className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                            isActive
-                              ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                              : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                          }`}
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveNavItem(item.key, -1)}
+                          className="p-1 rounded hover:bg-white/20 disabled:opacity-25 cursor-pointer"
+                          title="Yuxarı qaldır"
                         >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          <span className="truncate text-left">{tp.label}</span>
+                          <ArrowUp className="w-3 h-3" />
                         </button>
-                      );
-                    })}
-                  </nav>
-                ) : (
-                  <div className="space-y-1.5">
-                    {groupedTaskPages.map((grp) => {
-                      const isOpen =
-                        expandedWorkGroups.includes(grp.id) ||
-                        (activeArea === "work" && grp.items.some((i) => i.id === activeTab));
-                      return (
-                        <div key={grp.id} className="rounded-[10px] bg-white/[0.03]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedWorkGroups((prev) =>
-                                prev.includes(grp.id)
-                                  ? prev.filter((x) => x !== grp.id)
-                                  : [...prev, grp.id]
-                              )
-                            }
-                            className="w-full px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[#E5E5EE] hover:text-white cursor-pointer"
-                          >
-                            <span className="inline-flex items-center gap-1.5 truncate">
-                              {isOpen ? (
-                                <ChevronDown className="w-3.5 h-3.5 text-[#DDF32C] shrink-0" />
-                              ) : (
-                                <ChevronRight className="w-3.5 h-3.5 text-[#888894] shrink-0" />
-                              )}
-                              <span className="truncate">{grp.label}</span>
-                            </span>
-                            <span className="text-[10px] text-[#9A9AA8] shrink-0">{grp.items.length}</span>
-                          </button>
-                          {isOpen && (
-                            <nav className="px-1.5 pb-1.5 space-y-0.5">
-                              {grp.items.map((tp) => {
-                                const Icon = tp.icon;
-                                const isActive = activeArea === "work" && activeTab === tp.id;
-                                return (
-                                  <button
-                                    key={tp.id}
-                                    onClick={() => openTaskPage(tp.id)}
-                                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[9px] text-[12px] transition-colors cursor-pointer ${
-                                      isActive
-                                        ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                                        : "text-[#F2F2F2]/80 hover:bg-white/10 hover:text-white"
-                                    }`}
-                                  >
-                                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                                    <span className="truncate text-left">{tp.label}</span>
-                                  </button>
-                                );
-                              })}
-                            </nav>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
+                        <button
+                          type="button"
+                          disabled={idx === orderedNavItems.length - 1}
+                          onClick={() => moveNavItem(item.key, 1)}
+                          className="p-1 rounded hover:bg-white/20 disabled:opacity-25 cursor-pointer"
+                          title="Aşağı endir"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
 
-            {/* 5. CƏDVƏLLƏR (Dedicated Read-Only Tables Group) */}
-            {visibleTables.length > 0 && (
-              <div>
+                return (
+                  <button
+                    key={item.key}
+                    onClick={() => {
+                      if (item.area === "work") {
+                        openTaskPage(item.tab);
+                      } else {
+                        setActiveArea(item.area);
+                        setActiveTab(item.tab);
+                        if (item.area === "admin" && item.tab === "services") {
+                          setSelectedMarketplaceServiceId(null);
+                        }
+                        setMobileMenu(false);
+                      }
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
+                      isActive
+                        ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                        : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate text-left">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* CƏDVƏLLƏR (Read-Only Database Tables Group — also reorderable in Edit mode) */}
+            {orderedTables.length > 0 && (
+              <div className="pt-2 border-t border-white/10">
                 <button
                   type="button"
                   onClick={() => setTablesOpen((v) => !v)}
@@ -1532,14 +1605,72 @@ export default function UYolErpPlatformApp() {
                     <span>Cədvəllər</span>
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] text-[#A8A8B5] font-normal normal-case">
-                    <span>{visibleTables.length}</span>
+                    <span>{orderedTables.length}</span>
                     {tablesOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                   </span>
                 </button>
                 {tablesOpen && (
                   <nav className="space-y-1">
-                    {visibleTables.map((tb) => {
+                    {orderedTables.map((tb, idx) => {
                       const isActive = activeArea === "tables" && activeTab === tb.id;
+                      const isDropTarget = dragOverTableId === tb.id && draggedTableId !== tb.id;
+
+                      if (navEditMode) {
+                        return (
+                          <div
+                            key={tb.id}
+                            draggable
+                            onDragStart={() => setDraggedTableId(tb.id)}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              if (dragOverTableId !== tb.id) setDragOverTableId(tb.id);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverTableId === tb.id) setDragOverTableId(null);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              if (draggedTableId) moveTableItem(draggedTableId, tb.id);
+                              setDraggedTableId(null);
+                              setDragOverTableId(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedTableId(null);
+                              setDragOverTableId(null);
+                            }}
+                            className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border ${
+                              isDropTarget
+                                ? "border-[#DDF32C] bg-white/15"
+                                : "border-white/10 bg-white/[0.04] hover:bg-white/10"
+                            }`}
+                          >
+                            <GripVertical className="w-3.5 h-3.5 text-[#DDF32C] shrink-0 cursor-grab" />
+                            <Table2 className="w-3.5 h-3.5 shrink-0 text-[#F2F2F2]/80" />
+                            <span className="truncate flex-1 text-left text-[#F2F2F2]">{tb.label}</span>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveTableItem(tb.id, -1)}
+                                className="p-1 rounded hover:bg-white/20 disabled:opacity-25 cursor-pointer"
+                                title="Yuxarı qaldır"
+                              >
+                                <ArrowUp className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === orderedTables.length - 1}
+                                onClick={() => moveTableItem(tb.id, 1)}
+                                className="p-1 rounded hover:bg-white/20 disabled:opacity-25 cursor-pointer"
+                                title="Aşağı endir"
+                              >
+                                <ArrowDown className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
                       return (
                         <button
                           key={tb.id}
@@ -1561,40 +1692,6 @@ export default function UYolErpPlatformApp() {
                     })}
                   </nav>
                 )}
-              </div>
-            )}
-
-            {/* 6. STATİSTİKA (Fixed Service) */}
-            {analyticsTabs.length > 0 && (
-              <div>
-                <div className="px-3 mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase">
-                  <PieChart className="w-3.5 h-3.5 shrink-0" />
-                  <span>Statistika</span>
-                </div>
-                <nav className="space-y-1">
-                  {analyticsTabs.map((t) => {
-                    const Icon = t.icon;
-                    const isActive = activeArea === "analytics" && activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => {
-                          setActiveArea("analytics");
-                          setActiveTab(t.id);
-                          setMobileMenu(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                            : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
               </div>
             )}
           </div>

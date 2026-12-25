@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
+  CalendarClock,
   CheckCircle2,
   Copy,
   Download,
@@ -28,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { EMAIL_API_BASE, apiFetch, getAuthToken } from "@/lib/api";
+import { EmailScheduledPanel } from "@/email/EmailScheduledPanel";
 
 function fmtDate(iso?: string | null) {
   if (!iso) return "";
@@ -134,6 +136,9 @@ export function EmailWorkspaceView({
   const [compBody, setCompBody] = useState("");
   const [compReplyTo, setCompReplyTo] = useState("");
   const [compFiles, setCompFiles] = useState<File[]>([]);
+  const [compScheduleEnabled, setCompScheduleEnabled] = useState(false);
+  const [compScheduleDate, setCompScheduleDate] = useState("");
+  const [compScheduleTime, setCompScheduleTime] = useState("09:00");
   const [sending, setSending] = useState(false);
 
   // Drafts, Templates & Signature
@@ -320,6 +325,40 @@ export function EmailWorkspaceView({
     e.preventDefault();
     setSending(true);
     try {
+      if (compScheduleEnabled) {
+        if (!compScheduleDate) {
+          onNotify("Göndərmə tarixini kalendardan seçin.");
+          setSending(false);
+          return;
+        }
+        await apiFetch("/api/v1/email/schedules", {
+          method: "POST",
+          body: JSON.stringify({
+            schedule_type: "once",
+            to_list: compTo,
+            cc_list: compCc,
+            bcc_list: compBcc,
+            subject: compSubject,
+            body_text: compBody,
+            scheduled_date: compScheduleDate,
+            send_time: compScheduleTime || "09:00",
+            timezone_name: "Asia/Baku",
+          }),
+        });
+        setShowCompose(false);
+        setCompTo("");
+        setCompCc("");
+        setCompBcc("");
+        setCompSubject("");
+        setCompBody("");
+        setCompReplyTo("");
+        setCompFiles([]);
+        setCompScheduleEnabled(false);
+        setCompScheduleDate("");
+        onNotify(`Məktub ${compScheduleDate} ${compScheduleTime} tarixinə planlaşdırıldı ✓`);
+        return;
+      }
+
       const fd = new FormData();
       fd.append("to", compTo);
       fd.append("cc", compCc);
@@ -897,19 +936,64 @@ export function EmailWorkspaceView({
                   className="uyol-input w-full px-3 py-2"
                   required
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <label className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer">
-                    <Paperclip className="w-3.5 h-3.5" />
-                    <span>
-                      {compFiles.length > 0 ? `${compFiles.length} fayl əlavə edildi` : "Fayl əlavə et (CMR, PDF...)"}
-                    </span>
+                {/* Schedule Date & Time Toggle */}
+                <div className="rounded-[10px] border border-[#E2E2EC] bg-[#F7F7FB] p-3 space-y-2">
+                  <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#1E1E1E] cursor-pointer">
                     <input
-                      type="file"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => setCompFiles(Array.from(e.target.files || []))}
+                      type="checkbox"
+                      checked={compScheduleEnabled}
+                      onChange={(e) => setCompScheduleEnabled(e.target.checked)}
                     />
+                    <CalendarClock className="w-3.5 h-3.5" />
+                    <span>İndi yox, qoyulmuş tarixdə və saatda göndər (Kalendar)</span>
                   </label>
+                  {compScheduleEnabled && (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-[#555555] mb-1">Tarix *</label>
+                        <input
+                          type="date"
+                          value={compScheduleDate}
+                          onChange={(e) => setCompScheduleDate(e.target.value)}
+                          required={compScheduleEnabled}
+                          className="uyol-input w-full px-2.5 py-1.5 text-[12px] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-[#555555] mb-1">
+                          Saat (Bakı · UTC+4) *
+                        </label>
+                        <input
+                          type="time"
+                          value={compScheduleTime}
+                          onChange={(e) => setCompScheduleTime(e.target.value)}
+                          required={compScheduleEnabled}
+                          className="uyol-input w-full px-2.5 py-1.5 text-[12px] font-mono bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {!compScheduleEnabled ? (
+                    <label className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer">
+                      <Paperclip className="w-3.5 h-3.5" />
+                      <span>
+                        {compFiles.length > 0 ? `${compFiles.length} fayl əlavə edildi` : "Fayl əlavə et (CMR, PDF...)"}
+                      </span>
+                      <input
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => setCompFiles(Array.from(e.target.files || []))}
+                      />
+                    </label>
+                  ) : (
+                    <span className="text-[11px] text-[#555555]">
+                      Məktub seçilmiş tarixdə avtomatik göndəriləcək.
+                    </span>
+                  )}
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -923,7 +1007,15 @@ export function EmailWorkspaceView({
                       disabled={sending}
                       className="uyol-btn-primary px-5 py-2 text-[12.5px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      <Send className="w-3.5 h-3.5" /> {sending ? "Göndərilir..." : "Göndər"}
+                      {compScheduleEnabled ? (
+                        <>
+                          <CalendarClock className="w-3.5 h-3.5" /> {sending ? "Planlanır..." : "Tarixə Planla"}
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" /> {sending ? "Göndərilir..." : "Göndər"}
+                        </>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -932,6 +1024,20 @@ export function EmailWorkspaceView({
           </div>
         )}
       </div>
+    );
+  }
+
+  // ==========================================================================
+  // TAB 1B: SCHEDULED & AUTOMATED CALENDAR EMAILS
+  // ==========================================================================
+  if (activeTab === "scheduled") {
+    return (
+      <EmailScheduledPanel
+        templates={templates}
+        mailboxEmail={mailbox?.email_address || currentUser?.email || ""}
+        connected={connected}
+        onNotify={onNotify}
+      />
     );
   }
 

@@ -61,7 +61,7 @@ async def test_telegram_onboarding_chat_voice_forward_and_tenant_isolation(monke
             await client.post("/api/v1/telegram/webhook", headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"}, json={})
         ).status_code == 403
 
-        # 3. Driver clicks /start <code> -> bot asks phone confirmation
+        # 3. Driver clicks /start <code> -> INSTANT RELIABLE LINKING (no fragile phone-match blocker)
         r_st = await client.post(
             "/api/v1/telegram/webhook",
             headers=wh_hdr,
@@ -71,29 +71,30 @@ async def test_telegram_onboarding_chat_voice_forward_and_tenant_isolation(monke
             },
         )
         assert r_st.status_code == 200
-        assert r_st.json()["event"] == "awaiting_phone_confirm"
+        assert r_st.json()["event"] == "linked_instant"
+        assert r_st.json()["driver_id"] == driver_id
 
-        # 4. Wrong phone number is REJECTED
-        r_bad_ph = await client.post(
+        # 4. Another user cannot hijack the already-used invite token
+        r_hijack = await client.post(
             "/api/v1/telegram/webhook",
             headers=wh_hdr,
             json={
                 "update_id": 100002,
-                "message": {"message_id": 2, "chat": {"id": 777001}, "contact": {"phone_number": "+994559998877"}},
+                "message": {"message_id": 2, "chat": {"id": 999888}, "text": f"/start {code}"},
             },
         )
-        assert r_bad_ph.json()["event"] == "phone_mismatch"
+        assert r_hijack.json()["event"] == "invalid_or_expired_token"
 
-        # 5. Matching phone links the driver!
+        # 5. Contact share optionally updates driver's phone number
         r_ok_ph = await client.post(
             "/api/v1/telegram/webhook",
             headers=wh_hdr,
             json={
                 "update_id": 100003,
-                "message": {"message_id": 3, "chat": {"id": 777001}, "contact": {"phone_number": "994501112233"}},
+                "message": {"message_id": 3, "chat": {"id": 777001}, "contact": {"phone_number": "+994501112233"}},
             },
         )
-        assert r_ok_ph.json()["event"] == "linked_phone_verified"
+        assert r_ok_ph.json()["event"] == "phone_updated"
 
         # 6. Duplicate update_id is ignored
         r_dup = await client.post(

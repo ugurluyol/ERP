@@ -35,7 +35,7 @@ class TelegramBotClient:
             return {"ok": False, "error": "TELEGRAM_BOT_TOKEN server .env.prod faylında təyin edilməyib."}
         payload: dict[str, Any] = {
             "url": webhook_url,
-            "allowed_updates": ["message", "callback_query"],
+            "allowed_updates": ["message", "edited_message", "callback_query"],
         }
         if secret_token:
             payload["secret_token"] = secret_token
@@ -45,6 +45,33 @@ class TelegramBotClient:
                 return r.json()
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:240]}
+
+    async def get_webhook_info(self) -> dict[str, Any]:
+        if not self.configured:
+            return {"ok": False, "result": {}}
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                r = await client.get(f"{self._base()}/getWebhookInfo")
+                return r.json()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:240], "result": {}}
+
+    async def get_updates(self, offset: Optional[int] = None, limit: int = 50) -> list[dict[str, Any]]:
+        """Pulls queued updates via getUpdates (only works when webhook is currently empty)."""
+        if not self.configured:
+            return []
+        params: dict[str, Any] = {"limit": limit, "timeout": 0}
+        if offset is not None:
+            params["offset"] = offset
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                r = await client.get(f"{self._base()}/getUpdates", params=params)
+                data = r.json()
+                if data.get("ok") and isinstance(data.get("result"), list):
+                    return data["result"]
+                return []
+        except Exception:
+            return []
 
     async def send_message(
         self,
