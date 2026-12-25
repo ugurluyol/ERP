@@ -150,6 +150,7 @@ import {
   READ_ONLY_TABLES,
   ReadOnlyTablesWorkspace,
 } from "@/erp/ReadOnlyTablesWorkspace";
+import { SidebarNavEditor } from "@/erp/SidebarNavEditor";
 
 type AreaId =
   | "admin"
@@ -508,10 +509,7 @@ export default function UYolErpPlatformApp() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [tablesOpen, setTablesOpen] = useState<boolean>(true);
   const [navEditMode, setNavEditMode] = useState<boolean>(false);
-  const [customNavOrder, setCustomNavOrder] = useState<string[]>([]);
   const [customTableOrder, setCustomTableOrder] = useState<string[]>([]);
-  const [draggedNavKey, setDraggedNavKey] = useState<string | null>(null);
-  const [dragOverNavKey, setDragOverNavKey] = useState<string | null>(null);
   const [draggedTableId, setDraggedTableId] = useState<string | null>(null);
   const [dragOverTableId, setDragOverTableId] = useState<string | null>(null);
 
@@ -824,13 +822,6 @@ export default function UYolErpPlatformApp() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      const savedNav = window.localStorage.getItem(`uyol_nav_order_v1_${navStorageSuffix}`);
-      if (savedNav) {
-        const parsed = JSON.parse(savedNav);
-        if (Array.isArray(parsed)) setCustomNavOrder(parsed.map(String));
-      } else {
-        setCustomNavOrder([]);
-      }
       const savedTbl = window.localStorage.getItem(`uyol_tables_order_v1_${navStorageSuffix}`);
       if (savedTbl) {
         const parsed = JSON.parse(savedTbl);
@@ -871,16 +862,6 @@ export default function UYolErpPlatformApp() {
     return items;
   }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, analyticsTabs]);
 
-  const orderedNavItems = useMemo(() => {
-    if (!customNavOrder.length) return flatNavItems;
-    const rank = new Map(customNavOrder.map((k, i) => [k, i]));
-    return [...flatNavItems].sort((a, b) => {
-      const ra = rank.has(a.key) ? (rank.get(a.key) as number) : 99999;
-      const rb = rank.has(b.key) ? (rank.get(b.key) as number) : 99999;
-      return ra - rb;
-    });
-  }, [flatNavItems, customNavOrder]);
-
   const orderedTables = useMemo(() => {
     if (!customTableOrder.length) return visibleTables;
     const rank = new Map(customTableOrder.map((k, i) => [k, i]));
@@ -890,18 +871,6 @@ export default function UYolErpPlatformApp() {
       return ra - rb;
     });
   }, [visibleTables, customTableOrder]);
-
-  const persistNavOrder = useCallback(
-    (nextKeys: string[]) => {
-      setCustomNavOrder(nextKeys);
-      try {
-        window.localStorage.setItem(`uyol_nav_order_v1_${navStorageSuffix}`, JSON.stringify(nextKeys));
-      } catch {
-        // ignore
-      }
-    },
-    [navStorageSuffix]
-  );
 
   const persistTableOrder = useCallback(
     (nextIds: string[]) => {
@@ -913,22 +882,6 @@ export default function UYolErpPlatformApp() {
       }
     },
     [navStorageSuffix]
-  );
-
-  const moveNavItem = useCallback(
-    (fromKey: string, toKeyOrDelta: string | number) => {
-      const keys = orderedNavItems.map((i) => i.key);
-      const fromIdx = keys.indexOf(fromKey);
-      if (fromIdx < 0) return;
-      const toIdx =
-        typeof toKeyOrDelta === "number" ? fromIdx + toKeyOrDelta : keys.indexOf(toKeyOrDelta);
-      if (toIdx < 0 || toIdx >= keys.length || toIdx === fromIdx) return;
-      const next = [...keys];
-      const [moved] = next.splice(fromIdx, 1);
-      next.splice(toIdx, 0, moved);
-      persistNavOrder(next);
-    },
-    [orderedNavItems, persistNavOrder]
   );
 
   const moveTableItem = useCallback(
@@ -947,17 +900,14 @@ export default function UYolErpPlatformApp() {
     [orderedTables, persistTableOrder]
   );
 
-  const resetCustomNav = useCallback(() => {
-    setCustomNavOrder([]);
+  const resetCustomTables = useCallback(() => {
     setCustomTableOrder([]);
     try {
-      window.localStorage.removeItem(`uyol_nav_order_v1_${navStorageSuffix}`);
       window.localStorage.removeItem(`uyol_tables_order_v1_${navStorageSuffix}`);
     } catch {
       // ignore
     }
-    notify("Naviqasiya sırası standart vəziyyətə qaytarıldı.");
-  }, [navStorageSuffix, notify]);
+  }, [navStorageSuffix]);
 
   // Granular Road permissions passed into the upgraded 6-page Road engine
   const roadEnginePerms = useMemo(() => {
@@ -1477,120 +1427,30 @@ export default function UYolErpPlatformApp() {
             </div>
           </div>
 
-          {navEditMode && (
-            <div className="px-3.5 py-2.5 bg-white/[0.06] border-b border-white/10 flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-[#DDF32C] font-medium">Sürüşdürün və ya ↑↓ basın</span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={resetCustomNav}
-                  className="px-2 py-1 rounded-[7px] bg-white/10 hover:bg-white/20 text-[#F2F2F2] inline-flex items-center gap-1 cursor-pointer"
-                  title="Standart sıraya qaytar"
-                >
-                  <RotateCcw className="w-3 h-3" /> Sıfırla
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNavEditMode(false)}
-                  className="px-2.5 py-1 rounded-[7px] bg-[#DDF32C] text-[#1E1E1E] font-bold cursor-pointer"
-                >
-                  Bitir
-                </button>
-              </div>
-            </div>
-          )}
-
           <div className="flex-1 overflow-y-auto px-3 py-3.5 space-y-4">
-            {/* UNIFIED SERVICE-NAME-FREE NAVIGATION LINKS */}
-            <nav className="space-y-1">
-              {orderedNavItems.map((item, idx) => {
-                const Icon = item.icon;
-                const isActive = activeArea === item.area && activeTab === item.tab;
-                const isDropTarget = dragOverNavKey === item.key && draggedNavKey !== item.key;
-
-                if (navEditMode) {
-                  return (
-                    <div
-                      key={item.key}
-                      draggable
-                      onDragStart={() => setDraggedNavKey(item.key)}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        if (dragOverNavKey !== item.key) setDragOverNavKey(item.key);
-                      }}
-                      onDragLeave={() => {
-                        if (dragOverNavKey === item.key) setDragOverNavKey(null);
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        if (draggedNavKey) moveNavItem(draggedNavKey, item.key);
-                        setDraggedNavKey(null);
-                        setDragOverNavKey(null);
-                      }}
-                      onDragEnd={() => {
-                        setDraggedNavKey(null);
-                        setDragOverNavKey(null);
-                      }}
-                      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border ${
-                        isDropTarget
-                          ? "border-[#DDF32C] bg-white/15"
-                          : "border-white/10 bg-white/[0.04] hover:bg-white/10"
-                      }`}
-                    >
-                      <GripVertical className="w-3.5 h-3.5 text-[#DDF32C] shrink-0 cursor-grab" />
-                      <Icon className="w-3.5 h-3.5 shrink-0 text-[#F2F2F2]/80" />
-                      <span className="truncate flex-1 text-left text-[#F2F2F2]">{item.label}</span>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveNavItem(item.key, -1)}
-                          className="p-1 rounded hover:bg-white/20 disabled:opacity-25 cursor-pointer"
-                          title="Yuxarı qaldır"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === orderedNavItems.length - 1}
-                          onClick={() => moveNavItem(item.key, 1)}
-                          className="p-1 rounded hover:bg-white/20 disabled:opacity-25 cursor-pointer"
-                          title="Aşağı endir"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  );
+            {/* UNIFIED SERVICE-NAME-FREE NAVIGATION WITH DIVIDERS & COLLAPSIBLE COLORED GROUPS */}
+            <SidebarNavEditor
+              storageKeySuffix={navStorageSuffix}
+              flatNavItems={flatNavItems}
+              activeArea={activeArea}
+              activeTab={activeTab}
+              editMode={navEditMode}
+              onExitEditMode={() => setNavEditMode(false)}
+              onResetExtra={resetCustomTables}
+              onNotify={notify}
+              onSelectItem={(item) => {
+                if (item.area === "work") {
+                  openTaskPage(item.tab);
+                } else {
+                  setActiveArea(item.area as AreaId);
+                  setActiveTab(item.tab);
+                  if (item.area === "admin" && item.tab === "services") {
+                    setSelectedMarketplaceServiceId(null);
+                  }
+                  setMobileMenu(false);
                 }
-
-                return (
-                  <button
-                    key={item.key}
-                    onClick={() => {
-                      if (item.area === "work") {
-                        openTaskPage(item.tab);
-                      } else {
-                        setActiveArea(item.area);
-                        setActiveTab(item.tab);
-                        if (item.area === "admin" && item.tab === "services") {
-                          setSelectedMarketplaceServiceId(null);
-                        }
-                        setMobileMenu(false);
-                      }
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12.5px] transition-colors cursor-pointer ${
-                      isActive
-                        ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                        : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate text-left">{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+              }}
+            />
 
             {/* CƏDVƏLLƏR (Read-Only Database Tables Group — also reorderable in Edit mode) */}
             {orderedTables.length > 0 && (
