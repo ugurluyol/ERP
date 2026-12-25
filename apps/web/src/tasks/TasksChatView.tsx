@@ -19,10 +19,13 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { TelegramDriverChatPanel } from "@/telegram/TelegramDriverChatPanel";
 
 const QUICK_EMOJIS = ["🎉", "🎂", "👍", "❤️", "✅"];
 
 export function TasksChatView({ onNotify }: { onNotify: (msg: string) => void }) {
+  const [chatChannel, setChatChannel] = useState<"team" | "telegram">("team");
+  const [tgUnread, setTgUnread] = useState<number>(0);
   const [directory, setDirectory] = useState<any[]>([]);
   const [todayBirthdays, setTodayBirthdays] = useState<any[]>([]);
   const [upcomingBirthdays, setUpcomingBirthdays] = useState<any[]>([]);
@@ -87,6 +90,16 @@ export function TasksChatView({ onNotify }: { onNotify: (msg: string) => void })
 
   useEffect(() => {
     loadDirectoryAndRooms(true);
+    // Peek Telegram driver unread count (gracefully ignored if Telegram license is off)
+    apiFetch<any>("/api/v1/telegram/drivers")
+      .then((res) => {
+        const total = (res?.drivers || []).reduce(
+          (acc: number, d: any) => acc + Number(d?.unread_count || 0),
+          0
+        );
+        setTgUnread(total);
+      })
+      .catch(() => {});
   }, [loadDirectoryAndRooms]);
 
   useEffect(() => {
@@ -232,6 +245,50 @@ export function TasksChatView({ onNotify }: { onNotify: (msg: string) => void })
 
   return (
     <div className="space-y-4">
+      {/* CHANNEL SWITCHER: Daxili Komanda Çatı vs Telegram Sürücü Çatı */}
+      <div className="uyol-card p-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setChatChannel("team")}
+            className={`px-4 py-2 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              chatChannel === "team"
+                ? "bg-[#1E1E1E] text-[#DDF32C]"
+                : "bg-[#F2F2F7] text-[#333333] hover:bg-[#E7E7F0]"
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Komanda Çatı (Daxili)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setChatChannel("telegram")}
+            className={`px-4 py-2 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              chatChannel === "telegram"
+                ? "bg-[#1E1E1E] text-[#DDF32C]"
+                : "bg-[#F2F2F7] text-[#333333] hover:bg-[#E7E7F0]"
+            }`}
+          >
+            <Send className="w-4 h-4" />
+            <span>Sürücülər (Telegram)</span>
+            {tgUnread > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10px] font-bold">
+                {tgUnread}
+              </span>
+            )}
+          </button>
+        </div>
+        <div className="text-[11px] text-[#666666] px-2">
+          {chatChannel === "telegram"
+            ? "Sürücülərdən gələn sənədlər və səsli mesajlar avtomatik Sənədlər Bazasında saxlanır, istənilən əməkdaşa yönləndirilə bilər."
+            : "Daxili şöbə qrupları, şəxsi mesajlar və Telegram-dan yönləndirilən sürücü bildirişləri."}
+        </div>
+      </div>
+
+      {chatChannel === "telegram" ? (
+        <TelegramDriverChatPanel onNotify={onNotify} onUnreadChange={setTgUnread} />
+      ) : (
+        <>
       {/* LIVE HR BIRTHDAY CELEBRATION BANNER */}
       {todayBirthdays.length > 0 && (
         <div className="rounded-[14px] bg-[#1E1E1E] text-[#F2F2F2] p-4 border-2 border-[#DDF32C] flex flex-wrap items-center justify-between gap-3">
@@ -802,6 +859,8 @@ export function TasksChatView({ onNotify }: { onNotify: (msg: string) => void })
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

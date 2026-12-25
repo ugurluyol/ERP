@@ -945,6 +945,110 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
       realtimeAlerts: true,
     },
   },
+  {
+    id: "documents",
+    code: "12-documents",
+    name: "Sənədlər Bazası (File Vault)",
+    shortName: "Sənədlər",
+    sellable: false,
+    tagline: "Bütün fayllar, CMR, TIR, qəbzlər və səsli mesajlar üçün mərkəzi sənəd saxlancı",
+    category: "Əməliyyat",
+    defaultTab: "vault",
+    summary:
+      "ERP-dəki bütün sənədləri, şəkilləri, PDF-ləri və Telegram-dan gələn sürücü fayllarını ayrıca təhlükəsiz servisdə saxlayın; verilənlər bazası cədvəllərində isə yalnız daimi yükləmə linkləri qeyd olunur.",
+    fullDescription:
+      "Sənədlər Bazası (12-documents) ERP platformasının mərkəzi fayl saxlanc mikroservisidir. Telegram-dan sürücülərin göndərdiyi CMR, TIR Carnet, yanacaq qəbzi, səsli mesaj və fotoşəkillər avtomatik olaraq burada toplanır. Bütün 13 ERP cədvəlinə (Reyslər, Avtopark, TIR, Fakturalar, Gömrük və s.) bir kliklə daimi link bağlamaq mümkündür — beləliklə verilənlər bazası yüklənmir və bütün fayllar tenant izolyasiyası ilə qorunur.",
+    highlights: [
+      "Mərkəzi File Vault — foto, PDF, CMR, TIR, qəbz və səsli mesajlar",
+      "Database cədvəllərində yalnız təhlükəsiz daimi linklərin saxlanması",
+      "Telegram Sürücü Çatından gələn media və sənədlərin avtomatik arxivlənməsi",
+      "Kateqoriya, mənbə və tam mətn üzrə sürətli axtarış + SHA-256 bütövlük",
+    ],
+    modules: [
+      {
+        title: "Mərkəzi Sənədlər Bazası",
+        tabId: "vault",
+        badge: "Məcburi",
+        description:
+          "Şirkətə aid bütün sənədlərin yüklənməsi, önizlənməsi, daimi linkinin kopyalanması və kateqoriyalar üzrə filtrasiyası.",
+      },
+      {
+        title: "Cədvəl Link Bağlantıları",
+        tabId: "links",
+        badge: "DB Link",
+        description:
+          "Hər hansı sənədi Reyslər, Avtopark, TIR Carnet, Xərclər, Fakturalar, Gömrük və digər DB cədvəl sətirlərinə daimi link kimi bağlamaq.",
+      },
+    ],
+    benefits: [
+      "Verilənlər bazası böyük binar fayllarla ağırlaşmır — cədvəllərdə yalnız sürətli və təhlükəsiz linklər saxlanır.",
+      "Sürücülərin göndərdiyi heç bir CMR və ya qəbz çat içində itmir.",
+      "Hər yükləmə, baxış və silmə əməliyyatı silinməz audit jurnalına yazılır.",
+    ],
+    integrations: ["telegram", "road", "logistics", "finance", "legal", "hr"],
+    targetRoles: ["Bütün Əməkdaşlar", "Dispetçer", "Mühasib", "Hüquqşünas"],
+    specs: {
+      dynamicColumns: false,
+      exportFormats: ["Orijinal Fayl (PDF/JPG/PNG/OGG/DOCX)", "Daimi Secure Link"],
+      realtimeAlerts: false,
+    },
+  },
+  {
+    id: "telegram",
+    code: "13-telegram",
+    name: "Telegram Sürücü Çatı",
+    shortName: "Telegram Çat",
+    sellable: true,
+    tagline: "Ortaq U YOL Telegram botu ilə sürücülərlə canlı yazışma, səsli mesaj və sənəd axını",
+    category: "Kommunikasiya",
+    defaultTab: "drivers",
+    summary:
+      "Sürücülərə 7 günlük bir dəfəlik dəvət linki göndərərək telefon təsdiqi ilə ERP çatına qoşun; mətn, səsli mesaj, foto və sənəd mübadiləsi aparın, istənilən mesajı əməkdaşlara yönləndirin.",
+    fullDescription:
+      "Telegram Sürücü Çatı (13-telegram) ümumi U YOL Telegram botunu çoxşirkətli (multi-tenant) şəkildə ERP-nin daxili Komanda Çatı ilə birləşdirir. Dispetçer sürücü üçün 1 kliklə 7 günlük dəvət linki yaradır, sürücü telefonunu təsdiqləyib bağlandıqdan sonra bütün yazışmalar və səsli mesajlar birbaşa ERP-dən aparılır. Sürücünün atdığı sənədlər avtomatik Sənədlər Bazasına (12-documents) düşür və 1 kliklə istənilən ERP cədvəlinə link kimi bağlanır və ya lazımi əməkdaşa yönləndirilir.",
+    highlights: [
+      "Ortaq U YOL Telegram Botu — hər şirkət üçün tam təcrid olunmuş sürücü bazası",
+      "İkitərəfli mətn, fayl, foto və canlı Səsli Mesaj (mikrofon → Telegram Voice)",
+      "İstənilən sürücü mesajını 1 kliklə ERP əməkdaşına və ya Komanda qrupuna yönləndirmək",
+      "Gələn sənədlərin avtomatik Sənədlər Bazasına yazılması və DB cədvəlinə linklənməsi",
+    ],
+    modules: [
+      {
+        title: "Sürücü Qoşma & Dəvət Linki",
+        tabId: "drivers",
+        badge: "Təhlükəsiz",
+        description:
+          "Hər sürücü üçün 7 günlük kriptoqrafik dəvət linki, telefon nömrəsi təsdiqi və işdən çıxdıqda 1 kliklə bot əlaqəsini kəsmək.",
+      },
+      {
+        title: "Canlı Çat & Səsli Mesajlar",
+        tabId: "chat",
+        badge: "Voice + Media",
+        description:
+          "Komanda Çatı daxilində ayrı «Sürücülər (Telegram)» pəncərəsi, brauzerdən birbaşa səs yazma, inline audio pleyer və sənəd paylaşımı.",
+      },
+      {
+        title: "Yönləndirmə & Cədvələ Bağlama",
+        tabId: "forward",
+        badge: "ERP İnteqrasiya",
+        description:
+          "Sürücüdən gələn qəbz/CMR/mesajı mühasibə, hüquqşünasa və ya qrupa yönləndirmək, eyni zamanda Reyslər/Xərclər/TIR cədvəlinə link kimi əlavə etmək.",
+      },
+    ],
+    benefits: [
+      "Sürücülər əlavə tətbiq yükləmədən gündəlik istifadə etdikləri Telegram üzərindən şirkətlə əlaqə saxlayır.",
+      "Dispetçer telefon dəyişdikdə belə bütün sürücü yazışma tarixçəsi və sənədlər şirkətin ERP bazasında qalır.",
+      "Səsli mesaj dəstəyi yolda olan sürücülərlə sürətli və təhlükəsiz ünsiyyət yaradır.",
+    ],
+    integrations: ["documents", "tasks", "road", "logistics", "finance"],
+    targetRoles: ["Dispetçer", "Lojistika Meneceri", "Əməliyyat Direktoru", "Mühasib"],
+    specs: {
+      dynamicColumns: false,
+      exportFormats: ["Sənədlər Bazası Linki", "ERP Çat Yönləndirməsi"],
+      realtimeAlerts: true,
+      externalSync: "Telegram Bot API (Webhook)",
+    },
+  },
 ];
 
 export const MARKETPLACE_SERVICES_CATALOG: ErpServiceCatalogItem[] = ERP_SERVICES_CATALOG.filter(

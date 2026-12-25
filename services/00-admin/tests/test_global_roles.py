@@ -22,7 +22,7 @@ from app.config import config  # noqa: E402
 from app.database import AsyncSessionLocal, init_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import AdminRole, AdminUserAccount  # noqa: E402
-from uyol_sdk.permissions import PERMISSIONS_CATALOG  # noqa: E402
+from uyol_sdk.permissions import PERMISSION_CATEGORIES, PERMISSIONS_CATALOG  # noqa: E402
 
 
 @pytest.mark.asyncio
@@ -108,11 +108,11 @@ async def test_global_roles_admin_panel_and_strict_company_isolation():
         assert (await client.get("/api/v1/admin/global-roles")).status_code == 401
         assert (await client.get("/api/v1/admin/global-roles", headers=hdr_a)).status_code == 403
 
-        # 2. admin.uyol.app fetches full 119 atomic permissions catalog
+        # 2. admin.uyol.app fetches full atomic permissions catalog
         r_cat = await client.get("/api/v1/admin/global-roles/permissions-catalog", headers=admin_panel_hdr)
         assert r_cat.status_code == 200
         assert r_cat.json()["total"] == len(PERMISSIONS_CATALOG)
-        assert len(r_cat.json()["categories"]) == 11
+        assert len(r_cat.json()["categories"]) == len(PERMISSION_CATEGORIES)
 
         # 3. admin.uyol.app creates a NEW Global Role -> immediately visible in BOTH Company A & Company B
         r_gcreate = await client.post(

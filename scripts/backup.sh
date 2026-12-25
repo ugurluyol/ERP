@@ -31,6 +31,8 @@ DATABASES=(
   "uyol_road"
   "uyol_webpage"
   "uyol_maru"
+  "uyol_documents"
+  "uyol_telegram"
 )
 
 if [[ -t 1 ]]; then

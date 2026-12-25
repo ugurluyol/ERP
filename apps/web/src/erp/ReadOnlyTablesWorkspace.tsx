@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Database, Download, Eye, Paperclip, RefreshCw, Search, Table2 } from "lucide-react";
-import { apiFetch, trackAuditEvent } from "@/lib/api";
+import { ArrowRight, Database, Download, Eye, Link2, Paperclip, RefreshCw, Search, Table2 } from "lucide-react";
+import { apiFetch, resolveDocumentMediaUrl, trackAuditEvent } from "@/lib/api";
 import {
   SchemaManageButton,
   type ServiceId,
@@ -329,15 +329,25 @@ export function ReadOnlyTablesWorkspace({
 
   const schema = useDynamicColumns(tableDef.service, tableDef.entityType);
   const [rows, setRows] = useState<any[]>([]);
+  const [docLinksByRow, setDocLinksByRow] = useState<Record<string, any[]>>({});
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+
+  const loadDocLinks = useCallback(async () => {
+    try {
+      const res = await apiFetch<any>(`/api/v1/documents/table-links/${tableDef.id}`);
+      setDocLinksByRow(res?.links_by_row || {});
+    } catch {
+      setDocLinksByRow({});
+    }
+  }, [tableDef.id]);
 
   const loadRows = useCallback(async () => {
     setLoading(true);
     setErr(null);
     try {
-      const data = await apiFetch<any>(tableDef.endpoint);
+      const [data] = await Promise.all([apiFetch<any>(tableDef.endpoint), loadDocLinks()]);
       setRows(tableDef.extractRows(data) || []);
     } catch (e: any) {
       setRows([]);
@@ -345,7 +355,7 @@ export function ReadOnlyTablesWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [tableDef]);
+  }, [tableDef, loadDocLinks]);
 
   useEffect(() => {
     setSearch("");
@@ -547,6 +557,15 @@ export function ReadOnlyTablesWorkspace({
                       </th>
                     );
                   })}
+                  <th
+                    className="px-4 py-2.5 font-medium whitespace-nowrap"
+                    title="Sənədlər Bazasında (12-documents) saxlanılan və bu sətrə bağlanan fayl linkləri"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-[#DDF32C]" />
+                      <span>Sənədlər (Link)</span>
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ECECF2]">
@@ -555,7 +574,8 @@ export function ReadOnlyTablesWorkspace({
                     <td
                       colSpan={
                         tableDef.columns.filter((c) => !schema.hiddenColumns.includes(c.key)).length +
-                        schema.columns.length
+                        schema.columns.length +
+                        1
                       }
                       className="px-4 py-10 text-center text-[#666666]"
                     >
@@ -634,6 +654,52 @@ export function ReadOnlyTablesWorkspace({
                             </td>
                           );
                         })}
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          {(() => {
+                            const rowKeys = Array.from(
+                              new Set(
+                                [
+                                  rid,
+                                  row?.id,
+                                  row?.number,
+                                  row?.plate,
+                                  row?.invoice_number,
+                                  row?.contract_number,
+                                  row?.declaration_number,
+                                  row?.employee_code,
+                                  row?.receipt_code,
+                                ]
+                                  .filter((v) => v !== undefined && v !== null && String(v).trim() !== "")
+                                  .map((v) => String(v))
+                              )
+                            );
+                            const linkedDocs = rowKeys.flatMap((k) => docLinksByRow[k] || []);
+                            const uniqueLinks = linkedDocs.filter(
+                              (item, index, arr) =>
+                                arr.findIndex((x) => (x.id || x.document_id) === (item.id || item.document_id)) === index
+                            );
+                            if (uniqueLinks.length === 0) {
+                              return <span className="text-[#999999]">—</span>;
+                            }
+                            return (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {uniqueLinks.map((lk: any) => (
+                                  <a
+                                    key={lk.id || lk.document_id}
+                                    href={resolveDocumentMediaUrl(lk.preview_url || lk.download_url)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title={`${lk.filename || lk.label} (${lk.source === "telegram" ? "Telegram" : "Sənəd Bazası"})`}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] hover:opacity-90 text-[10.5px] font-semibold"
+                                  >
+                                    <Paperclip className="w-3 h-3 shrink-0" />
+                                    <span className="max-w-[140px] truncate">{lk.label || lk.filename || "Sənəd"}</span>
+                                  </a>
+                                ))}
+                              </div>
+                            );
+                          })()}
+                        </td>
                       </tr>
                     );
                   })

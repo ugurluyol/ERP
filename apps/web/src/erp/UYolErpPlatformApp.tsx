@@ -42,6 +42,7 @@ import {
   Receipt,
   Route,
   Scale,
+  Send,
   Settings2,
   ShieldCheck,
   Sparkles,
@@ -136,6 +137,8 @@ import { AnalyticsExportStudioView } from "@/analytics/AnalyticsExportAndExplore
 import { EmailHeaderShortcut, EmailWorkspaceView } from "@/email/EmailWorkspace";
 import { RoadWorkspace } from "@/road/RoadWorkspace";
 import { WebPageWorkspace } from "@/webpage/WebPageWorkspace";
+import { DocumentsVaultView } from "@/documents/DocumentsVaultView";
+import { TelegramDriverChatPanel } from "@/telegram/TelegramDriverChatPanel";
 import { TaskPageCarousel, type CarouselSlide } from "@/erp/TaskPageCarousel";
 import {
   READ_ONLY_TABLES,
@@ -446,6 +449,38 @@ const TASK_PAGES: TaskPageDef[] = [
     service: "webpage",
     anyPermissions: ["webpage.leads.manage"],
     icon: Inbox,
+  },
+
+  // Sənədlər Bazası & Telegram Sürücü Çatı
+  {
+    id: "telegram_drivers_chat",
+    label: "Sürücülərlə Telegram Çatı",
+    group: "comms_docs",
+    groupLabel: "Sürücü Çatı & Sənədlər",
+    service: "telegram",
+    anyPermissions: [
+      "telegram.chat.view",
+      "telegram.chat.reply",
+      "telegram.chat.voice",
+      "telegram.chat.forward",
+      "telegram.drivers.link",
+      "telegram.bot.settings",
+    ],
+    icon: Send,
+  },
+  {
+    id: "documents_vault",
+    label: "Sənədlər Bazası (File Vault)",
+    group: "comms_docs",
+    groupLabel: "Sürücü Çatı & Sənədlər",
+    service: "documents",
+    anyPermissions: [
+      "documents.vault.view",
+      "documents.vault.upload",
+      "documents.vault.link_tables",
+      "documents.vault.delete",
+    ],
+    icon: FolderArchive,
   },
 ];
 
@@ -1206,6 +1241,10 @@ export default function UYolErpPlatformApp() {
       }
       case "web_leads":
         return <WebPageWorkspace activeTab="leads" onSelectTab={() => {}} onNotify={notify} />;
+      case "telegram_drivers_chat":
+        return <TelegramDriverChatPanel onNotify={notify} />;
+      case "documents_vault":
+        return <DocumentsVaultView onNotify={notify} />;
       default:
         return null;
     }

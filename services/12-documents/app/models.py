@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base, schema_args
+
+
+def _uuid() -> str:
+    return str(uuid4())
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class StoredDocument(Base):
+    """Centralized ERP document / media file metadata (actual bytes persisted on storage volume)."""
+
+    __tablename__ = "stored_documents"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(240), nullable=False)
+    stored_filename: Mapped[str] = mapped_column(String(300), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), index=True, default="")
+    category: Mapped[str] = mapped_column(String(40), index=True, default="general")
+    source: Mapped[str] = mapped_column(String(32), index=True, default="upload")  # upload | telegram | chat | erp
+    source_ref: Mapped[str] = mapped_column(String(180), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    tags_json: Mapped[list] = mapped_column(JSON, default=list)
+    uploaded_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
+    uploaded_by_email: Mapped[str] = mapped_column(String(180), default="")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class DocumentTableLink(Base):
+    """Links a StoredDocument to any ERP database table + row (+ optional custom column) by URL/ID."""
+
+    __tablename__ = "document_table_links"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    document_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("stored_documents.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    table_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)  # trips, invoices, contracts...
+    row_id: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    column_key: Mapped[str] = mapped_column(String(80), default="documents")
+    label: Mapped[str] = mapped_column(String(180), default="")
+    linked_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

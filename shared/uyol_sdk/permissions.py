@@ -26,6 +26,8 @@ PERMISSION_CATEGORIES: list[dict[str, str]] = [
     {"id": "email", "label": "Korporativ E-poçt"},
     {"id": "analytics", "label": "Statistika & Hesabatlar"},
     {"id": "tables", "label": "Cədvəllər (Yalnız Baxış)"},
+    {"id": "documents", "label": "Sənədlər Bazası (File Vault)"},
+    {"id": "telegram", "label": "Telegram Sürücü Çatı"},
 ]
 
 # ============================================================================
@@ -175,6 +177,20 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "tables.columns.delete", "category": "tables", "service": "admin", "label": "Əlavə olunmuş sütunu silmək (DB)", "description": "Sonradan əlavə edilmiş xüsusi cədvəl sütunlarını və bağlı inputları silmək"},
     {"key": "tables.columns.bind_inputs", "category": "tables", "service": "admin", "label": "Yeni sütunun input yerini (formunu) seçmək", "description": "Əlavə olunan sütun üçün məlumatın hansı tapşırıq formlarında daxil ediləcəyini seçmək"},
     {"key": "tables.columns.edit_placement", "category": "tables", "service": "admin", "label": "Xüsusi sütun parametrlərini və input yerlərini dəyişmək", "description": "Mövcud xüsusi sütunun adını, məcburiliyini və bağlı formlarını yeniləmək"},
+
+    # --- 12. SƏNƏDLƏR BAZASI (FILE VAULT) (4) ---
+    {"key": "documents.vault.view", "category": "documents", "service": "documents", "label": "Sənədlər bazasına baxmaq və yükləmək", "description": "Şirkətin bütün saxlanılan sənəd, şəkil, PDF və səsli fayllarını görmək"},
+    {"key": "documents.vault.upload", "category": "documents", "service": "documents", "label": "Sənədlər bazasına yeni fayl əlavə etmək", "description": "Sənəd anbarına birbaşa yeni fayl yükləmək"},
+    {"key": "documents.vault.link_tables", "category": "documents", "service": "documents", "label": "Sənədi database cədvəlinə (link olaraq) bağlamaq", "description": "Sənədin linkini Reyslər, Fakturalar, Müqavilələr və s. cədvəllərə əlavə etmək"},
+    {"key": "documents.vault.delete", "category": "documents", "service": "documents", "label": "Sənədlər bazasından fayl silmək", "description": "Sənəd anbarındakı faylları və bağlantıları silmək"},
+
+    # --- 13. TELEGRAM SÜRÜCÜ ÇATI (6) ---
+    {"key": "telegram.chat.view", "category": "telegram", "service": "telegram", "label": "Telegram sürücü çatına baxmaq", "description": "Sürücülərlə Telegram yazışmalarını və gələn faylları izləmək"},
+    {"key": "telegram.chat.reply", "category": "telegram", "service": "telegram", "label": "Sürücülərə Telegram cavabı (mətn/fayl) yazmaq", "description": "ERP çatından sürücülərin Telegram-ına mesaj və sənəd göndərmək"},
+    {"key": "telegram.chat.voice", "category": "telegram", "service": "telegram", "label": "Sürücülərə səsli mesaj göndərmək", "description": "ERP çatından mikrofonla səs yazıb sürücünün Telegram-ına göndərmək"},
+    {"key": "telegram.chat.forward", "category": "telegram", "service": "telegram", "label": "Sürücü mesajlarını əməkdaşlara / qruplara yönləndirmək", "description": "Telegram-dan gələn mesaj, səs və sənədləri lazımi şəxsə yönləndirmək"},
+    {"key": "telegram.drivers.link", "category": "telegram", "service": "telegram", "label": "Sürücülər üçün Telegram qoşulma linki yaratmaq / ayırmaq", "description": "Yeni sürücünü U YOL Telegram botuna qoşmaq və ya əlaqəsini kəsmək"},
+    {"key": "telegram.bot.settings", "category": "telegram", "service": "telegram", "label": "Telegram bot ayarlarını idarə etmək", "description": "Bot webhook vəziyyətini və şirkət ayarlarını tənzimləmək"},
 ]
 
 ALL_PERMISSION_KEYS: list[str] = [p["key"] for p in PERMISSIONS_CATALOG]
@@ -227,6 +243,14 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "tasks.calendar.view",
         "email.inbox.use",
         "email.templates.manage",
+        "documents.vault.view",
+        "documents.vault.upload",
+        "documents.vault.link_tables",
+        "telegram.chat.view",
+        "telegram.chat.reply",
+        "telegram.chat.voice",
+        "telegram.chat.forward",
+        "telegram.drivers.link",
         "tables.trips.view",
         "tables.fleet.view",
         "tables.tir.view",
