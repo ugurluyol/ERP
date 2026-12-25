@@ -50,17 +50,22 @@ def send_password_setup_email(
     role_label: str,
     action_url: str,
     purpose: str = "invite",
+    login_email: str = "",
+    login_url: str = "",
 ) -> tuple[str, str, str, str]:
     """
     Sends a branded HTML + plaintext email if SMTP is configured in environment variables;
-    always returns (subject, body_text, delivery_status, delivery_error) so the email is
-    also persisted in AdminEmailOutbox for auditing and instant local testing.
+    always includes the user's ERP login information (login email + login portal URL) alongside
+    the one-time password-setup link.
+    Returns (subject, body_text, delivery_status, delivery_error).
     """
     is_reset = purpose == "reset"
+    effective_login = (login_email or recipient_email).strip().lower()
+    effective_login_url = (login_url or f"{config.frontend_base_url.rstrip('/')}/login").strip()
     subject = (
         f"U YOL ERP — Şifrə Sıfırlama Linki ({company_name})"
         if is_reset
-        else f"U YOL ERP — Hesabınız Yaradıldı: Şifrə Təyin Edin ({company_name})"
+        else f"U YOL ERP — Hesabınız Yaradıldı: Giriş Məlumatları və Şifrə Linki ({company_name})"
     )
     intro = (
         f"Hörmətli {recipient_name}, şifrənizi yeniləmək üçün aşağıdakı birdəfəlik linkə klikləyin."
@@ -69,9 +74,13 @@ def send_password_setup_email(
     )
     body_text = (
         f"{intro}\n\n"
+        f"=== GİRİŞ MƏLUMATLARINIZ ===\n"
+        f"Giriş portalı: {effective_login_url}\n"
+        f"Login (E-poçt): {effective_login}\n"
+        f"Şirkət: {company_name}\n"
+        f"Rol: {role_label}\n"
+        f"Şifrə: Aşağıdakı link vasitəsilə özünüz təyin edəcəksiniz\n\n"
         f"Şifrə təyin etmə linki (48 saat etibarlıdır):\n{action_url}\n\n"
-        f"E-poçt: {recipient_email}\n"
-        f"Rol: {role_label}\n\n"
         f"— U YOL Logistics ERP Təhlükəsizlik Sistemi"
     )
     html_body = f"""
@@ -83,13 +92,20 @@ def send_password_setup_email(
         </div>
         <div style="padding:24px;color:#1E1E1E;font-size:14px;line-height:1.6;">
           <p>{intro}</p>
+          <div style="margin:18px 0;padding:14px 16px;background:#F2F2F7;border:1px solid #E0E0EA;border-radius:10px;font-size:13px;">
+            <div style="font-weight:700;color:#1E1E1E;margin-bottom:8px;">Giriş Məlumatlarınız</div>
+            <div style="margin:4px 0;"><b>Giriş Portalı:</b> <a href="{effective_login_url}" style="color:#1E1E1E;">{effective_login_url}</a></div>
+            <div style="margin:4px 0;"><b>Login (E-poçt):</b> <code style="background:#1E1E1E;color:#DDF32C;padding:2px 8px;border-radius:5px;font-weight:700;">{effective_login}</code></div>
+            <div style="margin:4px 0;"><b>Şirkət:</b> {company_name}</div>
+            <div style="margin:4px 0;"><b>Rol:</b> {role_label}</div>
+          </div>
           <p style="margin:22px 0;">
             <a href="{action_url}" style="display:inline-block;background:#DDF32C;color:#1E1E1E;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:10px;">
               Şifrəni Təyin Et
             </a>
           </p>
           <p style="font-size:12px;color:#555555;">Link açılmırsa, brauzerə kopyalayın:<br/><code>{action_url}</code></p>
-          <p style="font-size:11px;color:#888888;margin-top:18px;">Bu link birdəfəlikdir və 48 saat ərzində etibarlıdır.</p>
+          <p style="font-size:11px;color:#888888;margin-top:18px;">Şifrənizi təyin etdikdən sonra <b>{effective_login}</b> login ünvanı ilə <a href="{effective_login_url}" style="color:#555555;">{effective_login_url}</a> səhifəsindən daxil ola bilərsiniz. Bu link birdəfəlikdir və 48 saat ərzində etibarlıdır.</p>
         </div>
       </div>
     </div>

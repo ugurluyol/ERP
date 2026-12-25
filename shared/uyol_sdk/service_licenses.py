@@ -897,9 +897,16 @@ async def _verify_token_identity(raw_token: str) -> Optional[dict[str, Any]]:
                 account = data.get("account") if isinstance(data.get("account"), dict) else data
                 if isinstance(account, dict) and (account.get("uid") or account.get("email") or account.get("roles") is not None):
                     roles, tid = extract_role_names_and_tenant(account)
+                    full_name = (
+                        str(account.get("fullName") or "").strip()
+                        or f"{account.get('firstName', '')} {account.get('lastName', '')}".strip()
+                        or str(account.get("username") or account.get("email") or "").strip()
+                    )
                     identity = {
                         "uid": str(account.get("uid") or ""),
                         "email": str(account.get("email") or ""),
+                        "full_name": full_name,
+                        "role_code": sorted(roles)[0] if roles else "user",
                         "tenant_id": tid,
                         "roles": list(roles),
                         "account": account,
@@ -924,6 +931,8 @@ async def _verify_token_identity(raw_token: str) -> Optional[dict[str, Any]]:
                 identity = {
                     "uid": str(data.get("uid") or ""),
                     "email": str(data.get("email") or ""),
+                    "full_name": str(data.get("full_name") or data.get("email") or ""),
+                    "role_code": str(data.get("role_code") or ((data.get("roles") or ["user"])[0])),
                     "tenant_id": str(data.get("tenant_id") or ""),
                     "roles": list(data.get("roles") or []),
                     "account": data.get("account") or {
@@ -1040,6 +1049,14 @@ class ServiceLicenseMiddleware(BaseHTTPMiddleware):
         auth_hdr = (request.headers.get("authorization") or "").strip()
         if auth_hdr.lower().startswith("bearer "):
             raw_token = auth_hdr.split(" ", 1)[1].strip()
+            ident = await _verify_token_identity(raw_token)
+            if ident:
+                request.state.audit_actor = {
+                    "tenant_id": str(ident.get("tenant_id") or ""),
+                    "actor_name": str(ident.get("full_name") or ident.get("email") or "İstifadəçi")[:120],
+                    "actor_email": str(ident.get("email") or "")[:180],
+                    "actor_role": str(ident.get("role_code") or "user")[:40],
+                }
             ok, payload = await check_service_license_for_token(self.service_id, raw_token)
             if not ok:
                 status_code = (payload or {}).get("status_code", 403)
@@ -1062,11 +1079,17 @@ def attach_service_license_guard(
     service_id: str,
     *,
     exempt_prefixes: tuple[str, ...] = (),
+    attach_audit: bool = True,
 ) -> None:
     """
-    Attaches `ServiceLicenseMiddleware` AND an internal cache-invalidation route
-    (`POST /internal/cache/clear-licenses`) to any U YOL FastAPI microservice.
+    Attaches `ServiceLicenseMiddleware`, universal `AuditTrailMiddleware` (for sibling services),
+    AND an internal cache-invalidation route (`POST /internal/cache/clear-licenses`) to any U YOL FastAPI microservice.
     """
+    if attach_audit and service_id.strip().lower() != "admin":
+        from uyol_sdk.audit_middleware import attach_universal_audit_middleware
+
+        attach_universal_audit_middleware(app, service_id)
+
     app.add_middleware(
         ServiceLicenseMiddleware,
         service_id=service_id,

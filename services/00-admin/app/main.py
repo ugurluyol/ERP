@@ -18,17 +18,27 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, sta
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth_router import central_account_webhook, router as auth_router, seed_auth_data
+from app.auth_router import (
+    GLOBAL_ROLE_TENANT_ID,
+    central_account_webhook,
+    get_current_auth,
+    router as auth_router,
+    seed_auth_data,
+    user_has_action_permission,
+)
+from app.auth_security import hash_token
 from app.balance_router import router as balance_router
+from app.central_account_client import central_account_client
 from app.global_roles_router import router as global_roles_router
-from app.landing_router import router as landing_router
+from app.landing_router import PLATFORM_ADMIN_ROLES, router as landing_router
 from app.notifications_router import router as notifications_router, seed_notifications
 from app.config import config
 from app.database import AsyncSessionLocal, engine, get_db, init_db
-from app.models import AdminAuditLog, AdminCompanyConfig, AdminCurrency
+from app.models import AdminAuditLog, AdminAuthSession, AdminCompanyConfig, AdminCurrency, AdminUserAccount
+from uyol_sdk.audit_middleware import attach_universal_audit_middleware
 from uyol_sdk.currency import SUPPORTED_CURRENCIES, currency_service
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
@@ -93,6 +103,149 @@ async def _get_cfg(db: AsyncSession) -> AdminCompanyConfig:
     return row
 
 
+async def ensure_audit_log_immutability(db_engine) -> None:
+    """
+    Enforces hard database-level immutability on `admin_audit_logs` via BEFORE UPDATE / BEFORE DELETE
+    triggers (both PostgreSQL and SQLite), so NO user, admin, super_admin, or code path can ever
+    alter or delete an audit record once written.
+    """
+    dialect = db_engine.dialect.name
+    async with db_engine.begin() as conn:
+        if dialect == "postgresql":
+            await conn.execute(
+                text(
+                    """
+                    CREATE OR REPLACE FUNCTION prevent_admin_audit_log_mutation()
+                    RETURNS trigger AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'AUDIT_LOG_IMMUTABLE: Audit loglarını dəyişdirmək və ya silmək qəti qadağandır!';
+                    END;
+                    $$ LANGUAGE plpgsql;
+                    """
+                )
+            )
+            await conn.execute(text("DROP TRIGGER IF EXISTS trg_admin_audit_logs_immutable ON admin_audit_logs;"))
+            await conn.execute(
+                text(
+                    """
+                    CREATE TRIGGER trg_admin_audit_logs_immutable
+                    BEFORE UPDATE OR DELETE ON admin_audit_logs
+                    FOR EACH ROW EXECUTE FUNCTION prevent_admin_audit_log_mutation();
+                    """
+                )
+            )
+        else:
+            await conn.execute(
+                text(
+                    """
+                    CREATE TRIGGER IF NOT EXISTS trg_admin_audit_logs_no_update
+                    BEFORE UPDATE ON admin_audit_logs
+                    BEGIN
+                        SELECT RAISE(ABORT, 'AUDIT_LOG_IMMUTABLE: Audit loglarını dəyişdirmək qəti qadağandır!');
+                    END;
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    """
+                    CREATE TRIGGER IF NOT EXISTS trg_admin_audit_logs_no_delete
+                    BEFORE DELETE ON admin_audit_logs
+                    BEGIN
+                        SELECT RAISE(ABORT, 'AUDIT_LOG_IMMUTABLE: Audit loglarını silmək qəti qadağandır!');
+                    END;
+                    """
+                )
+            )
+
+
+async def _resolve_local_audit_actor(request: Request) -> Optional[dict[str, str]]:
+    """Fast local actor resolution for 00-admin AuditTrailMiddleware (covers ERP users, owners, company_admin, ERP_ADMIN & SUPER_ADMIN)."""
+    auth_hdr = (request.headers.get("authorization") or "").strip()
+    if auth_hdr.lower().startswith("bearer "):
+        raw_token = auth_hdr[7:].strip()
+        if raw_token:
+            digest = hash_token(raw_token)
+            async with AsyncSessionLocal() as db:
+                sess = (
+                    await db.execute(
+                        select(AdminAuthSession).where(
+                            AdminAuthSession.token_hash == digest,
+                            AdminAuthSession.is_revoked.is_(False),
+                        )
+                    )
+                ).scalar_one_or_none()
+                if sess is not None:
+                    u = (
+                        await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == sess.user_id))
+                    ).scalar_one_or_none()
+                    if u is not None:
+                        return {
+                            "tenant_id": u.tenant_id or config.default_tenant_id,
+                            "actor_name": u.full_name or u.email,
+                            "actor_email": u.email or "",
+                            "actor_role": u.role_code or "user",
+                        }
+            # Fallback: admin.uyol.app accounts.uyol.app JWT (SUPER_ADMIN / ERP_ADMIN)
+            if config.central_account_enabled and raw_token.count(".") == 2:
+                vr = await central_account_client.verify_token(raw_token)
+                if vr.get("ok"):
+                    data = vr.get("data") or {}
+                    acc = data.get("account") or data
+                    raw_roles = acc.get("roles") or data.get("roles") or []
+                    role_names: list[str] = []
+                    for rr in raw_roles:
+                        if isinstance(rr, dict):
+                            rn = str(rr.get("role") or rr.get("roleName") or "").strip().upper()
+                            if rn:
+                                role_names.append(rn)
+                        elif isinstance(rr, str) and rr.strip():
+                            role_names.append(rr.strip().upper())
+                    email = str(acc.get("email") or "").strip()
+                    fname = f"{acc.get('firstName', '')} {acc.get('lastName', '')}".strip() or email or "Platform Admin"
+                    best_role = next((r for r in role_names if r in PLATFORM_ADMIN_ROLES), role_names[0] if role_names else "ADMIN")
+                    return {
+                        "tenant_id": GLOBAL_ROLE_TENANT_ID,
+                        "actor_name": fname[:120],
+                        "actor_email": email[:180],
+                        "actor_role": best_role[:40],
+                    }
+
+    # Internal / admin.uyol.app service-key calls
+    if (request.headers.get("x-internal-sync-secret") or "").strip() == config.internal_sync_secret:
+        return {
+            "tenant_id": GLOBAL_ROLE_TENANT_ID,
+            "actor_name": "UYOL Platforma Admini (admin.uyol.app)",
+            "actor_email": "admin-panel@uyol.app",
+            "actor_role": "SUPER_ADMIN",
+        }
+    return None
+
+
+async def _local_ingest_audit_log(entry: dict[str, Any]) -> None:
+    """Writes an audit record directly to `admin_audit_logs` from 00-admin middleware."""
+    async with AsyncSessionLocal() as db:
+        db.add(
+            AdminAuditLog(
+                tenant_id=(entry.get("tenant_id") or config.default_tenant_id)[:64],
+                source_service=(entry.get("source_service") or "00-admin")[:48],
+                actor_name=(entry.get("actor_name") or "İstifadəçi")[:120],
+                actor_email=(entry.get("actor_email") or "")[:180],
+                actor_role=(entry.get("actor_role") or "user")[:40],
+                action=(entry.get("action") or "ACTION")[:32],
+                entity_type=(entry.get("entity_type") or "Admin")[:64],
+                entity_ref=(entry.get("entity_ref") or "")[:120],
+                summary=(entry.get("summary") or "")[:400],
+                http_method=(entry.get("http_method") or "GET")[:12],
+                path=(entry.get("path") or "")[:240],
+                details=entry.get("details") or {},
+                field_diffs=entry.get("field_diffs") or {},
+                ip_address=(entry.get("ip_address") or "127.0.0.1")[:64],
+            )
+        )
+        await db.commit()
+
+
 async def _record_admin_log(
     db: AsyncSession,
     action: str,
@@ -102,13 +255,19 @@ async def _record_admin_log(
     http_method: str = "POST",
     path: str = "",
     details: dict | None = None,
+    actor_name: str = "Sistem",
+    actor_email: str = "",
+    actor_role: str = "system",
+    tenant_id: str | None = None,
+    ip_address: str = "127.0.0.1",
 ) -> None:
     db.add(
         AdminAuditLog(
-            tenant_id=config.default_tenant_id,
+            tenant_id=tenant_id or config.default_tenant_id,
             source_service="00-admin",
-            actor_name="Elşən Məmmədov",
-            actor_role="owner",
+            actor_name=actor_name,
+            actor_email=actor_email,
+            actor_role=actor_role,
             action=action,
             entity_type=entity_type,
             entity_ref=entity_ref,
@@ -116,6 +275,7 @@ async def _record_admin_log(
             http_method=http_method,
             path=path,
             details=details or {},
+            ip_address=ip_address,
         )
     )
 
@@ -138,6 +298,7 @@ async def lifespan(_app: FastAPI):
         await seed_auth_data(db)
         await _seed_admin(db)
         await seed_notifications(db)
+    await ensure_audit_log_immutability(engine)
     yield
 
 
@@ -159,6 +320,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_universal_audit_middleware(
+    app,
+    "admin",
+    local_actor_resolver=_resolve_local_audit_actor,
+    local_ingest_callback=_local_ingest_audit_log,
+)
 attach_service_license_guard(
     app,
     "admin",
@@ -168,7 +335,7 @@ attach_service_license_guard(
         "/api/v1/webhooks/",
         "/api/v1/platform/services",
         "/api/v1/admin/balance",
-        "/api/v1/admin/logs/ingest",
+        "/api/v1/admin/logs",
         "/api/v1/admin/config",
         "/api/v1/public/landing/",
         "/api/v1/admin/landing/",
@@ -227,9 +394,11 @@ class BaseCurrencyRequest(BaseModel):
 
 
 class IngestLogRequest(BaseModel):
+    tenant_id: str = ""
     source_service: str = "01-logistics"
-    actor_name: str = "Elşən Məmmədov"
-    actor_role: str = "owner"
+    actor_name: str = "İstifadəçi"
+    actor_email: str = ""
+    actor_role: str = "user"
     action: str
     entity_type: str
     entity_ref: str = ""
@@ -239,6 +408,16 @@ class IngestLogRequest(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
     field_diffs: dict[str, Any] = Field(default_factory=dict)
     ip_address: str = "127.0.0.1"
+
+
+class TrackAuditEventRequest(BaseModel):
+    action: str = Field(default="TABLE_VIEW", min_length=2, max_length=32)
+    source_service: str = Field(default="00-admin", max_length=48)
+    entity_type: str = Field(..., min_length=1, max_length=64)
+    entity_ref: str = Field(default="", max_length=120)
+    summary: str = Field(default="", max_length=360)
+    path: str = Field(default="", max_length=240)
+    details: dict[str, Any] = Field(default_factory=dict)
 
 
 # ---------- Health & Config ----------
@@ -465,41 +644,155 @@ async def set_admin_base_currency(body: BaseCurrencyRequest, db: AsyncSession = 
     return {"base_currency": cfg.base_currency}
 
 
-# ---------- 2. LOGLAR (Central Immutable Audit Trail — Owner Only, NO Deletion!) ----------
+# ---------- 2. LOGLAR (Central Immutable Audit Trail — ALL Actors, NO Update/Deletion!) ----------
 
 @app.post("/api/v1/admin/logs/ingest", tags=["Admin: Loglar (Immutable)"])
 async def ingest_service_log(body: IngestLogRequest, db: AsyncSession = Depends(get_db)):
-    """Internal microservice endpoint: all sibling services (01-logistics, etc.) push every action here."""
-    log = AdminAuditLog(tenant_id=config.default_tenant_id, **body.model_dump())
+    """Internal microservice endpoint: all sibling services (01-logistics..11-maru) push every view & mutation here."""
+    payload = body.model_dump()
+    tid = (payload.pop("tenant_id", "") or "").strip() or config.default_tenant_id
+    log = AdminAuditLog(tenant_id=tid, **payload)
     db.add(log)
     await db.commit()
     await db.refresh(log)
     return {"ingested": True, "id": log.id}
 
 
+@app.post("/api/v1/admin/logs/track", tags=["Admin: Loglar (Immutable)"])
+async def track_client_audit_event(
+    body: TrackAuditEventRequest,
+    request: Request,
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Authenticated client-side audit tracker (e.g., when any user opens a Read-Only Table,
+    switches a workspace view, or exports/prints a report). Actor identity is ALWAYS derived
+    server-side from the verified Bearer session token.
+    """
+    actor, _role, _sess = auth
+    allowed_actions = {"TABLE_VIEW", "PAGE_VIEW", "VIEW", "EXPORT", "PRINT", "SEARCH"}
+    act = body.action.strip().upper()
+    if act not in allowed_actions:
+        act = "VIEW"
+    ip = (
+        (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        or (request.client.host if request.client else "127.0.0.1")
+    )[:64]
+    summary = body.summary.strip() or f"{actor.full_name} «{body.entity_type}» bölməsinə baxdı"
+    log = AdminAuditLog(
+        tenant_id=actor.tenant_id or config.default_tenant_id,
+        source_service=body.source_service[:48],
+        actor_name=actor.full_name or actor.email,
+        actor_email=actor.email or "",
+        actor_role=actor.role_code or "user",
+        action=act,
+        entity_type=body.entity_type[:64],
+        entity_ref=body.entity_ref[:120],
+        summary=summary[:400],
+        http_method="GET" if "VIEW" in act else "POST",
+        path=(body.path or f"/ui/{body.source_service}/{body.entity_ref}")[:240],
+        details=body.details or {},
+        field_diffs={},
+        ip_address=ip,
+    )
+    db.add(log)
+    await db.commit()
+    await db.refresh(log)
+    return {"tracked": True, "id": log.id}
+
+
 @app.get("/api/v1/admin/logs", tags=["Admin: Loglar (Immutable)"])
 async def list_admin_logs(
     source_service: Optional[str] = None,
     action: Optional[str] = None,
-    limit: int = Query(default=300, le=1000),
+    actor_role: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = Query(default=500, le=1000),
+    authorization: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(AdminAuditLog).where(AdminAuditLog.tenant_id == config.default_tenant_id)
-    if source_service:
+    stmt = select(AdminAuditLog)
+
+    # Scope by authenticated caller when Bearer token is present
+    caller_scope = "all"
+    caller_tenant = config.default_tenant_id
+    if authorization and authorization.lower().startswith("bearer "):
+        raw = authorization[7:].strip()
+        if raw:
+            sess = (
+                await db.execute(
+                    select(AdminAuthSession).where(
+                        AdminAuthSession.token_hash == hash_token(raw),
+                        AdminAuthSession.is_revoked.is_(False),
+                    )
+                )
+            ).scalar_one_or_none()
+            if sess is not None:
+                u = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == sess.user_id))).scalar_one_or_none()
+                if u is not None:
+                    if u.role_code == "super_admin":
+                        caller_scope = "all"
+                    else:
+                        from app.auth_router import _get_role
+
+                        r = await _get_role(db, u.tenant_id, u.role_code)
+                        can_view = (
+                            u.role_code == "owner"
+                            or (r and r.can_view_audit_logs)
+                            or user_has_action_permission(u, r, "admin.audit_logs.view")
+                        )
+                        if not can_view:
+                            raise HTTPException(
+                                status_code=status.HTTP_403_FORBIDDEN,
+                                detail="Audit loglarına baxmaq üçün «admin.audit_logs.view» icazəsi tələb olunur.",
+                            )
+                        caller_scope = "tenant"
+                        caller_tenant = u.tenant_id or config.default_tenant_id
+
+    if caller_scope == "tenant":
+        # Company owners/admins see all logs in their company PLUS platform/super-admin global changes
+        stmt = stmt.where(
+            or_(
+                AdminAuditLog.tenant_id == caller_tenant,
+                AdminAuditLog.tenant_id == GLOBAL_ROLE_TENANT_ID,
+                AdminAuditLog.actor_role.in_(("super_admin", "SUPER_ADMIN", "ERP_ADMIN", "UYOL_ADMIN")),
+            )
+        )
+
+    if source_service and source_service.upper() != "ALL":
         stmt = stmt.where(AdminAuditLog.source_service == source_service)
-    if action:
+    if action and action.upper() != "ALL":
         stmt = stmt.where(AdminAuditLog.action == action.upper())
+    if actor_role and actor_role.upper() != "ALL":
+        stmt = stmt.where(AdminAuditLog.actor_role == actor_role)
+    if search and search.strip():
+        pat = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                AdminAuditLog.summary.ilike(pat),
+                AdminAuditLog.actor_name.ilike(pat),
+                AdminAuditLog.actor_email.ilike(pat),
+                AdminAuditLog.entity_type.ilike(pat),
+                AdminAuditLog.entity_ref.ilike(pat),
+            )
+        )
+
     stmt = stmt.order_by(AdminAuditLog.created_at.desc()).limit(limit)
     rows = (await db.execute(stmt)).scalars().all()
     return {
         "owner_only": True,
         "deletion_allowed": False,
+        "mutation_allowed": False,
+        "immutable_db_enforced": True,
         "total": len(rows),
         "logs": [
             {
                 "id": r.id,
+                "tenant_id": r.tenant_id,
                 "source_service": r.source_service,
                 "actor_name": r.actor_name,
+                "actor_email": getattr(r, "actor_email", "") or "",
                 "actor_role": r.actor_role,
                 "action": r.action,
                 "entity_type": r.entity_type,
@@ -518,16 +811,21 @@ async def list_admin_logs(
 
 
 @app.get("/api/v1/admin/logs/export", tags=["Admin: Loglar (Immutable)"])
-async def export_admin_logs(format: str = "xlsx", db: AsyncSession = Depends(get_db)):
-    res = await list_admin_logs(limit=1000, db=db)
+async def export_admin_logs(
+    format: str = "xlsx",
+    authorization: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await list_admin_logs(limit=1000, authorization=authorization, db=db)
     logs = res["logs"]
     cols = [
-        {"key": "created_at", "label": "Tarix / Vaxt"},
+        {"key": "created_at", "label": "Tarix / Saat (UTC)"},
         {"key": "source_service", "label": "Servis"},
         {"key": "actor_name", "label": "İstifadəçi"},
+        {"key": "actor_email", "label": "E-poçt"},
         {"key": "actor_role", "label": "Rol"},
         {"key": "action", "label": "Əməliyyat"},
-        {"key": "entity_type", "label": "Bölmə"},
+        {"key": "entity_type", "label": "Bölmə / Cədvəl"},
         {"key": "entity_ref", "label": "Obyekt"},
         {"key": "summary", "label": "Təsvir"},
         {"key": "ip_address", "label": "IP"},
@@ -560,12 +858,44 @@ async def export_admin_logs(format: str = "xlsx", db: AsyncSession = Depends(get
 
 @app.delete("/api/v1/admin/logs/{log_id}", tags=["Admin: Loglar (Immutable)"])
 @app.delete("/api/v1/admin/logs", tags=["Admin: Loglar (Immutable)"])
-async def forbid_admin_log_deletion(log_id: Optional[str] = None):
+@app.put("/api/v1/admin/logs/{log_id}", tags=["Admin: Loglar (Immutable)"])
+@app.patch("/api/v1/admin/logs/{log_id}", tags=["Admin: Loglar (Immutable)"])
+async def forbid_admin_log_mutation(
+    request: Request,
+    log_id: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Hard-blocks ANY attempt to delete or edit audit logs (even by Super Admin or Owner) and records the tamper attempt."""
+    actor = await _resolve_local_audit_actor(request) or {
+        "tenant_id": config.default_tenant_id,
+        "actor_name": "Naməlum İstifadəçi",
+        "actor_email": "",
+        "actor_role": "unknown",
+    }
+    ip = (
+        (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        or (request.client.host if request.client else "127.0.0.1")
+    )[:64]
+    await _record_admin_log(
+        db,
+        action="TAMPER_ATTEMPT",
+        entity_type="Audit Log Qoruması",
+        entity_ref=log_id or "ALL",
+        summary=f"BLOKLANDI: {actor['actor_name']} ({actor['actor_role']}) audit logunu {request.method} etməyə cəhd etdi!",
+        http_method=request.method,
+        path=request.url.path,
+        actor_name=actor["actor_name"],
+        actor_email=actor.get("actor_email", ""),
+        actor_role=actor["actor_role"],
+        tenant_id=actor.get("tenant_id") or config.default_tenant_id,
+        ip_address=ip,
+    )
+    await db.commit()
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail={
             "code": "AUDIT_LOG_IMMUTABLE",
-            "message": "Audit loglarını silmək qəti qadağandır! Heç bir istifadəçi log silə bilməz.",
+            "message": "Audit loglarını dəyişdirmək və ya silmək qəti qadağandır! Heç bir istifadəçi (Super Admin və Sahibkar daxil) logları dəyişə və ya silə bilməz.",
         },
     )
 

@@ -196,9 +196,10 @@ async def create_global_role(
     db.add(r)
     db.add(
         AdminAuditLog(
-            tenant_id=config.default_tenant_id,
+            tenant_id=GLOBAL_ROLE_TENANT_ID,
             source_service="00-admin",
             actor_name=admin["actor"],
+            actor_email=admin["actor"] if "@" in admin["actor"] else "",
             actor_role=admin["role"],
             action="GLOBAL_ROLE_CREATED",
             entity_type="Qlobal Rol (RBAC)",
@@ -268,9 +269,10 @@ async def update_global_role(
     if diffs:
         db.add(
             AdminAuditLog(
-                tenant_id=config.default_tenant_id,
+                tenant_id=GLOBAL_ROLE_TENANT_ID,
                 source_service="00-admin",
                 actor_name=admin["actor"],
+                actor_email=admin["actor"] if "@" in admin["actor"] else "",
                 actor_role=admin["role"],
                 action="GLOBAL_ROLE_UPDATED",
                 entity_type="Qlobal Rol (RBAC)",
@@ -355,9 +357,10 @@ async def delete_global_role(
     await db.delete(r)
     db.add(
         AdminAuditLog(
-            tenant_id=config.default_tenant_id,
+            tenant_id=GLOBAL_ROLE_TENANT_ID,
             source_service="00-admin",
             actor_name=admin["actor"],
+            actor_email=admin["actor"] if "@" in admin["actor"] else "",
             actor_role=admin["role"],
             action="GLOBAL_ROLE_DELETED",
             entity_type="Qlobal Rol (RBAC)",

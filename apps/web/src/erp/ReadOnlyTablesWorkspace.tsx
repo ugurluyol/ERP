@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, Download, Eye, RefreshCw, Search, Table2 } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, trackAuditEvent } from "@/lib/api";
 
 export interface ReadOnlyTableDef {
   id: string;
@@ -321,7 +321,25 @@ export function ReadOnlyTablesWorkspace({
   useEffect(() => {
     setSearch("");
     loadRows();
-  }, [loadRows]);
+    const svcMap: Record<string, string> = {
+      road: "09-road",
+      logistics: "01-logistics",
+      finance: "03-finance",
+      hr: "04-hr",
+      crm: "05-crm",
+      legal: "06-legal",
+      tasks: "02-tasks",
+      admin: "00-admin",
+    };
+    trackAuditEvent({
+      action: "TABLE_VIEW",
+      source_service: svcMap[tableDef.service] || tableDef.service,
+      entity_type: tableDef.label,
+      entity_ref: tableDef.id,
+      path: `/tables/${tableDef.id}`,
+      summary: `«${tableDef.label}» cədvəlinə baxış edildi`,
+    });
+  }, [loadRows, tableDef]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -347,6 +365,15 @@ export function ReadOnlyTablesWorkspace({
     a.download = `uyol_cedvel_${tableDef.id}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    trackAuditEvent({
+      action: "EXPORT",
+      source_service: tableDef.service,
+      entity_type: tableDef.label,
+      entity_ref: tableDef.id,
+      path: `/tables/${tableDef.id}/export`,
+      summary: `«${tableDef.label}» cədvəli CSV formatında ixrac edildi (${filtered.length} sətir)`,
+      details: { rows_exported: filtered.length, format: "csv" },
+    });
     onNotify(`«${tableDef.label}» CSV formatında endirildi.`);
   };
 

@@ -418,7 +418,7 @@ export function DriversWorkspace({ onNotify }: { onNotify: (msg: string) => void
 }
 
 /* ============================================================================
-   3. LOGLAR (Servis Səviyyəsində Silinməz Audit Jurnalı — Yalnız Şirkət Sahibi)
+   3. LOGLAR (Bütün Servislər Üzrə Silinməz & Dəyişdirilməz Audit Jurnalı)
    ============================================================================ */
 export function AuditLogsWorkspace() {
   const logsSchema = useDynamicColumns("admin", "admin_audit_logs");
@@ -426,9 +426,10 @@ export function AuditLogsWorkspace() {
   const [search, setSearch] = useState("");
   const [actionFilter, setActionFilter] = useState("ALL");
   const [serviceFilter, setServiceFilter] = useState("ALL");
+  const [roleFilter, setRoleFilter] = useState("ALL");
 
   const load = async () => {
-    const res = await apiFetch<{ logs: any[] }>("/api/v1/admin/logs?limit=300");
+    const res = await apiFetch<{ logs: any[] }>("/api/v1/admin/logs?limit=500");
     setLogs(res.logs || []);
   };
 
@@ -436,8 +437,58 @@ export function AuditLogsWorkspace() {
     load();
   }, []);
 
+  const isPlatformAdminRole = (role: string) =>
+    ["super_admin", "SUPER_ADMIN", "ERP_ADMIN", "UYOL_ADMIN", "ADMIN", "SERVICE"].includes(role || "");
+
+  const roleBadgeLabel = (role: string) => {
+    const r = (role || "").toLowerCase();
+    if (r === "super_admin") return "Super Admin (Platforma)";
+    if (r === "erp_admin" || r === "uyol_admin" || r === "admin") return "Ümumi ERP Admin";
+    if (r === "owner") return "Sahibkar";
+    if (r === "company_admin") return "Şirkət Admini";
+    if (r === "system") return "Sistem";
+    return role || "Əməkdaş";
+  };
+
+  const actionMeta = (a: string): { label: string; cls: string } => {
+    const u = (a || "").toUpperCase();
+    if (u === "TABLE_VIEW") return { label: "Cədvəl Baxışı", cls: "bg-indigo-50 text-indigo-800 border border-indigo-200" };
+    if (u === "VIEW" || u === "PAGE_VIEW") return { label: "Baxış", cls: "bg-sky-50 text-sky-800 border border-sky-200" };
+    if (u === "CREATE" || u.endsWith("_CREATED")) return { label: "Əlavə", cls: "bg-[#DDF32C] text-[#1E1E1E]" };
+    if (u === "UPDATE" || u.endsWith("_UPDATED")) return { label: "Dəyişiklik", cls: "bg-[#E8F4FD] text-[#0B5394]" };
+    if (u === "DELETE" || u.endsWith("_DELETED")) return { label: "Silmə", cls: "bg-red-50 text-red-700 border border-red-200" };
+    if (u === "EXPORT" || u === "IMPORT") return { label: u === "EXPORT" ? "İxrac" : "İdxal", cls: "bg-[#1E1E1E] text-[#DDF32C]" };
+    if (u.includes("LOGIN") || u.includes("PASSWORD") || u.includes("OTP")) return { label: "Giriş / Təhlükəsizlik", cls: "bg-emerald-50 text-emerald-800 border border-emerald-200" };
+    if (u === "TAMPER_ATTEMPT") return { label: "Müdaxilə Cəhdi!", cls: "bg-red-700 text-white" };
+    return { label: u || "ƏMƏLİYYAT", cls: "bg-[#E6E6E6] text-[#333333]" };
+  };
+
+  const matchesActionFilter = (act: string) => {
+    if (actionFilter === "ALL") return true;
+    const u = (act || "").toUpperCase();
+    if (actionFilter === "VIEW_ALL") return u === "TABLE_VIEW" || u === "VIEW" || u === "PAGE_VIEW";
+    if (actionFilter === "CREATE") return u === "CREATE" || u.endsWith("_CREATED");
+    if (actionFilter === "UPDATE") return u === "UPDATE" || u.endsWith("_UPDATED");
+    if (actionFilter === "DELETE") return u === "DELETE" || u.endsWith("_DELETED");
+    if (actionFilter === "AUTH") return u.includes("LOGIN") || u.includes("PASSWORD") || u.includes("OTP") || u.includes("ACCOUNT");
+    return u === actionFilter;
+  };
+
+  const matchesRoleFilter = (role: string) => {
+    if (roleFilter === "ALL") return true;
+    if (roleFilter === "PLATFORM") return isPlatformAdminRole(role);
+    if (roleFilter === "OWNER") return (role || "").toLowerCase() === "owner";
+    if (roleFilter === "COMPANY_ADMIN") return (role || "").toLowerCase() === "company_admin";
+    if (roleFilter === "EMPLOYEE") {
+      const r = (role || "").toLowerCase();
+      return !isPlatformAdminRole(role) && r !== "owner" && r !== "company_admin" && r !== "system";
+    }
+    return true;
+  };
+
   const filtered = logs.filter((l) => {
-    if (actionFilter !== "ALL" && l.action !== actionFilter) return false;
+    if (!matchesActionFilter(l.action)) return false;
+    if (!matchesRoleFilter(l.actor_role)) return false;
     if (serviceFilter !== "ALL" && l.source_service !== serviceFilter) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -445,6 +496,8 @@ export function AuditLogsWorkspace() {
         (l.summary || "").toLowerCase().includes(q) ||
         (l.entity_type || "").toLowerCase().includes(q) ||
         (l.actor_name || "").toLowerCase().includes(q) ||
+        (l.actor_email || "").toLowerCase().includes(q) ||
+        (l.actor_role || "").toLowerCase().includes(q) ||
         (l.source_service || "").toLowerCase().includes(q) ||
         (l.entity_ref || "").toLowerCase().includes(q)
       );
@@ -452,12 +505,21 @@ export function AuditLogsWorkspace() {
     return true;
   });
 
-  const actionColor = (a: string) => {
-    if (a === "CREATE") return "bg-[#DDF32C] text-[#1E1E1E]";
-    if (a === "UPDATE") return "bg-[#E8F4FD] text-[#0B5394]";
-    if (a === "DELETE") return "bg-red-50 text-red-700";
-    if (a === "IMPORT" || a === "EXPORT") return "bg-[#1E1E1E] text-[#DDF32C]";
-    return "bg-[#E6E6E6] text-[#333333]";
+  const formatDateTime = (iso?: string) => {
+    if (!iso) return "—";
+    try {
+      const d = new Date(iso);
+      return d.toLocaleString("az-AZ", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
   };
 
   return (
@@ -465,11 +527,11 @@ export function AuditLogsWorkspace() {
       <div className="rounded-[14px] bg-[#1E1E1E] text-[#F2F2F2] p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-[11px] font-semibold text-[#DDF32C]">
-            <ShieldCheck className="w-4 h-4" /> ADMİN SERVİSİ (:8000) · YALNIZ ŞİRKƏT SAHİBİ ÜÇÜN · SİLİNMƏZ
+            <ShieldCheck className="w-4 h-4" /> DB + API SƏVİYYƏSİNDƏ KİLİDLİ · DƏYİŞDİRİLMƏZ & SİLİNMƏZ AUDİT JURNALI
           </div>
-          <h3 className="text-[20px] font-semibold text-white">Mərkəzi Əməliyyat Logları (Bütün Servislər)</h3>
+          <h3 className="text-[20px] font-semibold text-white">Mərkəzi Əməliyyat Logları (Bütün Servislər & Rollar)</h3>
           <p className="text-[12px] text-[#B8B8B8]">
-            Admin və Lojistika (eləcə də digər servislər) üzrə hər istifadəçinin bütün əməliyyatları burada toplanır. Heç kim logları silə bilməz.
+            Əməkdaşların, Şirkət Adminlərinin, Sahibkarın və Platforma Adminlərinin (ERP Admin / Super Admin) hər cədvəl baxışı, əlavəsi, dəyişikliyi və silməsi dəqiq tarix və saatla yazılır. Heç kim logları silə və ya redaktə edə bilməz.
           </p>
         </div>
 
@@ -487,38 +549,74 @@ export function AuditLogsWorkspace() {
       </div>
 
       {/* Filters */}
-      <div className="uyol-card p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {["ALL", "00-admin", "01-logistics", "09-road", "03-finance", "04-hr", "06-legal"].map((sv) => (
-            <button
-              key={sv}
-              onClick={() => setServiceFilter(sv)}
-              className={`px-3 py-1.5 text-[11.5px] cursor-pointer ${serviceFilter === sv ? "uyol-chip-active" : "uyol-chip"}`}
-            >
-              {sv === "ALL" ? "Bütün servislər" : sv}
-            </button>
-          ))}
-          <span className="mx-1 text-[#CCCCCC]">|</span>
-          {["ALL", "CREATE", "UPDATE", "DELETE", "IMPORT", "EXPORT"].map((a) => (
-            <button
-              key={a}
-              onClick={() => setActionFilter(a)}
-              className={`px-3 py-1.5 text-[11.5px] cursor-pointer ${actionFilter === a ? "uyol-chip-active" : "uyol-chip"}`}
-            >
-              {a === "ALL" ? `Hamısı (${logs.length})` : a}
-            </button>
-          ))}
-        </div>
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#3A3A3A] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Loglarda axtarın..."
-              className="uyol-input pl-9 pr-3 py-1.5 text-[12px] w-60"
-            />
+      <div className="uyol-card p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: "ALL", label: `Hamısı (${logs.length})` },
+              { id: "VIEW_ALL", label: "Cədvəl & Baxış" },
+              { id: "CREATE", label: "Əlavə" },
+              { id: "UPDATE", label: "Dəyişiklik" },
+              { id: "DELETE", label: "Silmə" },
+              { id: "EXPORT", label: "İxrac" },
+              { id: "AUTH", label: "Giriş / Hesab" },
+              { id: "TAMPER_ATTEMPT", label: "Müdaxilə Cəhdi" },
+            ].map((a) => (
+              <button
+                key={a.id}
+                onClick={() => setActionFilter(a.id)}
+                className={`px-3 py-1.5 text-[11.5px] cursor-pointer ${actionFilter === a.id ? "uyol-chip-active" : "uyol-chip"}`}
+              >
+                {a.label}
+              </button>
+            ))}
           </div>
-          <SchemaManageButton schema={logsSchema} tableTitle="Mərkəzi Audit Logları" />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="uyol-input px-2.5 py-1.5 text-[11.5px]"
+              title="İstifadəçi roluna görə filtr"
+            >
+              <option value="ALL">Bütün Rollar</option>
+              <option value="PLATFORM">Super Admin / ERP Admin</option>
+              <option value="OWNER">Sahibkar</option>
+              <option value="COMPANY_ADMIN">Şirkət Admini</option>
+              <option value="EMPLOYEE">Əməkdaşlar</option>
+            </select>
+            <select
+              value={serviceFilter}
+              onChange={(e) => setServiceFilter(e.target.value)}
+              className="uyol-input px-2.5 py-1.5 text-[11.5px]"
+              title="Servisə görə filtr"
+            >
+              <option value="ALL">Bütün Servislər (12)</option>
+              <option value="00-admin">00-admin (Admin)</option>
+              <option value="01-logistics">01-logistics (Lojistika)</option>
+              <option value="02-tasks">02-tasks (Tapşırıqlar)</option>
+              <option value="03-finance">03-finance (Maliyyə)</option>
+              <option value="04-hr">04-hr (HR & Maaş)</option>
+              <option value="05-crm">05-crm (CRM)</option>
+              <option value="06-legal">06-legal (Hüquq & Gömrük)</option>
+              <option value="07-analytics">07-analytics (Statistika)</option>
+              <option value="08-email">08-email (E-poçt)</option>
+              <option value="09-road">09-road (Road)</option>
+              <option value="10-webpage">10-webpage (Web Page)</option>
+              <option value="11-maru">11-maru (Maru)</option>
+            </select>
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#3A3A3A] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="İstifadəçi, cədvəl, əməliyyat..."
+                className="uyol-input pl-9 pr-3 py-1.5 text-[12px] w-60"
+              />
+            </div>
+            <SchemaManageButton schema={logsSchema} tableTitle="Mərkəzi Audit Logları" />
+          </div>
+        </div>
       </div>
 
       {/* Immutable Log Table */}
@@ -527,57 +625,82 @@ export function AuditLogsWorkspace() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#F2F2F7] border-b border-[#E6E6E6] text-[11px] font-medium text-[#3A3A3A]">
-                <th className="px-4 py-2.5">Tarix / Vaxt</th>
+                <th className="px-4 py-2.5">Tarix / Saat</th>
                 <th className="px-4 py-2.5">Servis</th>
-                <th className="px-4 py-2.5">İstifadəçi</th>
+                <th className="px-4 py-2.5">İstifadəçi & Rol</th>
                 <th className="px-4 py-2.5">Əməliyyat</th>
-                <th className="px-4 py-2.5">Bölmə</th>
-                <th className="px-4 py-2.5">Təsvir</th>
+                <th className="px-4 py-2.5">Bölmə / Cədvəl</th>
+                <th className="px-4 py-2.5">Təsvir & Dəyişikliklər</th>
                 <SchemaThCells schema={logsSchema} className="px-4 py-2.5" />
                 <th className="px-4 py-2.5">Qoruma</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((l) => (
-                <tr key={l.id} className="border-b border-[#E6E6E6] last:border-0 hover:bg-[#F7F7FA] text-[12px]">
-                  <td className="px-4 py-2.5 whitespace-nowrap text-[#666666] font-mono text-[11px]">
-                    {l.created_at ? new Date(l.created_at).toLocaleString("az-AZ") : "—"}
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">
-                    <span className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-semibold">
-                      {l.source_service || "00-admin"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">
-                    <div className="font-semibold text-[#1E1E1E]">{l.actor_name}</div>
-                    <div className="text-[10px] text-[#666666] uppercase">{l.actor_role} · {l.ip_address}</div>
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">
-                    <span className={`px-2 py-0.5 rounded text-[10.5px] font-semibold ${actionColor(l.action)}`}>
-                      {l.action}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap font-medium">{l.entity_type}</td>
-                  <td className="px-4 py-2.5 text-[#333333]">
-                    <div>{l.summary}</div>
-                    {l.field_diffs && Object.keys(l.field_diffs).length > 0 && (
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {Object.entries(l.field_diffs).map(([k, v]: [string, any]) => (
-                          <span key={k} className="px-1.5 py-0.5 rounded bg-[#F2F2F7] border border-[#E5E7EB] text-[10px] font-mono text-[#1E1E1E]">
-                            {k}: <span className="text-red-600 line-through">{String(v?.old ?? "—")}</span> → <span className="text-emerald-700 font-bold">{String(v?.new ?? "—")}</span>
+              {filtered.map((l) => {
+                const am = actionMeta(l.action);
+                const changedFields: string[] = Array.isArray(l.details?.changed_fields)
+                  ? l.details.changed_fields
+                  : [];
+                return (
+                  <tr key={l.id} className="border-b border-[#E6E6E6] last:border-0 hover:bg-[#F7F7FA] text-[12px]">
+                    <td className="px-4 py-2.5 whitespace-nowrap text-[#444444] font-mono text-[11px]">
+                      {formatDateTime(l.created_at)}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-semibold">
+                        {l.source_service || "00-admin"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      <div className="font-semibold text-[#1E1E1E] flex items-center gap-1.5">
+                        <span>{l.actor_name}</span>
+                        {isPlatformAdminRole(l.actor_role) && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[9.5px] font-bold">
+                            Platforma Admini
                           </span>
-                        ))}
+                        )}
                       </div>
-                    )}
-                  </td>
-                  <SchemaTdCells schema={logsSchema} rowId={l.id} className="px-4 py-2.5" />
-                  <td className="px-4 py-2.5 whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1 text-[10.5px] text-[#666666]">
-                      <Lock className="w-3 h-3" /> Silinməz
-                    </span>
-                  </td>
-                </tr>
-              ))}
+                      <div className="text-[10.5px] text-[#666666]">
+                        {l.actor_email ? `${l.actor_email} · ` : ""}
+                        <b>{roleBadgeLabel(l.actor_role)}</b> · {l.ip_address}
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      <span className={`px-2 py-0.5 rounded text-[10.5px] font-semibold ${am.cls}`}>
+                        {am.label}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap font-medium text-[#1E1E1E]">{l.entity_type}</td>
+                    <td className="px-4 py-2.5 text-[#333333]">
+                      <div>{l.summary}</div>
+                      {l.field_diffs && Object.keys(l.field_diffs).length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {Object.entries(l.field_diffs).map(([k, v]: [string, any]) => (
+                            <span key={k} className="px-1.5 py-0.5 rounded bg-[#F2F2F7] border border-[#E5E7EB] text-[10px] font-mono text-[#1E1E1E]">
+                              {k}: <span className="text-red-600 line-through">{String(v?.old ?? "—")}</span> → <span className="text-emerald-700 font-bold">{String(v?.new ?? "—")}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {(!l.field_diffs || Object.keys(l.field_diffs).length === 0) && changedFields.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {changedFields.slice(0, 8).map((cf) => (
+                            <span key={cf} className="px-1.5 py-0.5 rounded bg-[#F5F5FA] border border-[#E5E7EB] text-[10px] font-mono text-[#444444]">
+                              {cf}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <SchemaTdCells schema={logsSchema} rowId={l.id} className="px-4 py-2.5" />
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#555555]" title="Verilənlər bazası triggeri ilə qorunur — dəyişdirilə və silinə bilməz">
+                        <Lock className="w-3 h-3 text-[#1E1E1E]" /> Kilidli
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -123,3 +123,29 @@ export async function financeFetch<T = any>(
 export function downloadApiFile(path: string) {
   window.open(resolveApiUrl(path), "_blank");
 }
+
+/** Fire-and-forget authenticated client-side audit tracker (table views, page views, exports). */
+export function trackAuditEvent(payload: {
+  action?: "TABLE_VIEW" | "PAGE_VIEW" | "VIEW" | "EXPORT" | "PRINT";
+  source_service?: string;
+  entity_type: string;
+  entity_ref?: string;
+  summary?: string;
+  path?: string;
+  details?: Record<string, any>;
+}) {
+  if (typeof window === "undefined") return;
+  const token = getAuthToken();
+  if (!token) return;
+  fetch(resolveApiUrl("/api/v1/admin/logs/track"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+    keepalive: true,
+  }).catch(() => {
+    // Non-blocking audit ping
+  });
+}

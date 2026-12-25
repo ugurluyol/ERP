@@ -207,6 +207,7 @@ async def _log_auth(
     action: str,
     summary: str,
     actor_name: str = "Sistem",
+    actor_email: str = "",
     actor_role: str = "system",
     entity_ref: str = "",
     path: str = "/api/v1/auth",
@@ -218,6 +219,7 @@ async def _log_auth(
             tenant_id=tenant_id or config.default_tenant_id,
             source_service="00-admin",
             actor_name=actor_name,
+            actor_email=actor_email or (entity_ref if "@" in entity_ref else ""),
             actor_role=actor_role,
             action=action,
             entity_type="Hesab & Təhlükəsizlik",
@@ -587,6 +589,7 @@ async def _issue_invite_and_email(
     target_email = (override_email or user.personal_email or user.email).strip().lower()
     base_url = config.frontend_base_url.rstrip("/")
     action_url = f"{base_url}/set-password?token={raw_token}"
+    login_url = f"{base_url}/login"
     subject, _body_text, delivery_status, delivery_error = send_password_setup_email(
         recipient_email=target_email,
         recipient_name=user.full_name,
@@ -594,6 +597,8 @@ async def _issue_invite_and_email(
         role_label=role_label,
         action_url=action_url,
         purpose=purpose,
+        login_email=user.email,
+        login_url=login_url,
     )
     # Never persist or expose the raw password-setup URL to owners/admins in outbox logs
     outbox = AdminEmailOutbox(
@@ -603,7 +608,10 @@ async def _issue_invite_and_email(
         recipient_role=role_label,
         subject=subject,
         action_url="",
-        body_text=f"Birdəfəlik şifrə linki istifadəçinin əsas e-poçt ünvanına ({target_email}) göndərildi.",
+        body_text=(
+            f"Birdəfəlik şifrə linki və login məlumatları ({user.email}) "
+            f"istifadəçinin əsas e-poçt ünvanına ({target_email}) göndərildi."
+        ),
         delivery_status=delivery_status,
         delivery_error=delivery_error,
     )
@@ -1011,6 +1019,7 @@ async def seed_auth_data(db: AsyncSession) -> None:
         "ALTER TABLE admin_auth_sessions ADD COLUMN central_access_token TEXT DEFAULT ''",
         "ALTER TABLE admin_auth_sessions ADD COLUMN central_refresh_token TEXT DEFAULT ''",
         "ALTER TABLE admin_audit_logs ADD COLUMN field_diffs JSON DEFAULT '{}'",
+        "ALTER TABLE admin_audit_logs ADD COLUMN actor_email VARCHAR(180) DEFAULT ''",
         "ALTER TABLE admin_roles ADD COLUMN can_view_trips_readonly BOOLEAN DEFAULT FALSE",
         "ALTER TABLE admin_roles ADD COLUMN allowed_sections JSON DEFAULT '{}'",
         "ALTER TABLE admin_roles ADD COLUMN permissions_json JSON DEFAULT '[]'",
@@ -2522,6 +2531,8 @@ async def internal_resolve_entitlement(
     return {
         "uid": getattr(user, "central_account_uid", "") or user.id,
         "email": user.email,
+        "full_name": user.full_name,
+        "role_code": user.role_code,
         "tenant_id": user.tenant_id,
         "roles": roles,
         "metadata": effective_meta,
