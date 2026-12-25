@@ -936,6 +936,7 @@ export function AccountManagementView({
           categories={permissionCategories}
           catalog={permissionsCatalog}
           canAssignAdmins={Boolean(isOwnerOrSuper || currentUser?.permissions?.can_assign_admins)}
+          isSuperAdmin={currentUser?.role_code === "super_admin"}
           onReload={loadAll}
           onNotify={onNotify}
         />

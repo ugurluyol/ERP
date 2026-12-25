@@ -2,9 +2,12 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  Building2,
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
+  Globe,
   Plus,
   Save,
   Search,
@@ -246,6 +249,7 @@ export function RolesAndPermissionsPanel({
   categories,
   catalog,
   canAssignAdmins,
+  isSuperAdmin = false,
   onReload,
   onNotify,
 }: {
@@ -253,6 +257,7 @@ export function RolesAndPermissionsPanel({
   categories: PermissionCategory[];
   catalog: AtomicPermission[];
   canAssignAdmins: boolean;
+  isSuperAdmin?: boolean;
   onReload: () => Promise<void>;
   onNotify: (msg: string) => void;
 }) {
@@ -291,7 +296,19 @@ export function RolesAndPermissionsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRole?.id]);
 
-  const isLockedRole = activeRole?.code === "super_admin" || activeRole?.code === "owner";
+  const isCoreLockedRole = activeRole?.code === "super_admin" || activeRole?.code === "owner";
+  const isGlobalReadOnly = Boolean(activeRole?.is_global) && !isSuperAdmin;
+  const isLockedRole = isCoreLockedRole || isGlobalReadOnly;
+
+  const openCloneAsCompanyRole = (r: any) => {
+    const baseCode = `${r.code || "role"}_custom`.slice(0, 44);
+    setNewCode(baseCode);
+    setNewName(`${r.name || "Rol"} (Şirkət)`);
+    setNewDesc(r.description || "");
+    const perms = Array.isArray(r.permissions_json) ? r.permissions_json : ["email.inbox.use"];
+    setNewPerms(perms.length > 0 ? perms : ["email.inbox.use"]);
+    setShowNewModal(true);
+  };
 
   const handleSaveRole = async () => {
     if (!activeRole || isLockedRole) return;
@@ -396,6 +413,25 @@ export function RolesAndPermissionsPanel({
                     <span className="truncate">{r.name}</span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {r.is_global ? (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold inline-flex items-center gap-0.5 ${
+                          active ? "bg-white/15 text-[#DDF32C]" : "bg-[#EAEAF2] text-[#333333]"
+                        }`}
+                        title="UYOL Əsas Admin Paneli tərəfindən idarə olunan Qlobal Rol"
+                      >
+                        <Globe className="w-2.5 h-2.5" /> Qlobal
+                      </span>
+                    ) : (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold inline-flex items-center gap-0.5 ${
+                          active ? "bg-emerald-400/20 text-emerald-200" : "bg-emerald-50 text-emerald-800"
+                        }`}
+                        title="Yalnız sizin şirkətə məxsus Xüsusi Rol"
+                      >
+                        <Building2 className="w-2.5 h-2.5" /> Şirkət
+                      </span>
+                    )}
                     {r.code === "company_admin" && (
                       <span className="px-1.5 py-0.5 rounded bg-[#DDF32C] text-[#1E1E1E] text-[9.5px] font-bold">
                         Çoxlu Admin
@@ -432,6 +468,15 @@ export function RolesAndPermissionsPanel({
                   <code className="px-2 py-0.5 rounded bg-[#F2F2F7] text-[11px] text-[#555555]">
                     {activeRole.code}
                   </code>
+                  {activeRole.is_global ? (
+                    <span className="px-2 py-0.5 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-bold inline-flex items-center gap-1">
+                      <Globe className="w-3 h-3" /> Qlobal Şablon
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-bold inline-flex items-center gap-1">
+                      <Building2 className="w-3 h-3" /> Şirkət Rolu
+                    </span>
+                  )}
                   {activeRole.code === "company_admin" && (
                     <span className="px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
                       Birdən çox istifadəçiyə təyin edilə bilər
@@ -453,16 +498,30 @@ export function RolesAndPermissionsPanel({
                       className="uyol-input px-3 py-1.5 text-[12px]"
                     />
                   </div>
-                ) : (
+                ) : isCoreLockedRole ? (
                   <p className="text-[12px] text-[#555555]">
                     Bu əsas sistem roludur — bütün icazələr avtomatik aktivdir və dəyişdirilə bilməz.
+                  </p>
+                ) : (
+                  <p className="text-[12px] text-[#555555]">
+                    Bu qlobal rol UYOL Əsas Admin Panelindən bütün şirkətlər üçün təqdim olunur. Öz şirkətiniz üçün fərdiləşdirmək istəyirsinizsə, sağdakı düymə ilə <b>Şirkət Kopyası</b> yaradın.
                   </p>
                 )}
               </div>
 
+              {isGlobalReadOnly && !isCoreLockedRole && (
+                <button
+                  type="button"
+                  onClick={() => openCloneAsCompanyRole(activeRole)}
+                  className="uyol-btn-primary px-3.5 py-2 text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Copy className="w-3.5 h-3.5" /> Şirkət Kopyası Yarat
+                </button>
+              )}
+
               {!isLockedRole && (
                 <div className="flex items-center gap-2">
-                  {!activeRole.is_system && (
+                  {!activeRole.is_system && !activeRole.is_global && (
                     <button
                       type="button"
                       onClick={() => handleDeleteRole(activeRole)}
@@ -486,7 +545,7 @@ export function RolesAndPermissionsPanel({
             <PermissionChecklistEditor
               categories={categories}
               catalog={catalog}
-              selectedKeys={isLockedRole ? catalog.map((p) => p.key) : draftPerms}
+              selectedKeys={isCoreLockedRole ? catalog.map((p) => p.key) : draftPerms}
               onChange={setDraftPerms}
               disabled={isLockedRole}
               hideAdminCategory={!canAssignAdmins}

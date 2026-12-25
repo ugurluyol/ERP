@@ -59,6 +59,10 @@ from app.models import (
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth: Login, Logout, Dəvət Linkləri, Rollar & Hesablar"])
 
+# Dedicated tenant_id sentinel for platform-wide Global Roles managed by admin.uyol.app.
+# Company-specific custom roles ALWAYS use `tenant_id = actor.tenant_id` and are strictly isolated.
+GLOBAL_ROLE_TENANT_ID = "__global__"
+
 ALL_ERP_SERVICES = [
     {
         "id": s["id"],
@@ -227,12 +231,24 @@ async def _log_auth(
 
 
 async def _get_role(db: AsyncSession, tenant_id: str, role_code: str) -> AdminRole | None:
+    """
+    Role resolution priority:
+      1. Company-specific custom role (`tenant_id == user.tenant_id`)
+      2. Platform-wide Global Role (`tenant_id == "__global__"`)
+      3. Legacy fallback (`tenant_id == config.default_tenant_id`)
+    """
     role = (
         await db.execute(
             select(AdminRole).where(AdminRole.tenant_id == tenant_id, AdminRole.code == role_code)
         )
     ).scalar_one_or_none()
     if role is None:
+        role = (
+            await db.execute(
+                select(AdminRole).where(AdminRole.tenant_id == GLOBAL_ROLE_TENANT_ID, AdminRole.code == role_code)
+            )
+        ).scalar_one_or_none()
+    if role is None and tenant_id != config.default_tenant_id:
         role = (
             await db.execute(
                 select(AdminRole).where(AdminRole.tenant_id == config.default_tenant_id, AdminRole.code == role_code)
@@ -247,11 +263,15 @@ def _serialize_role(r: AdminRole) -> dict[str, Any]:
         effective_perms = sanitize_permission_keys(raw_perms)
     else:
         effective_perms = list(DEFAULT_ROLE_PERMISSIONS.get(r.code, []))
+    is_global = r.tenant_id == GLOBAL_ROLE_TENANT_ID
     return {
         "id": r.id,
         "code": r.code,
         "name": r.name,
         "description": r.description,
+        "scope": "global" if is_global else "company",
+        "is_global": is_global,
+        "tenant_id": r.tenant_id,
         "allowed_services": r.allowed_services or [],
         "allowed_sections": getattr(r, "allowed_sections", None) or {},
         "permissions_json": effective_perms,
@@ -1005,67 +1025,90 @@ async def seed_auth_data(db: AsyncSession) -> None:
             await db.rollback()
 
     tid = config.default_tenant_id
-    has_roles = (await db.execute(select(AdminRole.id).where(AdminRole.tenant_id == tid))).first()
+    gid = GLOBAL_ROLE_TENANT_ID
+
+    # Migrate legacy system roles (previously seeded under `config.default_tenant_id`) to GLOBAL_ROLE_TENANT_ID
+    legacy_sys_roles = (
+        await db.execute(
+            select(AdminRole).where(AdminRole.tenant_id == tid, AdminRole.is_system == True)  # noqa: E712
+        )
+    ).scalars().all()
+    if legacy_sys_roles:
+        existing_global_codes = {
+            r[0]
+            for r in (
+                await db.execute(select(AdminRole.code).where(AdminRole.tenant_id == gid))
+            ).all()
+        }
+        for lr in legacy_sys_roles:
+            if lr.code in existing_global_codes:
+                await db.delete(lr)
+            else:
+                lr.tenant_id = gid
+                existing_global_codes.add(lr.code)
+        await db.flush()
+
+    has_roles = (await db.execute(select(AdminRole.id).where(AdminRole.tenant_id == gid))).first()
     if not has_roles:
         roles = [
             AdminRole(
-                tenant_id=tid, code="super_admin", name="Platforma Baş Admini (Super Admin)",
+                tenant_id=gid, code="super_admin", name="Platforma Baş Admini (Super Admin)",
                 description="Əsas admin paneli: yeni şirkət sahibkarı hesabları yaradır və bütün platformanı idarə edir.",
                 allowed_services=list(ALL_SERVICE_IDS),
                 can_manage_owners=True, can_manage_employees=True, can_manage_roles=True,
                 can_view_audit_logs=True, can_export_data=True, can_manage_schema=True, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="owner", name="Şirkət Sahibkarı (Owner)",
+                tenant_id=gid, code="owner", name="Şirkət Sahibkarı (Owner)",
                 description="Şirkətinin bütün modullarına tam icazə; əməkdaş hesabları yaradır və rolları təyin edir.",
                 allowed_services=list(ALL_SERVICE_IDS),
                 can_manage_owners=False, can_manage_employees=True, can_manage_roles=True,
                 can_view_audit_logs=True, can_export_data=True, can_manage_schema=True, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="manager", name="Əməliyyat Meneceri",
+                tenant_id=gid, code="manager", name="Əməliyyat Meneceri",
                 description="Lojistika, Tapşırıqlar, CRM, Hüquq və Statistika idarəetməsi.",
                 allowed_services=["logistics", "tasks", "crm", "legal", "analytics"],
                 can_manage_employees=False, can_export_data=True, can_manage_schema=True, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="dispatcher", name="Dispetçer",
+                tenant_id=gid, code="dispatcher", name="Dispetçer",
                 description="Daşımalar, TIR parkı, əlavə xərclər, tapşırıqlar və komanda çatı.",
                 allowed_services=["logistics", "tasks"],
                 can_export_data=True, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="accountant", name="Baş Mühasib / Maliyyəçi",
+                tenant_id=gid, code="accountant", name="Baş Mühasib / Maliyyəçi",
                 description="Maliyyə (1C), fakturalar, e-Qaimə, bank/kassa və statistika.",
                 allowed_services=["finance", "tasks", "analytics"],
                 can_export_data=True, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="hr_manager", name="HR Menecer",
+                tenant_id=gid, code="hr_manager", name="HR Menecer",
                 description="İnsan Resursları, sürücü sənədləri, əməkhaqqı, ad günləri və komanda çatı.",
                 allowed_services=["hr", "tasks", "analytics"],
                 can_export_data=True, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="sales_crm", name="Satış & CRM Meneceri",
+                tenant_id=gid, code="sales_crm", name="Satış & CRM Meneceri",
                 description="CRM, müştəri bazası, qiymət təklifləri, sosial media inbox və tapşırıqlar.",
                 allowed_services=["crm", "tasks", "analytics"],
                 can_export_data=True, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="legal_broker", name="Hüquqşünas & Gömrük Brokeri",
+                tenant_id=gid, code="legal_broker", name="Hüquqşünas & Gömrük Brokeri",
                 description="Hüquq & Gömrük (DGK), sənəd arxivi, şablonlar, CMR iddialar və tapşırıqlar.",
                 allowed_services=["legal", "logistics", "tasks"],
                 can_export_data=True, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="warehouse", name="Anbar (WMS) Operatoru",
+                tenant_id=gid, code="warehouse", name="Anbar (WMS) Operatoru",
                 description="Anbar qəbulu, stok izləmə və tapşırıqlar.",
                 allowed_services=["logistics", "tasks"],
                 can_export_data=False, is_system=True,
             ),
             AdminRole(
-                tenant_id=tid, code="viewer", name="Müşahidəçi (Yalnız Baxış)",
+                tenant_id=gid, code="viewer", name="Müşahidəçi (Yalnız Baxış)",
                 description="Yalnız statistika və əməliyyatlara baxış.",
                 allowed_services=["analytics", "tasks"],
                 can_export_data=False, is_system=True,
@@ -1075,12 +1118,12 @@ async def seed_auth_data(db: AsyncSession) -> None:
         await db.flush()
 
     # Ensure new Multi-Admin (`company_admin`) and `marketing_web` roles exist & backfill `permissions_json`
-    existing_roles = (await db.execute(select(AdminRole).where(AdminRole.tenant_id == tid))).scalars().all()
+    existing_roles = (await db.execute(select(AdminRole).where(AdminRole.tenant_id == gid))).scalars().all()
     existing_codes = {r.code for r in existing_roles}
     if "company_admin" not in existing_codes:
         ca_perms = list(DEFAULT_ROLE_PERMISSIONS["company_admin"])
         ca_role = AdminRole(
-            tenant_id=tid,
+            tenant_id=gid,
             code="company_admin",
             name="Admin (Şirkət Admini)",
             description="Birdən çox əməkdaşa təyin edilə bilən Şirkət Admini: hesablar, rollar, icazələr və əməliyyat idarəetməsi (Balans ayrıca icazə ilə).",
@@ -1099,7 +1142,7 @@ async def seed_auth_data(db: AsyncSession) -> None:
     if "marketing_web" not in existing_codes:
         mw_perms = list(DEFAULT_ROLE_PERMISSIONS["marketing_web"])
         mw_role = AdminRole(
-            tenant_id=tid,
+            tenant_id=gid,
             code="marketing_web",
             name="Marketinq & Web Meneceri",
             description="Landing page studiyası, sosial media inbox, kampaniyalar və müraciətlər.",
@@ -3742,17 +3785,32 @@ async def get_permissions_catalog(auth=Depends(get_current_auth)):
 
 @router.get("/roles")
 async def list_roles(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    """
+    Returns roles visible to the logged-in user's company:
+      1. All platform-wide Global Roles (`tenant_id == "__global__"`) usable by every company.
+      2. This company's own Custom Roles (`tenant_id == actor.tenant_id`).
+    NEVER returns another company's custom roles.
+    """
     actor, actor_role, actor_sess = auth
     rows = (
         await db.execute(
             select(AdminRole)
-            .where(AdminRole.tenant_id == config.default_tenant_id)
+            .where(AdminRole.tenant_id.in_([GLOBAL_ROLE_TENANT_ID, actor.tenant_id]))
             .order_by(desc(AdminRole.is_system), AdminRole.created_at)
         )
     ).scalars().all()
+    # Sort: Global system roles -> Global custom roles (created in admin.uyol.app) -> Company custom roles
+    rows_sorted = sorted(
+        rows,
+        key=lambda r: (
+            0 if r.tenant_id == GLOBAL_ROLE_TENANT_ID else 1,
+            0 if r.is_system else 1,
+            r.created_at.timestamp() if r.created_at else 0,
+        ),
+    )
     assignable_services, _ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
     return {
-        "roles": [_serialize_role(r) for r in rows],
+        "roles": [_serialize_role(r) for r in rows_sorted],
         "all_services": ALL_ERP_SERVICES,
         "assignable_services": assignable_services,
         "permission_categories": PERMISSION_CATEGORIES,
@@ -3762,6 +3820,7 @@ async def list_roles(auth=Depends(get_current_auth), db: AsyncSession = Depends(
 
 @router.post("/roles")
 async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    """Creates a company-scoped Custom Role (`tenant_id = actor.tenant_id`), isolated to this company."""
     actor, actor_role, actor_sess = auth
     if not (
         actor.role_code in ("super_admin", "owner")
@@ -3770,13 +3829,18 @@ async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), d
     ):
         raise HTTPException(status_code=403, detail="Rol yaratmaq üçün icazəniz yoxdur.")
     code = re.sub(r"[^a-z0-9_]+", "_", body.code.strip().lower()).strip("_")
+    if len(code) < 2:
+        raise HTTPException(status_code=422, detail="Rol kodu ən az 2 latın simvolu/rəqəmdən ibarət olmalıdır.")
     dup = (
         await db.execute(
-            select(AdminRole.id).where(AdminRole.tenant_id == config.default_tenant_id, AdminRole.code == code)
+            select(AdminRole.id).where(
+                AdminRole.tenant_id.in_([GLOBAL_ROLE_TENANT_ID, actor.tenant_id]),
+                AdminRole.code == code,
+            )
         )
     ).first()
     if dup:
-        raise HTTPException(status_code=409, detail="Bu rol kodu artıq mövcuddur.")
+        raise HTTPException(status_code=409, detail="Bu rol kodu qlobal və ya şirkət rolları arasında artıq mövcuddur.")
     _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
     clean_perms = sanitize_permission_keys(body.permissions_json)
     can_assign_admins = actor.role_code in ("super_admin", "owner") or user_has_action_permission(
@@ -3791,7 +3855,7 @@ async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), d
         allowed_svcs = ["admin", *allowed_svcs]
 
     r = AdminRole(
-        tenant_id=config.default_tenant_id,
+        tenant_id=actor.tenant_id,
         code=code,
         name=body.name.strip(),
         description=body.description.strip(),
@@ -3831,6 +3895,13 @@ async def update_role(
         raise HTTPException(status_code=404, detail="Rol tapılmadı.")
     if r.code in ("super_admin", "owner") and actor.role_code != "super_admin":
         raise HTTPException(status_code=403, detail="Super Admin / Sahibkar rolunu dəyişmək olmaz.")
+    if r.tenant_id == GLOBAL_ROLE_TENANT_ID and actor.role_code != "super_admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Qlobal rolları yalnız UYOL Əsas Admin Paneli dəyişə bilər. Öz şirkətiniz üçün bu roldan kopya yarada bilərsiniz.",
+        )
+    if r.tenant_id != GLOBAL_ROLE_TENANT_ID and r.tenant_id != actor.tenant_id and actor.role_code != "super_admin":
+        raise HTTPException(status_code=403, detail="Başqa şirkətin rolunu redaktə etmək qadağandır.")
     _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
     can_assign_admins = actor.role_code in ("super_admin", "owner") or user_has_action_permission(
         actor, actor_role, "admin.admins.assign"
@@ -3892,13 +3963,21 @@ async def update_role(
 @router.delete("/roles/{role_id}")
 async def delete_role(role_id: str, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
     actor, actor_role, _ = auth
-    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_roles)):
+    if not (
+        actor.role_code in ("super_admin", "owner")
+        or (actor_role and actor_role.can_manage_roles)
+        or user_has_action_permission(actor, actor_role, "admin.roles.delete")
+    ):
         raise HTTPException(status_code=403, detail="İcazə yoxdur.")
     r = (await db.execute(select(AdminRole).where(AdminRole.id == role_id))).scalar_one_or_none()
     if not r:
         raise HTTPException(status_code=404, detail="Rol tapılmadı.")
     if r.is_system:
         raise HTTPException(status_code=400, detail="Sistem rollarını silmək olmaz.")
+    if r.tenant_id == GLOBAL_ROLE_TENANT_ID and actor.role_code != "super_admin":
+        raise HTTPException(status_code=403, detail="Qlobal rolları yalnız UYOL Əsas Admin Paneli silə bilər.")
+    if r.tenant_id != GLOBAL_ROLE_TENANT_ID and r.tenant_id != actor.tenant_id and actor.role_code != "super_admin":
+        raise HTTPException(status_code=403, detail="Başqa şirkətin rolunu silmək qadağandır.")
     await db.delete(r)
     await db.commit()
     return {"deleted": True}
