@@ -28,6 +28,12 @@ import { apiFetch } from "@/lib/api";
 import { triggerNotificationsRefresh } from "@/components/NotificationsCenter";
 import { SecurityMfaPanel } from "@/admin/SecurityMfaPanel";
 import {
+  PermissionChecklistEditor,
+  RolesAndPermissionsPanel,
+  type AtomicPermission,
+  type PermissionCategory,
+} from "@/admin/RolesAndPermissionsPanel";
+import {
   ServiceSectionPermissionsEditor,
   getSectionsForService,
 } from "@/admin/ServiceSectionPermissionsEditor";
@@ -55,6 +61,8 @@ export function AccountManagementView({
   );
   const [accounts, setAccounts] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
+  const [permissionCategories, setPermissionCategories] = useState<PermissionCategory[]>([]);
+  const [permissionsCatalog, setPermissionsCatalog] = useState<AtomicPermission[]>([]);
   const [allServices, setAllServices] = useState<any[]>([]);
   const [assignableServices, setAssignableServices] = useState<any[]>([]);
   const [outbox, setOutbox] = useState<any[]>([]);
@@ -85,6 +93,7 @@ export function AccountManagementView({
   const [empPhone, setEmpPhone] = useState("+994 ");
   const [empDept, setEmpDept] = useState("Əməliyyat");
   const [empPos, setEmpPos] = useState("");
+  const [empRoleCode, setEmpRoleCode] = useState("dispatcher");
   const [empServices, setEmpServices] = useState<string[]>(["email"]);
   const [empSectionOverrides, setEmpSectionOverrides] = useState<Record<string, string[]>>({});
   const [creatingEmp, setCreatingEmp] = useState(false);
@@ -101,8 +110,10 @@ export function AccountManagementView({
   const [otpSubmitting, setOtpSubmitting] = useState(false);
   const [otpError, setOtpError] = useState<string | null>(null);
 
-  // Edit Employee Services & Sections Modal (only owner's active services, excluding admin, email mandatory)
+  // Edit Employee Role & Granular Permissions Modal
   const [editSvcTarget, setEditSvcTarget] = useState<any | null>(null);
+  const [editRoleCode, setEditRoleCode] = useState<string>("dispatcher");
+  const [editEffectivePerms, setEditEffectivePerms] = useState<string[]>([]);
   const [editSvcSelection, setEditSvcSelection] = useState<string[]>(["email"]);
   const [editSvcSections, setEditSvcSections] = useState<Record<string, string[]>>({});
 
@@ -159,6 +170,8 @@ export function AccountManagementView({
           );
         }
         setRoles(roleRes.roles || []);
+        setPermissionCategories(roleRes.permission_categories || []);
+        setPermissionsCatalog(roleRes.permissions_catalog || []);
         setOutbox(outRes.emails || []);
         setSmtpConfigured(Boolean(outRes.smtp_configured));
       }
@@ -228,8 +241,8 @@ export function AccountManagementView({
           phone: empPhone,
           department: empDept,
           position: empPos,
-          role_code: "employee",
-          custom_allowed_services: selectedWithEmail,
+          role_code: empRoleCode || "dispatcher",
+          custom_allowed_services: selectedWithEmail.length > 1 ? selectedWithEmail : [],
           custom_allowed_sections: empSectionOverrides,
         }),
       });
@@ -239,6 +252,7 @@ export function AccountManagementView({
       setEmpPersonalEmail("");
       setEmpPhone("+994 ");
       setEmpPos("");
+      setEmpRoleCode("dispatcher");
       setEmpServices(["email"]);
       setEmpSectionOverrides({});
       await loadAll();
@@ -305,22 +319,47 @@ export function AccountManagementView({
     }
   };
 
+  const handleAssignUserRole = async (acc: any, nextRoleCode: string) => {
+    try {
+      await apiFetch(`/api/v1/auth/accounts/${acc.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          role_code: nextRoleCode,
+          extra_permissions: [],
+          revoked_permissions: [],
+        }),
+      });
+      await loadAll();
+      const rName = roles.find((r) => r.code === nextRoleCode)?.name || nextRoleCode;
+      onNotify(`${acc.full_name} üçün rol yeniləndi: ${rName}`);
+    } catch (e: any) {
+      onNotify(`Xəta: ${e?.message}`);
+    }
+  };
+
   const handleSaveEmployeeServices = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editSvcTarget) return;
     try {
-      const nextSvcs = Array.from(new Set(["email", ...editSvcSelection.filter((s) => s !== "admin")]));
+      const selectedRoleObj = roles.find((r) => r.code === editRoleCode);
+      const roleBaseSet = new Set<string>(selectedRoleObj?.permissions_json || []);
+      const desiredSet = new Set<string>(editEffectivePerms);
+      const extra_permissions = editEffectivePerms.filter((k) => !roleBaseSet.has(k));
+      const revoked_permissions = Array.from(roleBaseSet).filter((k) => !desiredSet.has(k));
+
       await apiFetch(`/api/v1/auth/accounts/${editSvcTarget.id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          custom_allowed_services: nextSvcs,
+          role_code: editRoleCode,
+          extra_permissions,
+          revoked_permissions,
           custom_allowed_sections: editSvcSections,
         }),
       });
       setEditSvcTarget(null);
       setEditSvcSections({});
       await loadAll();
-      onNotify(`${editSvcTarget.full_name} üçün servis və bölmə icazələri yeniləndi.`);
+      onNotify(`${editSvcTarget.full_name} üçün rol və ${editEffectivePerms.length} atomar icazə yadda saxlanıldı.`);
     } catch (e: any) {
       onNotify(`Xəta: ${e?.message}`);
     }
@@ -706,42 +745,50 @@ export function AccountManagementView({
                         </span>
                       ) : (
                         <div className="space-y-1.5">
-                          <div className="font-semibold text-[#1E1E1E] text-[12px]">
-                            {acc.position || acc.role_name || "Əməkdaş"}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1">
-                            {(acc.allowed_services || []).map((sid: string) => {
-                              const found = allServices.find((s) => s.id === sid);
-                              const totalSecs = found ? getSectionsForService(found).length : 0;
-                              const customList = acc.custom_allowed_sections?.[sid];
-                              const isRestricted =
-                                Array.isArray(customList) && totalSecs > 0 && customList.length < totalSecs;
-                              return (
-                                <span
-                                  key={sid}
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                                    sid === "email"
-                                      ? "bg-[#DDF32C]/40 text-[#1E1E1E] font-semibold"
-                                      : isRestricted
-                                        ? "bg-amber-100 text-amber-950 font-semibold"
-                                        : "bg-[#EFEFF5] text-[#444444]"
-                                  }`}
-                                  title={
-                                    isRestricted
-                                      ? `Məhdud bölmələr: ${customList.length}/${totalSecs}`
-                                      : "Bütün bölmələr açıqdır"
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <select
+                              value={acc.role_code || "dispatcher"}
+                              disabled={acc.status === "deleted"}
+                              onChange={(e) => handleAssignUserRole(acc, e.target.value)}
+                              className="uyol-input px-2 py-1 text-[11.5px] font-semibold max-w-[210px] cursor-pointer"
+                              title="İstifadəçiyə rol təyin et (Admin, Mühasib, Hüquqşünas və s.)"
+                            >
+                              {roles
+                                .filter((r) => {
+                                  if (r.code === "super_admin" || r.code === "owner") return false;
+                                  if (r.is_admin_role && !currentUser?.permissions?.can_assign_admins && !isOwnerOrSuper) {
+                                    return r.code === acc.role_code;
                                   }
-                                >
-                                  {found?.shortName || sid}
-                                  {isRestricted ? ` (${customList.length}/${totalSecs})` : ""}
-                                </span>
-                              );
-                            })}
+                                  return true;
+                                })
+                                .map((r) => (
+                                  <option key={r.code} value={r.code}>
+                                    {r.name}
+                                  </option>
+                                ))}
+                            </select>
+                            {acc.is_admin && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#DDF32C] text-[#1E1E1E] text-[9.5px] font-bold">
+                                Admin
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-[#EFEFF5] text-[#333333] text-[10.5px] font-semibold">
+                              {(acc.action_permissions || []).length} atomar icazə
+                            </span>
+                            {(acc.extra_permissions?.length > 0 || acc.revoked_permissions?.length > 0) && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">
+                                Fərdi (+{acc.extra_permissions?.length || 0} / -{acc.revoked_permissions?.length || 0})
+                              </span>
+                            )}
                             {acc.status !== "deleted" && (
                               <button
                                 type="button"
                                 onClick={() => {
                                   setEditSvcTarget(acc);
+                                  setEditRoleCode(acc.role_code || "dispatcher");
+                                  setEditEffectivePerms(Array.isArray(acc.action_permissions) ? acc.action_permissions : []);
                                   const existing = (acc.custom_allowed_services?.length
                                     ? acc.custom_allowed_services
                                     : acc.allowed_services || []
@@ -749,10 +796,10 @@ export function AccountManagementView({
                                   setEditSvcSelection(Array.from(new Set(["email", ...existing])));
                                   setEditSvcSections({ ...(acc.custom_allowed_sections || {}) });
                                 }}
-                                className="px-1.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-semibold cursor-pointer hover:opacity-90"
-                                title="Əməkdaşın servis və bölmə icazələrini redaktə et"
+                                className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-semibold cursor-pointer hover:opacity-90"
+                                title="Əməkdaşın rol və fərdi icazələrini tənzimlə"
                               >
-                                Dəyiş
+                                İcazələri Tənzimlə
                               </button>
                             )}
                           </div>
@@ -882,102 +929,16 @@ export function AccountManagementView({
         </div>
       )}
 
-      {/* TAB 2: ROLES & SERVICE PERMISSIONS MATRIX */}
+      {/* TAB 2: GRANULAR ROLES & ATOMIC PERMISSIONS STUDIO */}
       {tab === "roles" && canManageEmployees && (
-        <div className="space-y-4">
-          <div className="uyol-card overflow-x-auto">
-            <table className="w-full text-left text-[12px]">
-              <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
-                <tr>
-                  <th className="px-4 py-3">Rol</th>
-                  {assignableServices.map((s) => (
-                    <th key={s.id} className="px-2.5 py-3 text-center whitespace-nowrap">
-                      {s.shortName || s.id}
-                      {s.mandatory ? " *" : ""}
-                    </th>
-                  ))}
-                  <th className="px-3 py-3 text-center whitespace-nowrap" title="Reyslərə yalnız baxış (redaktə qadağan)">
-                    👁 Yalnız baxış
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECECF2]">
-                {roles.map((r) => (
-                  <tr key={r.id}>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-[#1E1E1E]">{r.name}</div>
-                      <div className="text-[11px] text-[#555555]">{r.description}</div>
-                    </td>
-                    {assignableServices.map((s) => {
-                      const isMandatory = Boolean(s.mandatory || s.id === "email");
-                      const has = isMandatory || (r.allowed_services || []).includes(s.id);
-                      const locked = isMandatory || r.code === "super_admin" || r.code === "owner";
-                      return (
-                        <td key={s.id} className="px-2.5 py-3 text-center">
-                          <button
-                            disabled={locked}
-                            onClick={() => toggleRoleService(r, s.id)}
-                            className={`w-6 h-6 rounded-[6px] inline-flex items-center justify-center cursor-pointer disabled:opacity-70 ${
-                              has ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-[#EFEFF5] text-[#999999]"
-                            }`}
-                            title={isMandatory ? "E-mail hər kəs üçün məcburidir" : undefined}
-                          >
-                            {has && <Check className="w-3.5 h-3.5" />}
-                          </button>
-                        </td>
-                      );
-                    })}
-                    <td className="px-3 py-3 text-center">
-                      <button
-                        disabled={r.code === "super_admin" || r.code === "owner"}
-                        onClick={() => toggleRoleTripRo(r)}
-                        className={`px-2 py-1 rounded-[6px] text-[10.5px] font-bold cursor-pointer disabled:opacity-50 ${
-                          r.can_view_trips_readonly ? "bg-amber-100 text-amber-900 border border-amber-300" : "bg-[#EFEFF5] text-[#777]"
-                        }`}
-                      >
-                        {r.can_view_trips_readonly ? "Yalnız baxış" : "Tam"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <form onSubmit={handleCreateRole} className="uyol-card p-4 space-y-3 text-[12px]">
-            <div className="font-semibold text-[#1E1E1E]">+ Yeni Xüsusi Rol Yarat</div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <input value={newRoleCode} onChange={(e) => setNewRoleCode(e.target.value)} placeholder="Rol kodu (məs: auditor)" className="uyol-input px-3 py-2" required />
-              <input value={newRoleName} onChange={(e) => setNewRoleName(e.target.value)} placeholder="Rol adı (məs: Daxili Auditor)" className="uyol-input px-3 py-2" required />
-              <input value={newRoleDesc} onChange={(e) => setNewRoleDesc(e.target.value)} placeholder="Təsvir..." className="uyol-input px-3 py-2" />
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {assignableServices.map((s) => {
-                const isMandatory = Boolean(s.mandatory || s.id === "email");
-                const on = isMandatory || newRoleServices.includes(s.id);
-                return (
-                  <button
-                    type="button"
-                    key={s.id}
-                    disabled={isMandatory}
-                    onClick={() =>
-                      setNewRoleServices((prev) => (on ? prev.filter((x) => x !== s.id) : [...prev, s.id]))
-                    }
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer disabled:cursor-default ${
-                      on ? "bg-[#1E1E1E] text-[#DDF32C]" : "bg-[#F2F2F7] text-[#555555]"
-                    }`}
-                  >
-                    {s.shortName || s.label}
-                    {isMandatory ? " (Məcburi ✓)" : ""}
-                  </button>
-                );
-              })}
-            </div>
-            <button type="submit" className="uyol-btn-primary px-4 py-2 cursor-pointer">
-              Rolu Yaradın
-            </button>
-          </form>
-        </div>
+        <RolesAndPermissionsPanel
+          roles={roles}
+          categories={permissionCategories}
+          catalog={permissionsCatalog}
+          canAssignAdmins={Boolean(isOwnerOrSuper || currentUser?.permissions?.can_assign_admins)}
+          onReload={loadAll}
+          onNotify={onNotify}
+        />
       )}
 
       {/* TAB 3: EMAIL OUTBOX (Audit Log Only — NO secret password links shown!) */}
@@ -1279,13 +1240,30 @@ export function AccountManagementView({
                 <input value={empDept} onChange={(e) => setEmpDept(e.target.value)} placeholder="Şöbə (məs: Əməliyyat)" className="uyol-input px-3 py-2" />
                 <input value={empPos} onChange={(e) => setEmpPos(e.target.value)} placeholder="Vəzifə (məs: Dispetçer, Mühasib) *" className="uyol-input px-3 py-2" required />
               </div>
-              <ServiceSectionPermissionsEditor
-                assignableServices={assignableServices}
-                selectedServices={empServices}
-                onChangeServices={setEmpServices}
-                sectionOverrides={empSectionOverrides}
-                onChangeSectionOverrides={setEmpSectionOverrides}
-              />
+              <div>
+                <label className="block text-[11px] font-semibold text-[#555555] mb-1">
+                  Təyin ediləcək Rol (icazələr avtomatik bu roldan gəlir):
+                </label>
+                <select
+                  value={empRoleCode}
+                  onChange={(e) => setEmpRoleCode(e.target.value)}
+                  className="uyol-input w-full px-3 py-2 text-[12.5px] font-semibold"
+                >
+                  {roles
+                    .filter((r) => {
+                      if (r.code === "super_admin" || r.code === "owner") return false;
+                      if (r.is_admin_role && !currentUser?.permissions?.can_assign_admins && !isOwnerOrSuper) {
+                        return false;
+                      }
+                      return true;
+                    })
+                    .map((r) => (
+                      <option key={r.code} value={r.code}>
+                        {r.name} ({r.permission_count || r.permissions_json?.length || 0} icazə)
+                      </option>
+                    ))}
+                </select>
+              </div>
               <button
                 type="submit"
                 disabled={creatingEmp}
@@ -1367,27 +1345,61 @@ export function AccountManagementView({
         </div>
       )}
 
-      {/* MODAL: EDIT EXISTING EMPLOYEE SERVICES & SECTIONS (ONLY OWNER'S ACTIVE SERVICES) */}
+      {/* MODAL: EDIT EXISTING EMPLOYEE ROLE & GRANULAR PERMISSIONS */}
       {editSvcTarget && (
         <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveEmployeeServices} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden">
+          <form onSubmit={handleSaveEmployeeServices} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between shrink-0">
-              <h4 className="text-[14px] font-semibold">Servis &amp; Bölmə İcazələri: {editSvcTarget.full_name}</h4>
+              <h4 className="text-[14.5px] font-semibold">Rol &amp; Fərdi İcazələr: {editSvcTarget.full_name}</h4>
               <button type="button" onClick={() => setEditSvcTarget(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-4 text-[12.5px] overflow-y-auto">
-              <p className="text-[11.5px] text-[#555555]">
-                Yalnız sizin biznesinizdə aktiv olan servisləri seçə və hər servisin bölmələrinə ayrıca icazə verə bilərsiniz. <b>E-mail</b> bütün əməkdaşlar üçün məcburidir; <b>Admin</b> yalnız sahibkar üçündür.
-              </p>
-              <ServiceSectionPermissionsEditor
-                assignableServices={assignableServices}
-                selectedServices={editSvcSelection}
-                onChangeServices={setEditSvcSelection}
-                sectionOverrides={editSvcSections}
-                onChangeSectionOverrides={setEditSvcSections}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#555555] mb-1">Əsas Rol</label>
+                  <select
+                    value={editRoleCode}
+                    onChange={(e) => {
+                      const nextCode = e.target.value;
+                      setEditRoleCode(nextCode);
+                      const roleObj = roles.find((r) => r.code === nextCode);
+                      if (roleObj && Array.isArray(roleObj.permissions_json)) {
+                        setEditEffectivePerms(roleObj.permissions_json);
+                      }
+                    }}
+                    className="uyol-input w-full px-3 py-2 font-semibold"
+                  >
+                    {roles
+                      .filter((r) => {
+                        if (r.code === "super_admin" || r.code === "owner") return false;
+                        if (r.is_admin_role && !currentUser?.permissions?.can_assign_admins && !isOwnerOrSuper) {
+                          return r.code === editRoleCode;
+                        }
+                        return true;
+                      })
+                      .map((r) => (
+                        <option key={r.code} value={r.code}>
+                          {r.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <p className="text-[11px] text-[#555555]">
+                  Rol seçdikdə onun bütün icazələri yüklənir. Aşağıdan istənilən konkret icazəni (məs: <b>Balans</b>, <b>Maaş köçürmə</b>, <b>Müqavilə</b>) fərdi əlavə edib-çıxara bilərsiniz.
+                </p>
+              </div>
+
+              <PermissionChecklistEditor
+                categories={permissionCategories}
+                catalog={permissionsCatalog}
+                selectedKeys={editEffectivePerms}
+                onChange={setEditEffectivePerms}
+                hideAdminCategory={!(isOwnerOrSuper || currentUser?.permissions?.can_assign_admins)}
+                maxHeightClass="max-h-[400px]"
               />
+
               <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] font-semibold cursor-pointer">
-                İcazələri Yadda Saxla
+                Rol &amp; İcazələri Yadda Saxla ({editEffectivePerms.length} icazə)
               </button>
             </div>
           </form>

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth_router import get_current_auth
+from app.auth_router import get_current_auth, user_has_action_permission
 from app.config import config
 from app.database import get_db
 from app.models import (
@@ -35,14 +35,34 @@ def _is_business_admin(user: AdminUserAccount) -> bool:
     return user.role_code == "owner" or getattr(user, "account_tier", "") == "business"
 
 
-def _require_business_admin(auth=Depends(get_current_auth)):
+def _require_balance_view(auth=Depends(get_current_auth)):
     user, role, sess = auth
-    if not _is_business_admin(user):
+    if user.role_code == "super_admin":
         raise HTTPException(
             status_code=403,
-            detail="Balans bölməsi yalnız biznes adminlər (ERP_BUSINESS_ADMIN) üçün açıqdır.",
+            detail="Balans bölməsi yalnız şirkət sahibləri və balans icazəsi verilmiş əməkdaşlar üçündür.",
         )
-    return user, role, sess
+    if _is_business_admin(user) or user_has_action_permission(user, role, "admin.balance.view"):
+        return user, role, sess
+    raise HTTPException(
+        status_code=403,
+        detail="Balans bölməsinə baxmaq üçün «admin.balance.view» icazəsi tələb olunur.",
+    )
+
+
+def _require_balance_topup(auth=Depends(get_current_auth)):
+    user, role, sess = auth
+    if user.role_code == "super_admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Balans bölməsi yalnız şirkət sahibləri və balans icazəsi verilmiş əməkdaşlar üçündür.",
+        )
+    if _is_business_admin(user) or user_has_action_permission(user, role, "admin.balance.topup"):
+        return user, role, sess
+    raise HTTPException(
+        status_code=403,
+        detail="Balansı artırmaq üçün «admin.balance.topup» icazəsi tələb olunur.",
+    )
 
 
 async def _get_or_create_wallet(db: AsyncSession, tenant_id: str, default_currency: str = "AZN") -> AdminTenantBalance:
@@ -111,7 +131,7 @@ class InternalBalanceAdjustBody(BaseModel):
 async def get_business_balance(
     status_filter: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    auth=Depends(_require_business_admin),
+    auth=Depends(_require_balance_view),
     db: AsyncSession = Depends(get_db),
 ):
     user, _, _ = auth
@@ -152,7 +172,7 @@ async def get_business_balance(
 @router.post("/topup")
 async def create_topup_request(
     body: TopupRequestBody,
-    auth=Depends(_require_business_admin),
+    auth=Depends(_require_balance_topup),
     db: AsyncSession = Depends(get_db),
 ):
     user, _, _ = auth
@@ -214,7 +234,7 @@ async def create_topup_request(
 @router.post("/transactions/{tx_id}/cancel")
 async def cancel_pending_topup(
     tx_id: str,
-    auth=Depends(_require_business_admin),
+    auth=Depends(_require_balance_topup),
     db: AsyncSession = Depends(get_db),
 ):
     user, _, _ = auth

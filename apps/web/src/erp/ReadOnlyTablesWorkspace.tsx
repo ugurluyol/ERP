@@ -1,0 +1,482 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowRight, Download, Eye, RefreshCw, Search, Table2 } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+
+export interface ReadOnlyTableDef {
+  id: string;
+  label: string;
+  permission: string;
+  service: string;
+  endpoint: string;
+  extractRows: (data: any) => any[];
+  columns: Array<{ key: string; label: string }>;
+  /** Related task page ID so user can jump there for editing (if permitted) */
+  taskPageId?: string;
+  taskPageLabel?: string;
+  writePermissions?: string[];
+}
+
+export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
+  {
+    id: "trips",
+    label: "Reyslər Cədvəli",
+    permission: "tables.trips.view",
+    service: "road",
+    endpoint: "/api/v1/road/tables/trips",
+    extractRows: (d) => d?.rows || [],
+    columns: [
+      { key: "id", label: "Reys №" },
+      { key: "client", label: "Müştəri" },
+      { key: "route", label: "Marşrut" },
+      { key: "stage", label: "Mərhələ" },
+      { key: "truck", label: "Maşın" },
+      { key: "driver", label: "Sürücü" },
+      { key: "load_date", label: "Yükləmə tarixi" },
+      { key: "price", label: "Qiymət" },
+      { key: "costs", label: "Xərc" },
+      { key: "net_profit", label: "Xalis mənfəət" },
+      { key: "currency", label: "Valyuta" },
+    ],
+    taskPageId: "road_trips",
+    taskPageLabel: "Reysləri İdarə Etmək",
+    writePermissions: ["logistics.trip.manage", "logistics.trip.create"],
+  },
+  {
+    id: "fleet",
+    label: "Avtopark & Sürücülər",
+    permission: "tables.fleet.view",
+    service: "road",
+    endpoint: "/api/v1/road/tables/fleet",
+    extractRows: (d) => d?.rows || [],
+    columns: [
+      { key: "type", label: "Növ" },
+      { key: "plate", label: "Qeydiyyat №" },
+      { key: "brand_model", label: "Marka / Əlaqə" },
+      { key: "ownership", label: "Mülkiyyət / Daşıyıcı" },
+      { key: "driver", label: "Sürücü" },
+      { key: "trailer", label: "Qoşqu / Dartıcı" },
+      { key: "status", label: "Status" },
+    ],
+    taskPageId: "road_fleet",
+    taskPageLabel: "Avtoparkı İdarə Etmək",
+    writePermissions: ["logistics.fleet.manage"],
+  },
+  {
+    id: "tir",
+    label: "TIR Carnet Cədvəli",
+    permission: "tables.tir.view",
+    service: "road",
+    endpoint: "/api/v1/road/tables/tir",
+    extractRows: (d) => d?.rows || [],
+    columns: [
+      { key: "number", label: "TIR №" },
+      { key: "sheets", label: "Vərəq" },
+      { key: "trip_id", label: "Reys" },
+      { key: "truck", label: "Maşın" },
+      { key: "driver", label: "Sürücü" },
+      { key: "valid_until", label: "Etibarlılıq" },
+      { key: "status", label: "Status" },
+    ],
+    taskPageId: "road_tir",
+    taskPageLabel: "TIR Carnet İdarəetməsi",
+    writePermissions: ["logistics.tir.manage"],
+  },
+  {
+    id: "wms",
+    label: "Anbar (WMS) Cədvəli",
+    permission: "tables.wms.view",
+    service: "logistics",
+    endpoint: "/api/v1/logistics/wms",
+    extractRows: (d) => d?.items || d?.rows || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "receipt_code", label: "Qəbul №" },
+      { key: "customer_name", label: "Müştəri" },
+      { key: "cargo_description", label: "Yük" },
+      { key: "warehouse_zone", label: "Zona" },
+      { key: "volume_cbm", label: "Həcm (m³)" },
+      { key: "weight_kg", label: "Çəki (kq)" },
+      { key: "status", label: "Status" },
+    ],
+    taskPageId: "log_wms",
+    taskPageLabel: "Anbar (WMS) İdarəetməsi",
+    writePermissions: ["logistics.wms.receive", "logistics.wms.dispatch"],
+  },
+  {
+    id: "expenses",
+    label: "Əlavə Xərclər Cədvəli",
+    permission: "tables.expenses.view",
+    service: "logistics",
+    endpoint: "/api/v1/logistics/expenses",
+    extractRows: (d) => d?.expenses || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "shipment_code", label: "Daşıma №" },
+      { key: "category", label: "Kateqoriya" },
+      { key: "description", label: "Təsvir" },
+      { key: "amount", label: "Məbləğ" },
+      { key: "currency", label: "Valyuta" },
+      { key: "billable_to_customer", label: "Müştəriyə yazılır" },
+      { key: "expense_date", label: "Tarix" },
+    ],
+    taskPageId: "log_expenses",
+    taskPageLabel: "Əlavə Xərclər",
+    writePermissions: ["logistics.expenses.manage"],
+  },
+  {
+    id: "invoices",
+    label: "Fakturalar & e-Qaimələr",
+    permission: "tables.invoices.view",
+    service: "finance",
+    endpoint: "/api/v1/finance/invoices",
+    extractRows: (d) => d?.invoices || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "invoice_number", label: "Faktura №" },
+      { key: "counterparty_name", label: "Kontragent" },
+      { key: "direction", label: "İstiqamət" },
+      { key: "total_amount", label: "Məbləğ" },
+      { key: "currency", label: "Valyuta" },
+      { key: "vat_rate", label: "ƏDV %" },
+      { key: "status", label: "Status" },
+      { key: "due_date", label: "Ödəniş tarixi" },
+    ],
+    taskPageId: "fin_invoices",
+    taskPageLabel: "Faktura & e-Qaimə Yazmaq",
+    writePermissions: ["finance.invoice.create", "finance.invoice.mark_paid"],
+  },
+  {
+    id: "employees",
+    label: "Əməkdaşlar Cədvəli",
+    permission: "tables.employees.view",
+    service: "hr",
+    endpoint: "/api/v1/hr/employees",
+    extractRows: (d) => d?.employees || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "employee_code", label: "Kod" },
+      { key: "full_name", label: "Ad Soyad" },
+      { key: "department", label: "Şöbə" },
+      { key: "position", label: "Vəzifə" },
+      { key: "phone", label: "Telefon" },
+      { key: "employment_type", label: "Növ" },
+      { key: "status", label: "Status" },
+    ],
+    taskPageId: "hr_hiring",
+    taskPageLabel: "İşə Qəbul & Kadr İdarəetməsi",
+    writePermissions: ["hr.employee.hire", "hr.employee.edit", "hr.employee.terminate"],
+  },
+  {
+    id: "payroll",
+    label: "Maaşlar Cədvəli",
+    permission: "tables.payroll.view",
+    service: "hr",
+    endpoint: "/api/v1/hr/payroll",
+    extractRows: (d) => d?.records || d?.runs || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "period", label: "Dövr" },
+      { key: "employee_name", label: "Əməkdaş" },
+      { key: "gross_salary", label: "Gross" },
+      { key: "bonuses", label: "Bonus" },
+      { key: "deductions", label: "Tutulma" },
+      { key: "net_salary", label: "Net Maaş" },
+      { key: "currency", label: "Valyuta" },
+      { key: "status", label: "Status" },
+    ],
+    taskPageId: "hr_payroll",
+    taskPageLabel: "Maaş Hesablama & Köçürmə",
+    writePermissions: ["hr.payroll.calculate", "hr.payroll.transfer"],
+  },
+  {
+    id: "clients",
+    label: "Müştərilər Cədvəli (VÖEN)",
+    permission: "tables.clients.view",
+    service: "crm",
+    endpoint: "/api/v1/crm/accounts",
+    extractRows: (d) => d?.accounts || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "company_name", label: "Şirkət" },
+      { key: "voen", label: "VÖEN" },
+      { key: "contact_name", label: "Əlaqə şəxsi" },
+      { key: "phone", label: "Telefon" },
+      { key: "email", label: "E-poçt" },
+      { key: "tier", label: "Seqment" },
+      { key: "status", label: "Status" },
+    ],
+    taskPageId: "crm_sales",
+    taskPageLabel: "Müştərilər & Satış",
+    writePermissions: ["crm.client.create", "crm.client.manage"],
+  },
+  {
+    id: "deals",
+    label: "Satış Əqdləri Cədvəli",
+    permission: "tables.deals.view",
+    service: "crm",
+    endpoint: "/api/v1/crm/deals",
+    extractRows: (d) => d?.deals || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "title", label: "Əqd" },
+      { key: "company_name", label: "Müştəri" },
+      { key: "stage", label: "Mərhələ" },
+      { key: "value", label: "Məbləğ" },
+      { key: "currency", label: "Valyuta" },
+      { key: "owner_name", label: "Menecer" },
+    ],
+    taskPageId: "crm_sales",
+    taskPageLabel: "Müştərilər & Satış",
+    writePermissions: ["crm.deals.manage"],
+  },
+  {
+    id: "contracts",
+    label: "Müqavilələr Cədvəli",
+    permission: "tables.contracts.view",
+    service: "legal",
+    endpoint: "/api/v1/legal/contracts",
+    extractRows: (d) => d?.contracts || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "contract_number", label: "Müqavilə №" },
+      { key: "title", label: "Başlıq" },
+      { key: "counterparty_name", label: "Tərəfdaş" },
+      { key: "contract_type", label: "Növ" },
+      { key: "status", label: "Status" },
+      { key: "end_date", label: "Bitmə tarixi" },
+    ],
+    taskPageId: "legal_contracts",
+    taskPageLabel: "Müqavilə Hazırlamaq",
+    writePermissions: ["legal.contract.create", "legal.contract.manage"],
+  },
+  {
+    id: "customs",
+    label: "Gömrük (DGK) Cədvəli",
+    permission: "tables.customs.view",
+    service: "legal",
+    endpoint: "/api/v1/legal/customs",
+    extractRows: (d) => d?.declarations || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "declaration_number", label: "Bəyannamə №" },
+      { key: "regime", label: "Rejim" },
+      { key: "importer_exporter", label: "İdxalçı / İxracatçı" },
+      { key: "customs_post", label: "Gömrük postu" },
+      { key: "duty_amount", label: "Rüsum" },
+      { key: "status", label: "Status" },
+    ],
+    taskPageId: "legal_customs",
+    taskPageLabel: "Gömrük (DGK) Bəyannamələri",
+    writePermissions: ["legal.customs.declare"],
+  },
+  {
+    id: "leads",
+    label: "Sayt Müraciətləri Cədvəli",
+    permission: "tables.leads.view",
+    service: "webpage",
+    endpoint: "/api/v1/webpage/leads",
+    extractRows: (d) => d?.leads || d?.items || (Array.isArray(d) ? d : []),
+    columns: [
+      { key: "full_name", label: "Ad Soyad" },
+      { key: "company_name", label: "Şirkət" },
+      { key: "email", label: "E-poçt" },
+      { key: "phone", label: "Telefon" },
+      { key: "status", label: "Status" },
+      { key: "created_at", label: "Tarix" },
+    ],
+    taskPageId: "web_leads",
+    taskPageLabel: "Sayt Müraciətləri",
+    writePermissions: ["webpage.leads.manage"],
+  },
+];
+
+export function ReadOnlyTablesWorkspace({
+  tableId,
+  canOpenTaskPage,
+  onOpenTaskPage,
+  onNotify,
+}: {
+  tableId: string;
+  canOpenTaskPage: (taskPageId: string) => boolean;
+  onOpenTaskPage: (taskPageId: string) => void;
+  onNotify: (msg: string) => void;
+}) {
+  const tableDef = useMemo(
+    () => READ_ONLY_TABLES.find((t) => t.id === tableId) || READ_ONLY_TABLES[0],
+    [tableId]
+  );
+
+  const [rows, setRows] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+
+  const loadRows = useCallback(async () => {
+    setLoading(true);
+    setErr(null);
+    try {
+      const data = await apiFetch<any>(tableDef.endpoint);
+      setRows(tableDef.extractRows(data) || []);
+    } catch (e: any) {
+      setRows([]);
+      setErr(e?.message || "Məlumatlar yüklənə bilmədi.");
+    } finally {
+      setLoading(false);
+    }
+  }, [tableDef]);
+
+  useEffect(() => {
+    setSearch("");
+    loadRows();
+  }, [loadRows]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) =>
+      Object.values(r || {}).some((v) => String(v ?? "").toLowerCase().includes(q))
+    );
+  }, [rows, search]);
+
+  const handleExportCsv = () => {
+    const header = tableDef.columns.map((c) => `"${c.label.replace(/"/g, '""')}"`).join(",");
+    const body = filtered
+      .map((row) =>
+        tableDef.columns
+          .map((c) => `"${String(row?.[c.key] ?? "").replace(/"/g, '""')}"`)
+          .join(",")
+      )
+      .join("\n");
+    const blob = new Blob(["\uFEFF" + header + "\n" + body], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `uyol_cedvel_${tableDef.id}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify(`«${tableDef.label}» CSV formatında endirildi.`);
+  };
+
+  const showEditJump = Boolean(tableDef.taskPageId && canOpenTaskPage(tableDef.taskPageId));
+
+  return (
+    <div className="space-y-4">
+      {/* Header Banner */}
+      <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-[11px] bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center shrink-0">
+            <Table2 className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-[16px] font-bold text-[#1E1E1E]">{tableDef.label}</h2>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F2F2F7] border border-[#DCDCE6] text-[10.5px] font-semibold text-[#444444]">
+                <Eye className="w-3 h-3" /> Yalnız Baxış (Read-Only)
+              </span>
+            </div>
+            <p className="text-[11.5px] text-[#555555] mt-0.5">
+              Burada yalnız cədvəl məlumatlarına baxmaq, axtarmaq və ixrac etmək mümkündür. Dəyişikliklər müvafiq tapşırıq səhifəsində edilir.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {showEditJump && tableDef.taskPageId && (
+            <button
+              type="button"
+              onClick={() => onOpenTaskPage(tableDef.taskPageId!)}
+              className="uyol-btn-primary px-3.5 py-2 text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>{tableDef.taskPageLabel || "Tapşırıq səhifəsinə keç"}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filtered.length === 0}
+            className="uyol-btn-secondary px-3 py-2 text-[12px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> CSV Yüklə
+          </button>
+          <button
+            type="button"
+            onClick={loadRows}
+            className="uyol-btn-secondary p-2 cursor-pointer"
+            title="Yenilə"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Table Container */}
+      <div className="uyol-card overflow-hidden">
+        <div className="p-3.5 border-b border-[#ECECF2] flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[12px] text-[#555555]">
+            Cəmi: <b className="text-[#1E1E1E]">{filtered.length}</b> / {rows.length} sətir
+          </div>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#777777] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cədvəldə axtar..."
+              className="uyol-input pl-8 pr-3 py-1.5 text-[12px] w-60"
+            />
+          </div>
+        </div>
+
+        {err ? (
+          <div className="p-8 text-center text-[12.5px] text-amber-900 bg-amber-50/60">
+            {err}
+          </div>
+        ) : loading ? (
+          <div className="p-10 text-center text-[12.5px] text-[#555555]">Cədvəl yüklənir...</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[12px]">
+              <thead className="bg-[#1E1E1E] text-[#F2F2F2]">
+                <tr>
+                  {tableDef.columns.map((c) => (
+                    <th key={c.key} className="px-4 py-2.5 font-medium whitespace-nowrap">
+                      {c.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ECECF2]">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={tableDef.columns.length}
+                      className="px-4 py-10 text-center text-[#666666]"
+                    >
+                      Bu cədvəldə hələ məlumat yoxdur.
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((row, idx) => (
+                    <tr key={String(row?.id || idx)} className="hover:bg-[#F7F7FB]">
+                      {tableDef.columns.map((c) => {
+                        const raw = row?.[c.key];
+                        const display =
+                          typeof raw === "boolean"
+                            ? raw
+                              ? "Bəli"
+                              : "Xeyr"
+                            : typeof raw === "number"
+                              ? raw.toLocaleString("az-AZ", { maximumFractionDigits: 2 })
+                              : raw === null || raw === undefined || raw === ""
+                                ? "—"
+                                : String(raw);
+                        return (
+                          <td key={c.key} className="px-4 py-2.5 whitespace-nowrap">
+                            {display}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

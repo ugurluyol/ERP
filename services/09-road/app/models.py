@@ -227,6 +227,19 @@ class RoadTrip(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
+class RoadTenantState(Base):
+    """Per-tenant full operational state for the upgraded 6-page Road workspace (Home, Yeni Reys, Reyslər, TIR Carnet, Avtopark, Soraqçalar)."""
+
+    __tablename__ = "road_tenant_states"
+    __table_args__ = schema_args()
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    state_json: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by: Mapped[str] = mapped_column(String(180), default="U YOL İstifadəçisi")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
 class RoadRouteRef(Base):
     """Soraqça — Marşrutlar, alternativ yollar (via), məsafə, gün, sərhədlər və vizalar."""
 

@@ -23,6 +23,16 @@ from app.auth_security import (
 )
 from app.central_account_client import central_account_client, map_central_account_to_erp
 from app.config import config
+from uyol_sdk.permissions import (
+    ALL_PERMISSION_KEYS,
+    DEFAULT_ROLE_PERMISSIONS,
+    PERMISSION_CATEGORIES,
+    PERMISSIONS_CATALOG,
+    derive_services_from_permissions,
+    has_any_admin_permission,
+    resolve_user_action_permissions,
+    sanitize_permission_keys,
+)
 from uyol_sdk.service_licenses import (
     ERP_SERVICES_MANIFEST,
     LICENSED_ERP_SERVICES,
@@ -232,6 +242,11 @@ async def _get_role(db: AsyncSession, tenant_id: str, role_code: str) -> AdminRo
 
 
 def _serialize_role(r: AdminRole) -> dict[str, Any]:
+    raw_perms = getattr(r, "permissions_json", None)
+    if isinstance(raw_perms, list) and len(raw_perms) > 0:
+        effective_perms = sanitize_permission_keys(raw_perms)
+    else:
+        effective_perms = list(DEFAULT_ROLE_PERMISSIONS.get(r.code, []))
     return {
         "id": r.id,
         "code": r.code,
@@ -239,13 +254,21 @@ def _serialize_role(r: AdminRole) -> dict[str, Any]:
         "description": r.description,
         "allowed_services": r.allowed_services or [],
         "allowed_sections": getattr(r, "allowed_sections", None) or {},
+        "permissions_json": effective_perms,
+        "permission_count": len(effective_perms),
         "can_manage_owners": r.can_manage_owners,
-        "can_manage_employees": r.can_manage_employees,
-        "can_manage_roles": r.can_manage_roles,
-        "can_view_audit_logs": r.can_view_audit_logs,
+        "can_manage_employees": r.can_manage_employees or any(
+            k in effective_perms for k in ("admin.users.view", "admin.users.create", "admin.users.edit")
+        ),
+        "can_manage_roles": r.can_manage_roles or any(
+            k in effective_perms for k in ("admin.roles.create", "admin.roles.edit", "admin.roles.assign")
+        ),
+        "can_view_audit_logs": r.can_view_audit_logs or ("admin.audit_logs.view" in effective_perms),
         "can_export_data": r.can_export_data,
         "can_manage_schema": r.can_manage_schema,
-        "can_view_trips_readonly": bool(getattr(r, "can_view_trips_readonly", False)),
+        "can_view_trips_readonly": bool(getattr(r, "can_view_trips_readonly", False))
+        or ("logistics.trip.view_readonly" in effective_perms and "logistics.trip.manage" not in effective_perms),
+        "is_admin_role": r.code in ("super_admin", "owner", "company_admin") or has_any_admin_permission(effective_perms),
         "is_system": r.is_system,
     }
 
@@ -261,12 +284,41 @@ def _central_roles_for_user(u: AdminUserAccount) -> list[str]:
     return ["ERP_USER"]
 
 
+def user_has_action_permission(u: AdminUserAccount, role: AdminRole | None, perm_key: str) -> bool:
+    """Fast synchronous check for whether a user holds a given atomic action permission."""
+    if u.role_code in ("super_admin", "owner"):
+        return True
+    role_perms = getattr(role, "permissions_json", None) if role else None
+    if not (isinstance(role_perms, list) and len(role_perms) > 0):
+        role_perms = DEFAULT_ROLE_PERMISSIONS.get(u.role_code, [])
+    base = set(sanitize_permission_keys(role_perms))
+    extras = set(sanitize_permission_keys(getattr(u, "extra_permissions", None)))
+    revoked = set(sanitize_permission_keys(getattr(u, "revoked_permissions", None)))
+    return perm_key in ((base | extras) - revoked)
+
+
 def _employee_role_services(u: AdminUserAccount, role: AdminRole | None) -> list[str]:
+    base_svcs: set[str] = set()
     if u.custom_allowed_services and len(u.custom_allowed_services) > 0:
-        return [str(s).strip().lower() for s in u.custom_allowed_services if str(s).strip()]
-    if role and role.allowed_services:
-        return [str(s).strip().lower() for s in role.allowed_services if str(s).strip()]
-    return ["logistics", "tasks", "email"]
+        base_svcs.update(str(s).strip().lower() for s in u.custom_allowed_services if str(s).strip())
+    elif role and role.allowed_services:
+        base_svcs.update(str(s).strip().lower() for s in role.allowed_services if str(s).strip())
+    else:
+        base_svcs.update(["road", "logistics", "tasks", "email"])
+
+    # Also derive required services from atomic role + user extra permissions (including Multi-Admin!)
+    role_perms = getattr(role, "permissions_json", None) if role else None
+    if not (isinstance(role_perms, list) and len(role_perms) > 0):
+        role_perms = DEFAULT_ROLE_PERMISSIONS.get(u.role_code, [])
+    extras = sanitize_permission_keys(getattr(u, "extra_permissions", None))
+    revoked = set(sanitize_permission_keys(getattr(u, "revoked_permissions", None)))
+    combined_perms = [k for k in (set(sanitize_permission_keys(role_perms)) | set(extras)) if k not in revoked]
+    if combined_perms:
+        base_svcs.update(derive_services_from_permissions(combined_perms))
+    if u.role_code == "company_admin" or has_any_admin_permission(combined_perms):
+        base_svcs.add("admin")
+    base_svcs.add("email")
+    return sorted(base_svcs)
 
 
 async def _compute_user_entitlement(
@@ -393,15 +445,48 @@ def _serialize_user(
         custom_allowed_sections=getattr(u, "custom_allowed_sections", None),
         role_allowed_sections=getattr(role, "allowed_sections", None) if role else None,
     )
+    role_perms_raw = getattr(role, "permissions_json", None) if role else None
+    action_permissions = resolve_user_action_permissions(
+        role_code=u.role_code,
+        allowed_services=allowed,
+        role_permissions=role_perms_raw if isinstance(role_perms_raw, list) and len(role_perms_raw) > 0 else None,
+        extra_permissions=getattr(u, "extra_permissions", None),
+        revoked_permissions=getattr(u, "revoked_permissions", None),
+        allowed_sections=resolved_sections,
+    )
+    action_set = set(action_permissions)
+    is_admin_user = u.role_code in ("super_admin", "owner", "company_admin") or has_any_admin_permission(action_permissions)
+    if is_admin_user and "admin" not in allowed:
+        allowed = ["admin", *allowed]
 
     perms = {
         "can_manage_owners": bool(role.can_manage_owners) if role else (u.role_code == "super_admin"),
-        "can_manage_employees": bool(role.can_manage_employees) if role else (u.role_code in ("super_admin", "owner")),
-        "can_manage_roles": bool(role.can_manage_roles) if role else (u.role_code in ("super_admin", "owner")),
-        "can_view_audit_logs": bool(role.can_view_audit_logs) if role else (u.role_code in ("super_admin", "owner")),
+        "can_manage_employees": (
+            u.role_code in ("super_admin", "owner")
+            or bool(role and role.can_manage_employees)
+            or bool(action_set & {"admin.users.view", "admin.users.create", "admin.users.edit"})
+        ),
+        "can_manage_roles": (
+            u.role_code in ("super_admin", "owner")
+            or bool(role and role.can_manage_roles)
+            or bool(action_set & {"admin.roles.view", "admin.roles.create", "admin.roles.edit", "admin.roles.assign"})
+        ),
+        "can_assign_admins": u.role_code in ("super_admin", "owner") or ("admin.admins.assign" in action_set),
+        "can_view_balance": u.role_code == "owner" or ("admin.balance.view" in action_set),
+        "can_topup_balance": u.role_code == "owner" or ("admin.balance.topup" in action_set),
+        "can_view_audit_logs": (
+            u.role_code in ("super_admin", "owner")
+            or bool(role and role.can_view_audit_logs)
+            or ("admin.audit_logs.view" in action_set)
+        ),
         "can_export_data": bool(role.can_export_data) if role else True,
         "can_manage_schema": bool(role.can_manage_schema) if role else (u.role_code in ("super_admin", "owner")),
-        "can_view_trips_readonly": bool(getattr(role, "can_view_trips_readonly", False)) if role else False,
+        "can_view_trips_readonly": (
+            bool(getattr(role, "can_view_trips_readonly", False))
+            if role
+            else False
+        )
+        or ("logistics.trip.view_readonly" in action_set and "logistics.trip.manage" not in action_set),
     }
     return {
         "id": u.id,
@@ -427,6 +512,10 @@ def _serialize_user(
         "mail_auth_host": config.mail_imap_host if config.mail_auth_enabled else "",
         "allowed_services": allowed,
         "allowed_sections": resolved_sections,
+        "action_permissions": action_permissions,
+        "extra_permissions": sanitize_permission_keys(getattr(u, "extra_permissions", None)),
+        "revoked_permissions": sanitize_permission_keys(getattr(u, "revoked_permissions", None)),
+        "is_admin": is_admin_user,
         "service_licenses": entitlement.get("service_licenses") or {},
         "custom_allowed_services": u.custom_allowed_services or [],
         "custom_allowed_sections": getattr(u, "custom_allowed_sections", None) or {},
@@ -904,7 +993,10 @@ async def seed_auth_data(db: AsyncSession) -> None:
         "ALTER TABLE admin_audit_logs ADD COLUMN field_diffs JSON DEFAULT '{}'",
         "ALTER TABLE admin_roles ADD COLUMN can_view_trips_readonly BOOLEAN DEFAULT FALSE",
         "ALTER TABLE admin_roles ADD COLUMN allowed_sections JSON DEFAULT '{}'",
+        "ALTER TABLE admin_roles ADD COLUMN permissions_json JSON DEFAULT '[]'",
         "ALTER TABLE admin_user_accounts ADD COLUMN custom_allowed_sections JSON DEFAULT '{}'",
+        "ALTER TABLE admin_user_accounts ADD COLUMN extra_permissions JSON DEFAULT '[]'",
+        "ALTER TABLE admin_user_accounts ADD COLUMN revoked_permissions JSON DEFAULT '[]'",
     ):
         try:
             await db.execute(text(ddl))
@@ -981,6 +1073,52 @@ async def seed_auth_data(db: AsyncSession) -> None:
         ]
         db.add_all(roles)
         await db.flush()
+
+    # Ensure new Multi-Admin (`company_admin`) and `marketing_web` roles exist & backfill `permissions_json`
+    existing_roles = (await db.execute(select(AdminRole).where(AdminRole.tenant_id == tid))).scalars().all()
+    existing_codes = {r.code for r in existing_roles}
+    if "company_admin" not in existing_codes:
+        ca_perms = list(DEFAULT_ROLE_PERMISSIONS["company_admin"])
+        ca_role = AdminRole(
+            tenant_id=tid,
+            code="company_admin",
+            name="Admin (Şirkət Admini)",
+            description="Birdən çox əməkdaşa təyin edilə bilən Şirkət Admini: hesablar, rollar, icazələr və əməliyyat idarəetməsi (Balans ayrıca icazə ilə).",
+            allowed_services=derive_services_from_permissions(ca_perms),
+            permissions_json=ca_perms,
+            can_manage_owners=False,
+            can_manage_employees=True,
+            can_manage_roles=True,
+            can_view_audit_logs=True,
+            can_export_data=True,
+            can_manage_schema=True,
+            is_system=True,
+        )
+        db.add(ca_role)
+        existing_roles.append(ca_role)
+    if "marketing_web" not in existing_codes:
+        mw_perms = list(DEFAULT_ROLE_PERMISSIONS["marketing_web"])
+        mw_role = AdminRole(
+            tenant_id=tid,
+            code="marketing_web",
+            name="Marketinq & Web Meneceri",
+            description="Landing page studiyası, sosial media inbox, kampaniyalar və müraciətlər.",
+            allowed_services=derive_services_from_permissions(mw_perms),
+            permissions_json=mw_perms,
+            can_export_data=True,
+            is_system=True,
+        )
+        db.add(mw_role)
+        existing_roles.append(mw_role)
+    for er in existing_roles:
+        if (not getattr(er, "permissions_json", None)) and er.code in DEFAULT_ROLE_PERMISSIONS:
+            er.permissions_json = list(DEFAULT_ROLE_PERMISSIONS[er.code])
+            if er.code not in ("super_admin", "owner"):
+                derived = derive_services_from_permissions(er.permissions_json)
+                if er.code == "company_admin" and "admin" not in derived:
+                    derived.append("admin")
+                er.allowed_services = derived
+    await db.flush()
 
     # Remove legacy demo/test accounts if they exist from earlier test deployments
     demo_emails = ("elshan@uyol.az", "kamran@uyol.az", "aynura@uyol.az", "nigar@uyol.az")
@@ -1155,10 +1293,12 @@ class CreateEmployeeRequest(BaseModel):
     phone: str = ""
     department: str = "Əməliyyat"
     position: str = ""
-    role_code: str = "employee"
+    role_code: str = "dispatcher"
     initial_password: str = ""
     custom_allowed_services: list[str] = Field(default_factory=list)
     custom_allowed_sections: dict[str, list[str]] = Field(default_factory=dict)
+    extra_permissions: list[str] = Field(default_factory=list)
+    revoked_permissions: list[str] = Field(default_factory=list)
 
 
 class InternalMailAccountSyncRequest(BaseModel):
@@ -1181,6 +1321,8 @@ class AccountUpdateRequest(BaseModel):
     role_code: Optional[str] = None
     custom_allowed_services: Optional[list[str]] = None
     custom_allowed_sections: Optional[dict[str, list[str]]] = None
+    extra_permissions: Optional[list[str]] = None
+    revoked_permissions: Optional[list[str]] = None
     status: Optional[str] = None  # active | suspended
 
 
@@ -1188,7 +1330,8 @@ class RoleCreateRequest(BaseModel):
     code: str = Field(..., min_length=2, max_length=48)
     name: str = Field(..., min_length=2, max_length=120)
     description: str = ""
-    allowed_services: list[str] = Field(default_factory=lambda: ["logistics", "tasks"])
+    allowed_services: list[str] = Field(default_factory=lambda: ["road", "logistics", "tasks", "email"])
+    permissions_json: list[str] = Field(default_factory=list)
     can_manage_employees: bool = False
     can_manage_roles: bool = False
     can_view_audit_logs: bool = False
@@ -1201,6 +1344,7 @@ class RoleUpdateRequest(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     allowed_services: Optional[list[str]] = None
+    permissions_json: Optional[list[str]] = None
     can_manage_employees: Optional[bool] = None
     can_manage_roles: Optional[bool] = None
     can_view_audit_logs: Optional[bool] = None
@@ -2298,6 +2442,7 @@ async def get_me(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_
         "user": serialized,
         "allowed_services": serialized["allowed_services"],
         "allowed_sections": serialized["allowed_sections"],
+        "action_permissions": serialized["action_permissions"],
         "service_licenses": serialized["service_licenses"],
         "session_id": sess.id,
     }
@@ -2897,9 +3042,28 @@ async def create_employee_account(
     if not can_emps:
         raise HTTPException(status_code=403, detail="Əməkdaş hesabı yaratmaq üçün ERP_BUSINESS_ADMIN icazəsi tələb olunur.")
 
-    req_role_code = (body.role_code or "employee").strip().lower() or "employee"
+    req_role_code = (body.role_code or "dispatcher").strip().lower() or "dispatcher"
     if req_role_code in ("super_admin", "owner"):
         raise HTTPException(status_code=400, detail="Əməkdaş üçün 'super_admin' və ya 'owner' rolu təyin edilə bilməz.")
+
+    can_assign_admins = actor.role_code in ("super_admin", "owner") or user_has_action_permission(
+        actor, actor_role, "admin.admins.assign"
+    )
+    target_role = await _get_role(db, actor.tenant_id, req_role_code)
+    role_perms = (
+        sanitize_permission_keys(getattr(target_role, "permissions_json", None))
+        if target_role and getattr(target_role, "permissions_json", None)
+        else list(DEFAULT_ROLE_PERMISSIONS.get(req_role_code, []))
+    )
+    extra_perms = sanitize_permission_keys(body.extra_permissions)
+    revoked_perms = sanitize_permission_keys(body.revoked_permissions)
+    effective_perm_keys = [k for k in (set(role_perms) | set(extra_perms)) if k not in set(revoked_perms)]
+    grants_admin = req_role_code == "company_admin" or has_any_admin_permission(effective_perm_keys)
+    if grants_admin and not can_assign_admins:
+        raise HTTPException(
+            status_code=403,
+            detail="Başqasına Admin səlahiyyəti vermək üçün «admin.admins.assign» icazəsi tələb olunur.",
+        )
 
     email = body.email.strip().lower()
     primary_email = (body.personal_email or email).strip().lower()
@@ -2907,9 +3071,13 @@ async def create_employee_account(
     if dup:
         raise HTTPException(status_code=409, detail="Bu e-poçt ünvanı ilə hesab artıq mövcuddur.")
 
-    target_role = await _get_role(db, actor.tenant_id, req_role_code)
     _assignable_items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
-    sanitized_services = _sanitize_employee_services(body.custom_allowed_services, assignable_ids)
+    raw_svcs = list(body.custom_allowed_services or [])
+    if not raw_svcs and effective_perm_keys:
+        raw_svcs = derive_services_from_permissions(effective_perm_keys)
+    sanitized_services = _sanitize_employee_services(raw_svcs, assignable_ids)
+    if grants_admin and "admin" not in sanitized_services:
+        sanitized_services = ["admin", *sanitized_services]
     sanitized_sections = sanitize_section_overrides(body.custom_allowed_sections, set(sanitized_services))
 
     position_label = body.position.strip() or (target_role.name if target_role else "Əməkdaş")
@@ -2927,6 +3095,8 @@ async def create_employee_account(
         role_code=req_role_code,
         custom_allowed_services=sanitized_services,
         custom_allowed_sections=sanitized_sections,
+        extra_permissions=extra_perms,
+        revoked_permissions=revoked_perms,
         password_hash="",
         status="pending_otp",
         email_verified=False,
@@ -3120,7 +3290,58 @@ async def update_account(
     if body.role_code is not None:
         if body.role_code in ("super_admin", "owner") and not can_owners:
             raise HTTPException(status_code=403, detail="Bu rolu təyin etməyə icazəniz yoxdur.")
+        can_assign_admins = actor.role_code in ("super_admin", "owner") or user_has_action_permission(
+            actor, actor_role, "admin.admins.assign"
+        )
+        next_role = await _get_role(db, target.tenant_id, body.role_code)
+        next_role_perms = (
+            sanitize_permission_keys(getattr(next_role, "permissions_json", None))
+            if next_role and getattr(next_role, "permissions_json", None)
+            else list(DEFAULT_ROLE_PERMISSIONS.get(body.role_code, []))
+        )
+        if (body.role_code == "company_admin" or has_any_admin_permission(next_role_perms)) and not can_assign_admins:
+            raise HTTPException(
+                status_code=403,
+                detail="Admin rolu təyin etmək üçün «admin.admins.assign» icazəsi tələb olunur.",
+            )
         target.role_code = body.role_code
+        # Sync services cleanly when switching role (unless explicit custom_allowed_services also provided)
+        if body.custom_allowed_services is None and target.role_code not in ("super_admin", "owner"):
+            _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+            derived = derive_services_from_permissions(
+                list((set(next_role_perms) | set(getattr(target, "extra_permissions", None) or [])) - set(getattr(target, "revoked_permissions", None) or []))
+            )
+            cleaned_svcs = _sanitize_employee_services(derived, assignable_ids)
+            if (body.role_code == "company_admin" or has_any_admin_permission(next_role_perms)) and "admin" not in cleaned_svcs:
+                cleaned_svcs = ["admin", *cleaned_svcs]
+            target.custom_allowed_services = cleaned_svcs
+    if body.extra_permissions is not None:
+        clean_extra = sanitize_permission_keys(body.extra_permissions)
+        can_assign_admins = actor.role_code in ("super_admin", "owner") or user_has_action_permission(
+            actor, actor_role, "admin.admins.assign"
+        )
+        if has_any_admin_permission(clean_extra) and not can_assign_admins:
+            raise HTTPException(status_code=403, detail="Admin icazəsi əlavə etmək üçün «admin.admins.assign» tələb olunur.")
+        target.extra_permissions = clean_extra
+    if body.revoked_permissions is not None:
+        target.revoked_permissions = sanitize_permission_keys(body.revoked_permissions)
+    if (body.extra_permissions is not None or body.revoked_permissions is not None) and target.role_code not in ("super_admin", "owner"):
+        # Ensure derived services stay in sync with newly added extra_permissions
+        _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+        cur_role = await _get_role(db, target.tenant_id, target.role_code)
+        cur_role_perms = (
+            sanitize_permission_keys(getattr(cur_role, "permissions_json", None))
+            if cur_role and getattr(cur_role, "permissions_json", None)
+            else list(DEFAULT_ROLE_PERMISSIONS.get(target.role_code, []))
+        )
+        eff_keys = list((set(cur_role_perms) | set(target.extra_permissions or [])) - set(target.revoked_permissions or []))
+        derived_svcs = derive_services_from_permissions(eff_keys)
+        merged_svcs = _sanitize_employee_services(
+            list(set(target.custom_allowed_services or []) | set(derived_svcs)), assignable_ids
+        )
+        if (target.role_code == "company_admin" or has_any_admin_permission(eff_keys)) and "admin" not in merged_svcs:
+            merged_svcs = ["admin", *merged_svcs]
+        target.custom_allowed_services = merged_svcs
     if body.custom_allowed_services is not None:
         if target.role_code not in ("super_admin", "owner"):
             _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
@@ -3509,6 +3730,16 @@ async def delete_account(user_id: str, auth=Depends(get_current_auth), db: Async
 # ============================================================================
 # 4. ROLES & PERMISSIONS MATRIX
 # ============================================================================
+@router.get("/permissions-catalog")
+async def get_permissions_catalog(auth=Depends(get_current_auth)):
+    """Returns the complete ultra-granular atomic permissions catalog grouped by business category."""
+    return {
+        "total": len(PERMISSIONS_CATALOG),
+        "categories": PERMISSION_CATEGORIES,
+        "permissions": PERMISSIONS_CATALOG,
+    }
+
+
 @router.get("/roles")
 async def list_roles(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
     actor, actor_role, actor_sess = auth
@@ -3524,13 +3755,19 @@ async def list_roles(auth=Depends(get_current_auth), db: AsyncSession = Depends(
         "roles": [_serialize_role(r) for r in rows],
         "all_services": ALL_ERP_SERVICES,
         "assignable_services": assignable_services,
+        "permission_categories": PERMISSION_CATEGORIES,
+        "permissions_catalog": PERMISSIONS_CATALOG,
     }
 
 
 @router.post("/roles")
 async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
     actor, actor_role, actor_sess = auth
-    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_roles)):
+    if not (
+        actor.role_code in ("super_admin", "owner")
+        or (actor_role and actor_role.can_manage_roles)
+        or user_has_action_permission(actor, actor_role, "admin.roles.create")
+    ):
         raise HTTPException(status_code=403, detail="Rol yaratmaq üçün icazəniz yoxdur.")
     code = re.sub(r"[^a-z0-9_]+", "_", body.code.strip().lower()).strip("_")
     dup = (
@@ -3541,19 +3778,35 @@ async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), d
     if dup:
         raise HTTPException(status_code=409, detail="Bu rol kodu artıq mövcuddur.")
     _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+    clean_perms = sanitize_permission_keys(body.permissions_json)
+    can_assign_admins = actor.role_code in ("super_admin", "owner") or user_has_action_permission(
+        actor, actor_role, "admin.admins.assign"
+    )
+    if has_any_admin_permission(clean_perms) and not can_assign_admins:
+        raise HTTPException(status_code=403, detail="Admin icazəli rol yaratmaq üçün «admin.admins.assign» tələb olunur.")
+
+    derived_svcs = derive_services_from_permissions(clean_perms) if clean_perms else body.allowed_services
+    allowed_svcs = _sanitize_employee_services(derived_svcs, assignable_ids)
+    if has_any_admin_permission(clean_perms) and "admin" not in allowed_svcs:
+        allowed_svcs = ["admin", *allowed_svcs]
+
     r = AdminRole(
         tenant_id=config.default_tenant_id,
         code=code,
         name=body.name.strip(),
         description=body.description.strip(),
-        allowed_services=_sanitize_employee_services(body.allowed_services, assignable_ids),
+        allowed_services=allowed_svcs,
+        permissions_json=clean_perms,
         can_manage_owners=False,
-        can_manage_employees=body.can_manage_employees,
-        can_manage_roles=body.can_manage_roles,
-        can_view_audit_logs=body.can_view_audit_logs,
+        can_manage_employees=body.can_manage_employees
+        or any(k in clean_perms for k in ("admin.users.view", "admin.users.create", "admin.users.edit")),
+        can_manage_roles=body.can_manage_roles
+        or any(k in clean_perms for k in ("admin.roles.create", "admin.roles.edit", "admin.roles.assign")),
+        can_view_audit_logs=body.can_view_audit_logs or ("admin.audit_logs.view" in clean_perms),
         can_export_data=body.can_export_data,
         can_manage_schema=body.can_manage_schema,
-        can_view_trips_readonly=body.can_view_trips_readonly,
+        can_view_trips_readonly=body.can_view_trips_readonly
+        or ("logistics.trip.view_readonly" in clean_perms and "logistics.trip.manage" not in clean_perms),
         is_system=False,
     )
     db.add(r)
@@ -3567,17 +3820,46 @@ async def update_role(
     role_id: str, body: RoleUpdateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
 ):
     actor, actor_role, actor_sess = auth
-    if not (actor.role_code in ("super_admin", "owner") or (actor_role and actor_role.can_manage_roles)):
+    if not (
+        actor.role_code in ("super_admin", "owner")
+        or (actor_role and actor_role.can_manage_roles)
+        or user_has_action_permission(actor, actor_role, "admin.roles.edit")
+    ):
         raise HTTPException(status_code=403, detail="Rolları redaktə etmək üçün icazəniz yoxdur.")
     r = (await db.execute(select(AdminRole).where(AdminRole.id == role_id))).scalar_one_or_none()
     if not r:
         raise HTTPException(status_code=404, detail="Rol tapılmadı.")
-    if r.code == "super_admin" and actor.role_code != "super_admin":
-        raise HTTPException(status_code=403, detail="Super Admin rolunu dəyişmək olmaz.")
+    if r.code in ("super_admin", "owner") and actor.role_code != "super_admin":
+        raise HTTPException(status_code=403, detail="Super Admin / Sahibkar rolunu dəyişmək olmaz.")
     _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+    can_assign_admins = actor.role_code in ("super_admin", "owner") or user_has_action_permission(
+        actor, actor_role, "admin.admins.assign"
+    )
     diffs: dict[str, dict[str, Any]] = {}
-    for k, v in body.model_dump(exclude_none=True).items():
-        if k == "allowed_services":
+    updates = body.model_dump(exclude_none=True)
+    if "permissions_json" in updates:
+        clean_perms = sanitize_permission_keys(updates["permissions_json"])
+        if has_any_admin_permission(clean_perms) and not can_assign_admins:
+            raise HTTPException(status_code=403, detail="Admin icazələrini dəyişmək üçün «admin.admins.assign» tələb olunur.")
+        updates["permissions_json"] = clean_perms
+        derived_svcs = derive_services_from_permissions(clean_perms)
+        cleaned_svcs = _sanitize_employee_services(derived_svcs, assignable_ids)
+        if (r.code == "company_admin" or has_any_admin_permission(clean_perms)) and "admin" not in cleaned_svcs:
+            cleaned_svcs = ["admin", *cleaned_svcs]
+        updates["allowed_services"] = cleaned_svcs
+        updates["can_manage_employees"] = any(
+            k in clean_perms for k in ("admin.users.view", "admin.users.create", "admin.users.edit")
+        )
+        updates["can_manage_roles"] = any(
+            k in clean_perms for k in ("admin.roles.create", "admin.roles.edit", "admin.roles.assign")
+        )
+        updates["can_view_audit_logs"] = "admin.audit_logs.view" in clean_perms
+        updates["can_view_trips_readonly"] = (
+            "logistics.trip.view_readonly" in clean_perms and "logistics.trip.manage" not in clean_perms
+        )
+
+    for k, v in updates.items():
+        if k == "allowed_services" and "permissions_json" not in updates:
             if r.code not in ("super_admin", "owner"):
                 v = _sanitize_employee_services(v, assignable_ids)
             else:

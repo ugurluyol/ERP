@@ -683,7 +683,25 @@ def evaluate_service_licenses(
         is_mandatory_owner = sid in MANDATORY_FOR_OWNER_SERVICES
 
         if is_owner_only and is_employee:
-            # Admin service is strictly owner-only; employees can NEVER access it
+            # Multi-Admin support: allow `admin` service for delegated company admins
+            # ONLY when `admin` is explicitly present in their role/custom `employee_allowed_services`.
+            emp_set_check = {
+                str(x).strip().lower() for x in (employee_allowed_services or []) if str(x).strip()
+            }
+            if "admin" in emp_set_check:
+                lic_map[sid] = {
+                    "serviceId": sid,
+                    "enabled": True,
+                    "grantedAt": None,
+                    "expiresAt": None,
+                    "daysLeft": None,
+                    "expired": False,
+                    "active": True,
+                    "mandatory": False,
+                    "ownerOnly": False,
+                }
+                business_active.append(sid)
+                continue
             lic_map[sid] = {
                 "serviceId": sid,
                 "enabled": False,

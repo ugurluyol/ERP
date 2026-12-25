@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import config
 from app.database import AsyncSessionLocal, init_db
-from app.routers import dashboard, fleet, messages, references, tir, trips
+from app.routers import dashboard, fleet, messages, references, state, tir, trips
 from app.seed import ensure_reference_defaults
 from uyol_sdk.service_licenses import attach_service_license_guard
 
@@ -44,6 +44,7 @@ app.add_middleware(
 attach_service_license_guard(app, "road")
 
 app.include_router(dashboard.router)
+app.include_router(state.router)
 app.include_router(trips.router)
 app.include_router(fleet.router)
 app.include_router(tir.router)

@@ -36,8 +36,8 @@ apps/api/storage/
 # Private internal architecture & design docs (NEVER push to GitHub)
 private-docs/
 
-# Reference / external projects (NEVER push to GitHub)
-road/
+# Reference / external projects (NEVER push to GitHub — root /road/ folder only)
+/road/
 
 # IDE & OS
 .vscode/
