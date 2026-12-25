@@ -1,5 +1,5 @@
 """
-U YOL ERP — Shared Service License & Entitlement Guard (`uyol_sdk.service_licenses`).
+UYOL ERP — Shared Service License & Entitlement Guard (`uyol_sdk.service_licenses`).
 
 Evaluates 1-month per-service business licenses stored in `accounts.uyol.app`
 (`account.metadata.serviceLicenses` with legacy fallback `account.metadata.allowedServices`)
@@ -251,7 +251,7 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "name": "Telegram Sürücü Çatı",
         "shortName": "Telegram",
         "category": "Kommunikasiya",
-        "description": "Ümumi U YOL Telegram botu ilə sürücülərlə canlı yazışma, səsli mesajlar, mesaj yönləndirmə və sənədlərin avtomatik bazaya ötürülməsi.",
+        "description": "Ümumi UYOL Telegram botu ilə sürücülərlə canlı yazışma, səsli mesajlar, mesaj yönləndirmə və sənədlərin avtomatik bazaya ötürülməsi.",
         "defaultDurationMonths": 1,
         "licensable": True,
         "sellable": True,
@@ -1128,7 +1128,7 @@ def attach_service_license_guard(
 ) -> None:
     """
     Attaches `ServiceLicenseMiddleware`, universal `AuditTrailMiddleware` (for sibling services),
-    AND an internal cache-invalidation route (`POST /internal/cache/clear-licenses`) to any U YOL FastAPI microservice.
+    AND an internal cache-invalidation route (`POST /internal/cache/clear-licenses`) to any UYOL FastAPI microservice.
     """
     if attach_audit and service_id.strip().lower() != "admin":
         from uyol_sdk.audit_middleware import attach_universal_audit_middleware

@@ -863,7 +863,7 @@ export function TelegramDriverChatPanel({
                   {copiedLink ? "Kopyalandı ✓" : "Linki Kopyala"}
                 </button>
                 <a
-                  href={`https://wa.me/?text=${encodeURIComponent(`Salam! U YOL ERP Telegram çatına qoşulmaq üçün bu linkə klikləyin: ${inviteModal.inviteUrl}`)}`}
+                  href={`https://wa.me/?text=${encodeURIComponent(`Salam! UYOL ERP Telegram çatına qoşulmaq üçün bu linkə klikləyin: ${inviteModal.inviteUrl}`)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="uyol-btn-secondary px-4 py-2 text-[12px] font-semibold inline-flex items-center gap-1.5"

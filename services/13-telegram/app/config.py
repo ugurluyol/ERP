@@ -13,7 +13,7 @@ DEFAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 class TelegramSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    service_name: str = "U YOL ERP — Telegram Sürücü Çatı Servisi (13-telegram)"
+    service_name: str = "UYOL ERP — Telegram Sürücü Çatı Servisi (13-telegram)"
     service_version: str = "1.0.0"
     port: int = int(os.getenv("PORT", "8013"))
     app_env: str = os.getenv("APP_ENV", "dev")
@@ -27,7 +27,7 @@ class TelegramSettings(BaseSettings):
     public_base_url: str = os.getenv("PUBLIC_BASE_URL", "https://logistics.uyol.app")
     internal_sync_secret: str = os.getenv("INTERNAL_SYNC_SECRET", "uyol-internal-sync-dev")
 
-    # Shared U YOL Bot credentials (stored ONLY in server .env.prod — NEVER in git!)
+    # Shared UYOL Bot credentials (stored ONLY in server .env.prod — NEVER in git!)
     telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
     telegram_bot_username: str = os.getenv("TELEGRAM_BOT_USERNAME", "")
     telegram_webhook_secret: str = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")

@@ -1,5 +1,5 @@
 """
-U YOL ERP — Universal Immutable Audit Trail Middleware (`uyol_sdk.audit_middleware`).
+UYOL ERP — Universal Immutable Audit Trail Middleware (`uyol_sdk.audit_middleware`).
 
 Automatically records EVERY meaningful action across ALL 12 ERP microservices:
   - Table & data views (`TABLE_VIEW`, `VIEW`)

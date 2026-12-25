@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# U YOL ERP — Safe, Repeatable Manual Deployment Script (AWS EC2 / Docker Compose)
+# UYOL ERP — Safe, Repeatable Manual Deployment Script (AWS EC2 / Docker Compose)
 # Features: flock lock, colored logs, --dry-run, --build fallback, pre-deploy pg_dump,
 #           one-by-one service rollout, healthcheck wait, automatic rollback on failure,
 #           external release history (/var/lib/uyol-erp), and production seed-account warning.
@@ -62,7 +62,7 @@ APP_SERVICES=(
 
 usage() {
   cat <<'EOF'
-U YOL ERP — Manual Deployment Tool
+UYOL ERP — Manual Deployment Tool
 
 Usage:
   ./scripts/deploy.sh [options] first-run [image-tag]

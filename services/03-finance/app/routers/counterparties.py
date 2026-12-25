@@ -438,7 +438,7 @@ async def _build_reconciliation(
     closing_balance = q_money(opening_balance + period_debit - period_credit)
     return {
         "title": "Qarşılıqlı Hesablaşmaların Üzləşdirmə Aktı (Акт сверки)",
-        "company_name": "U YOL Logistics MMC",
+        "company_name": "UYOL Logistics MMC",
         "company_voen": "1405982311",
         "counterparty": {
             "id": cp.id,

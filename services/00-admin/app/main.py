@@ -59,7 +59,7 @@ async def _seed_admin(db: AsyncSession) -> None:
     db.add(
         AdminCompanyConfig(
             tenant_id=tid,
-            company_name="U YOL Logistics MMC",
+            company_name="UYOL Logistics MMC",
             base_currency="AZN",
             finance_service_enabled=True,
             hr_service_enabled=True,
@@ -306,7 +306,7 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL Platforması — Servis 0: Admin (Müstəqil Mikroservis). "
+        "UYOL Platforması — Servis 0: Admin (Müstəqil Mikroservis). "
         "Mərkəzləşdirilmiş Valyuta (Maliyyə alınmayıbsa), Bütün Servislər Üzrə Silinməz Audit Logları (Yalnız Şirkət Sahibi) "
         "və Çoxformatlı Statistika (Excel/CSV/JSON)."
     ),
@@ -485,7 +485,7 @@ async def get_platform_services_manifest():
     """
     return JSONResponse(
         content={
-            "platform": "U YOL ERP",
+            "platform": "UYOL ERP",
             "version": config.service_version,
             "total": len(ERP_SERVICES_MANIFEST),
             "services": ERP_SERVICES_MANIFEST,

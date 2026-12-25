@@ -46,7 +46,7 @@ async def seed_finance_data(db: AsyncSession) -> None:
     db.add(
         FinanceSettings(
             tenant_id=tid,
-            company_name="U YOL Logistics MMC",
+            company_name="UYOL Logistics MMC",
             company_voen="1405982311",
             base_currency="AZN",
             low_margin_threshold_pct=Decimal("12.0000"),
@@ -139,7 +139,7 @@ async def seed_finance_data(db: AsyncSession) -> None:
     t2 = FinanceTripCard(
         tenant_id=tid, shipment_code="UY-2026-002", route_label="Bakı → Gəncə → Qazax (Daxili Daşıma + Anbar)",
         transport_mode="road", is_international=False, customer_counterparty_id=cp_azersun.id, customer_name=cp_azersun.name,
-        carrier_name="U YOL Parkı", vehicle_plate="77-UY-204", driver_name="Elvin Hüseynov",
+        carrier_name="UYOL Parkı", vehicle_plate="77-UY-204", driver_name="Elvin Hüseynov",
         trip_date=today - timedelta(days=28), pod_uploaded=True, pod_document_ref="POD-ACT-4410.pdf", status="closed",
     )
     t3 = FinanceTripCard(
@@ -159,7 +159,7 @@ async def seed_finance_data(db: AsyncSession) -> None:
     t5 = FinanceTripCard(
         tenant_id=tid, shipment_code="UY-2026-005", route_label="İstanbul → Bakı (Polimer Xammalı)",
         transport_mode="road", is_international=True, customer_counterparty_id=cp_socar.id, customer_name=cp_socar.name,
-        carrier_name="U YOL Parkı", vehicle_plate="90-UY-101", driver_name="Rəşad Əliyev",
+        carrier_name="UYOL Parkı", vehicle_plate="90-UY-101", driver_name="Rəşad Əliyev",
         trip_date=today - timedelta(days=75), pod_uploaded=True, pod_document_ref="POD-CMR-7910.pdf", status="closed",
     )
     db.add_all([t1, t2, t3, t4, t5])

@@ -42,7 +42,7 @@ async def seed_legal_data(db: AsyncSession) -> None:
                 "Sənəd №: {{cmr_nomresi}} · Tarix: {{tarix}}\n\n"
                 "1. Göndərən (Sender): {{gonderen_sirket}} (Ünvan: {{yukleme_unvani}})\n"
                 "2. Alan (Consignee): {{alan_sirket}} (Ünvan: {{bosaltma_unvani}})\n"
-                "3. Daşıyıcı (Carrier): U YOL Logistics MMC (VÖEN: 1405982311)\n"
+                "3. Daşıyıcı (Carrier): UYOL Logistics MMC (VÖEN: 1405982311)\n"
                 "4. Nəqliyyat Vasitəsi: {{tir_nomresi}} · Sürücü: {{surucu_adi}}\n"
                 "5. Yükün Təsviri: {{yuk_tesviri}}\n"
                 "6. Çəki / Həcm / Yer sayı: {{ceki_kq}} kq · {{hecm_cbm}} m³ · {{palet_sayi}} palet\n"
@@ -59,13 +59,13 @@ async def seed_legal_data(db: AsyncSession) -> None:
             (
                 "NƏQLİYYAT-EKSPEDİSİYA MÜQAVİLƏSİ № {{muqavile_nomresi}}\n"
                 "Bakı şəhəri · {{tarix}}\n\n"
-                "Bir tərəfdən «U YOL Logistics MMC» (VÖEN: 1405982311, Ekspeditor) və digər tərəfdən "
+                "Bir tərəfdən «UYOL Logistics MMC» (VÖEN: 1405982311, Ekspeditor) və digər tərəfdən "
                 "«{{musteri_adi}}» (VÖEN: {{musteri_voen}}, Sifarişçi) aşağıdakılar barədə razılaşdılar:\n\n"
                 "1. PREDMET: Ekspeditor Sifarişçinin sifarişi əsasında {{marsrut}} marşrutu üzrə yükün daşınmasını və gömrük müşayiətini təşkil edir.\n"
                 "2. QİYMƏT VƏ ÖDƏNİŞ: Xidmət haqqı {{mebleg}} {{valyuta}} təşkil edir. Ödəniş faktura təqdim edildikdən {{odenis_gunu}} gün ərzində aparılır.\n"
                 "3. DEADLINE VƏ BOŞDAYANMA: Yükləmə və boşaltma üçün 24 saat pulsuz vaxt verilir. Gecikmə halında hər gün üçün {{bosdayanma_tarifi}} ödənilir.\n"
                 "4. MƏSULİYYƏT: Beynəlxalq avtomobil daşımalarında tərəflərin məsuliyyəti CMR Konvensiyası (8.33 SDR/kq) ilə tənzimlənir.\n\n"
-                "Ekspeditor: U YOL Logistics MMC             Sifarişçi: {{musteri_adi}}"
+                "Ekspeditor: UYOL Logistics MMC             Sifarişçi: {{musteri_adi}}"
             ),
         ),
         (
@@ -76,7 +76,7 @@ async def seed_legal_data(db: AsyncSession) -> None:
             (
                 "DAŞIYICI (SUBPODRAT) MÜQAVİLƏSİ № {{muqavile_nomresi}}\n"
                 "Tarix: {{tarix}}\n\n"
-                "Sifarişçi: U YOL Logistics MMC ↔ Daşıyıcı: {{dasiyici_adi}} (VÖEN: {{dasiyici_voen}})\n"
+                "Sifarişçi: UYOL Logistics MMC ↔ Daşıyıcı: {{dasiyici_adi}} (VÖEN: {{dasiyici_voen}})\n"
                 "Marşrut: {{marsrut}} · TIR №: {{tir_nomresi}} · Alış Fraxtı: {{alis_qiymeti}} {{valyuta}}\n\n"
                 "ÖHDƏLİKLƏR:\n"
                 "- Daşıyıcı aktiv CMR sığortasına, DOZVOL icazələrinə və texniki saz TIR-a malik olmalıdır;\n"
@@ -93,7 +93,7 @@ async def seed_legal_data(db: AsyncSession) -> None:
                 "RƏSMİ REKLAMASİYA VƏ ZƏRƏR İDDİASI AKTI\n"
                 "Tarix: {{tarix}} · Daşıma №: {{dasima_kodu}} · CMR №: {{cmr_nomresi}}\n\n"
                 "Kimə: {{cavabdeh_sirket}}\n"
-                "Kimdən: U YOL Logistics MMC (Hüquq Departamenti)\n\n"
+                "Kimdən: UYOL Logistics MMC (Hüquq Departamenti)\n\n"
                 "MƏZMUN: {{marsrut}} marşrutu üzrə daşınan «{{yuk_tesviri}}» yükündə {{hadise_tesviri}} aşkar edilmişdir.\n"
                 "Tələb olunan zərər məbləği: {{teleb_meblegi}} AZN.\n"
                 "CMR Konvensiyasının 30-cu maddəsinə əsasən 14 təqvim günü ərzində rəsmi cavab və kompensasiya tələb edirik."
@@ -107,7 +107,7 @@ async def seed_legal_data(db: AsyncSession) -> None:
             (
                 "VƏKALƏTNAMƏ № {{vekalet_nomresi}}\n"
                 "Bakı şəhəri · Verilmə: {{tarix}} · Etibarlıdır: {{bitme_tarixi}}\n\n"
-                "«U YOL Logistics MMC» (VÖEN: 1405982311) əməkdaşı {{emekdas_adi}} (FİN: {{fin_kod}}) şəxsinə "
+                "«UYOL Logistics MMC» (VÖEN: 1405982311) əməkdaşı {{emekdas_adi}} (FİN: {{fin_kod}}) şəxsinə "
                 "AR Dövlət Gömrük Komitəsi postlarında {{dasima_kodu}} saylı yük üzrə gömrük bəyannamələrinin "
                 "təqdim edilməsi, imzalanması və yükün terminaldan təhvil alınması səlahiyyətini verir.\n\n"
                 "Baş Direktor: Elşən Məmmədov (M.Y.)"
@@ -121,7 +121,7 @@ async def seed_legal_data(db: AsyncSession) -> None:
             (
                 "YÜKÜN TƏHVİL-TƏSLİM AKTI (POD)\n"
                 "Tarix: {{tarix}} · Sifariş №: {{dasima_kodu}}\n\n"
-                "Təhvil verən: U YOL Logistics MMC (Sürücü: {{surucu_adi}}, TIR: {{tir_nomresi}})\n"
+                "Təhvil verən: UYOL Logistics MMC (Sürücü: {{surucu_adi}}, TIR: {{tir_nomresi}})\n"
                 "Təhvil alan: {{musteri_adi}} (Nümayəndə: {{qebul_eden}})\n"
                 "Yük: {{yuk_tesviri}} · Yer sayı: {{palet_sayi}} · Plomb №: {{plomb_nomresi}}\n\n"
                 "Yük tam, zədəsiz və plomblu halda təhvil alındı. Tərəflərin bir-birinə iradı yoxdur."
@@ -139,7 +139,7 @@ async def seed_legal_data(db: AsyncSession) -> None:
                 body_template=body_t,
                 placeholders=extract_placeholders(body_t),
                 is_system=True,
-                created_by="U YOL Hüquq Sistemi",
+                created_by="UYOL Hüquq Sistemi",
             )
         )
 
@@ -152,7 +152,7 @@ async def seed_legal_data(db: AsyncSession) -> None:
     ]
     for dno, title_d, cat_d, scode, cp_d, es_st, es_pr, tx in seed_docs:
         txt = (
-            f"U YOL LOGISTICS MMC — HÜQUQ VƏ SƏNƏD ARXİVİ\n"
+            f"UYOL LOGISTICS MMC — HÜQUQ VƏ SƏNƏD ARXİVİ\n"
             f"Sənəd №: {dno} | Kateqoriya: {cat_d.upper()}\n"
             f"Başlıq: {title_d}\n"
             f"Bağlı Daşıma: {scode} | Kontragent: {cp_d}\n"

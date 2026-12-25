@@ -1,5 +1,5 @@
 """
-U YOL ERP — Ultra-Granular Task/Action Permission Catalog & RBAC v3 Resolver.
+UYOL ERP — Ultra-Granular Task/Action Permission Catalog & RBAC v3 Resolver.
 
 Every real-world business action across the platform is broken down into its lowest-level
 atomic permission (`<domain>.<entity>.<action>`).
@@ -189,7 +189,7 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "telegram.chat.reply", "category": "telegram", "service": "telegram", "label": "Sürücülərə Telegram cavabı (mətn/fayl) yazmaq", "description": "ERP çatından sürücülərin Telegram-ına mesaj və sənəd göndərmək"},
     {"key": "telegram.chat.voice", "category": "telegram", "service": "telegram", "label": "Sürücülərə səsli mesaj göndərmək", "description": "ERP çatından mikrofonla səs yazıb sürücünün Telegram-ına göndərmək"},
     {"key": "telegram.chat.forward", "category": "telegram", "service": "telegram", "label": "Sürücü mesajlarını əməkdaşlara / qruplara yönləndirmək", "description": "Telegram-dan gələn mesaj, səs və sənədləri lazımi şəxsə yönləndirmək"},
-    {"key": "telegram.drivers.link", "category": "telegram", "service": "telegram", "label": "Sürücülər üçün Telegram qoşulma linki yaratmaq / ayırmaq", "description": "Yeni sürücünü U YOL Telegram botuna qoşmaq və ya əlaqəsini kəsmək"},
+    {"key": "telegram.drivers.link", "category": "telegram", "service": "telegram", "label": "Sürücülər üçün Telegram qoşulma linki yaratmaq / ayırmaq", "description": "Yeni sürücünü UYOL Telegram botuna qoşmaq və ya əlaqəsini kəsmək"},
     {"key": "telegram.bot.settings", "category": "telegram", "service": "telegram", "label": "Telegram bot ayarlarını idarə etmək", "description": "Bot webhook vəziyyətini və şirkət ayarlarını tənzimləmək"},
 ]
 

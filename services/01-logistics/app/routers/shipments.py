@@ -99,7 +99,7 @@ class ShipmentCreate(BaseModel):
     vehicle_id: str = ""
     vehicle_plate: str = ""
     driver_display: str = ""
-    carrier_name: str = "U YOL Parkı"
+    carrier_name: str = "UYOL Parkı"
     freight_price: float = 2500.0
     freight_currency: str = "USD"
     daily_delay_fee: Optional[float] = None

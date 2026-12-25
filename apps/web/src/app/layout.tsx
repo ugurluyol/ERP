@@ -10,7 +10,7 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: "U YOL ERP — Qlobal Lojistika İdarəetmə Platforması",
+  title: "UYOL ERP — Qlobal Lojistika İdarəetmə Platforması",
   description:
     "Mikroservis arxitekturalı, modulyar beynəlxalq lojistika ERP platforması.",
   icons: {

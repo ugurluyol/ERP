@@ -142,17 +142,17 @@ async def _post_birthday_if_missing(
     body = (
         f"🎂🎉 AD GÜNÜN MÜBARƏK, {full_name.upper()}!{age_part}\n"
         f"Bu gün əməkdaşımız {full_name}{role_str} öz ad gününü qeyd edir! "
-        f"Bütün U YOL komandası adından can sağlığı, bol uğur və gözəl günlər arzulayırıq! 🥳🎈"
+        f"Bütün UYOL komandası adından can sağlığı, bol uğur və gözəl günlər arzulayırıq! 🥳🎈"
     )
     msg = TaskChatMessage(
         tenant_id=tid,
         room_id=room.id,
-        sender_name="U YOL HR · Ad Günü Bildirişi",
+        sender_name="UYOL HR · Ad Günü Bildirişi",
         sender_role="Avtomatik Bildiriş",
         body=body,
         message_type="birthday",
         birthday_key=bkey,
-        reactions={"🎂": ["U YOL Komandası"], "🎉": ["Elşən Məmmədov"]},
+        reactions={"🎂": ["UYOL Komandası"], "🎉": ["Elşən Məmmədov"]},
     )
     db.add(msg)
     room.updated_at = datetime.now(timezone.utc)

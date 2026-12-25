@@ -8,7 +8,7 @@ from uuid import uuid4
 THEME_PRESETS: list[dict[str, Any]] = [
     {
         "key": "uyol_lime",
-        "name": "U YOL Elektrik Laym",
+        "name": "UYOL Elektrik Laym",
         "primary_color": "#1E1E1E",
         "accent_color": "#DDF32C",
         "accent_text_color": "#1E1E1E",
@@ -338,7 +338,7 @@ BLOCK_BLUEPRINTS: dict[str, dict[str, Any]] = {
 TEMPLATES: list[dict[str, Any]] = [
     {
         "key": "logistics_pro",
-        "name": "Lojistika Pro (U YOL Üslubu)",
+        "name": "Lojistika Pro (UYOL Üslubu)",
         "category": "Lojistika & TIR",
         "description": "Tünd + laym aksentli güclü beynəlxalq yükdaşıma landing page-i (Hero, Rəqəmlər, Marşrutlar, Xidmətlər, Tariflər, FAQ, Canlı Sorğu Formu).",
         "theme_key": "uyol_lime",

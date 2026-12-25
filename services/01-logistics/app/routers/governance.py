@@ -611,7 +611,7 @@ async def export_statistics(format: str = "xlsx", db: AsyncSession = Depends(get
             headers={"Content-Disposition": 'attachment; filename="uyol_logistics_statistics.csv"'},
         )
 
-    # Multi-sheet U YOL branded Excel workbook!
+    # Multi-sheet UYOL branded Excel workbook!
     wb = Workbook()
     wb.remove(wb.active)
 

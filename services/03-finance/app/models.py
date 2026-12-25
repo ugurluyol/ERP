@@ -26,7 +26,7 @@ class FinanceSettings(Base):
     __table_args__ = schema_args()
 
     tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
+    company_name: Mapped[str] = mapped_column(String(160), default="UYOL Logistics MMC")
     company_voen: Mapped[str] = mapped_column(String(20), default="1405982311")
     base_currency: Mapped[str] = mapped_column(String(10), default="AZN")
     low_margin_threshold_pct: Mapped[Decimal] = mapped_column(ExactMoney, default=Decimal("12.0000"))
@@ -102,14 +102,14 @@ class FinanceTripCard(Base):
     customer_counterparty_id: Mapped[str] = mapped_column(String(64), default="")
     customer_name: Mapped[str] = mapped_column(String(180), default="")
     carrier_counterparty_id: Mapped[str] = mapped_column(String(64), default="")
-    carrier_name: Mapped[str] = mapped_column(String(180), default="U YOL Parkı")
+    carrier_name: Mapped[str] = mapped_column(String(180), default="UYOL Parkı")
 
     vehicle_id: Mapped[str] = mapped_column(String(64), default="")
     vehicle_plate: Mapped[str] = mapped_column(String(48), default="")
     driver_name: Mapped[str] = mapped_column(String(140), default="")
 
     # Multi-company / Holding / Cash-desk split, Partner-truck profit share & Manager commission
-    company_entity: Mapped[str] = mapped_column(String(100), default="U YOL Logistics MMC")
+    company_entity: Mapped[str] = mapped_column(String(100), default="UYOL Logistics MMC")
     ownership_kind: Mapped[str] = mapped_column(String(20), default="oz")  # oz | ortaq | kenar
     partner_share_pct: Mapped[Decimal] = mapped_column(ExactMoney, default=ZERO)
     manager_name: Mapped[str] = mapped_column(String(120), default="")

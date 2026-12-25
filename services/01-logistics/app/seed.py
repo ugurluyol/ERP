@@ -29,7 +29,7 @@ async def seed_logistics_data(db: AsyncSession) -> None:
     db.add(
         LogisticsSettings(
             tenant_id=tid,
-            company_name="U YOL Logistics MMC",
+            company_name="UYOL Logistics MMC",
             base_currency="AZN",
             default_daily_delay_fee=150.0,
             default_delay_fee_currency="USD",
@@ -149,7 +149,7 @@ async def seed_logistics_data(db: AsyncSession) -> None:
         origin="İstanbul, TR", destination="Bakı, AZ", cargo_description="Sənaye kompressor avadanlıqları",
         weight_kg=18400, volume_cbm=68, capacity_cbm=90, packages=24,
         vehicle_id=vehicles[0].id, vehicle_plate="90-UY-701", driver_display="Kamran Həsənov (+994 50 311 45 20)",
-        carrier_name="U YOL Parkı", freight_price=3350, freight_currency="USD",
+        carrier_name="UYOL Parkı", freight_price=3350, freight_currency="USD",
         daily_delay_fee=150, delay_fee_currency="USD",
         loading_arrived_at="2026-12-09", loading_deadline="2026-12-10", loading_completed_at="2026-12-12",  # 2 days overdue!
         unloading_arrived_at="", unloading_deadline="2026-12-17", unloading_completed_at="",
@@ -162,7 +162,7 @@ async def seed_logistics_data(db: AsyncSession) -> None:
         origin="Rotterdam, NL", destination="Bakı, AZ", cargo_description="Avropa tekstil xammalı (Yığma TIR)",
         weight_kg=19200, volume_cbm=84, capacity_cbm=92, packages=32,
         vehicle_id=vehicles[1].id, vehicle_plate="99-UY-312", driver_display="Rəvan Quliyev (+994 55 480 12 90)",
-        carrier_name="U YOL Parkı", freight_price=5400, freight_currency="EUR",
+        carrier_name="UYOL Parkı", freight_price=5400, freight_currency="EUR",
         daily_delay_fee=180, delay_fee_currency="EUR",
         loading_arrived_at="2026-12-03", loading_deadline="2026-12-04", loading_completed_at="2026-12-04",  # On time
         unloading_arrived_at="2026-12-10", unloading_deadline="2026-12-11", unloading_completed_at="",        # Still waiting -> 3 days overdue on Dec 14!
@@ -175,7 +175,7 @@ async def seed_logistics_data(db: AsyncSession) -> None:
         origin="İstanbul, TR", destination="Bakı, AZ", cargo_description="Soyudulmuş qida məhsulları (+4°C)",
         weight_kg=14800, volume_cbm=62, capacity_cbm=86, packages=20,
         vehicle_id=vehicles[2].id, vehicle_plate="77-UY-508", driver_display="Fərid Məmmədli (+994 70 212 99 04)",
-        carrier_name="U YOL Parkı", freight_price=2950, freight_currency="USD",
+        carrier_name="UYOL Parkı", freight_price=2950, freight_currency="USD",
         daily_delay_fee=200, delay_fee_currency="USD",
         loading_arrived_at="2026-12-13", loading_deadline="2026-12-14", loading_completed_at="",
         unloading_arrived_at="", unloading_deadline="2026-12-19", unloading_completed_at="",
@@ -202,7 +202,7 @@ async def seed_logistics_data(db: AsyncSession) -> None:
         origin="Bakı, AZ", destination="Qəbələ, AZ", cargo_description="U-Send Şəhərlərarası bağlama və ehtiyat hissələri",
         weight_kg=850, volume_cbm=7.5, capacity_cbm=15, packages=18,
         vehicle_id=vehicles[5].id, vehicle_plate="90-UY-119", driver_display="Vüsal Babayev (+994 55 612 34 78)",
-        carrier_name="U YOL Parkı", freight_price=420, freight_currency="AZN",
+        carrier_name="UYOL Parkı", freight_price=420, freight_currency="AZN",
         daily_delay_fee=100, delay_fee_currency="AZN",
         loading_arrived_at="2026-12-14", loading_deadline="2026-12-14", loading_completed_at="2026-12-14",
         unloading_arrived_at="2026-12-14", unloading_deadline="2026-12-15", unloading_completed_at="2026-12-14",
@@ -239,7 +239,7 @@ async def seed_logistics_data(db: AsyncSession) -> None:
     # 7. Carrier Rates
     db.add_all(
         [
-            CarrierRate(tenant_id=tid, rate_code="CR-101", carrier_name="U YOL Parkı (Öz TIR)", mode="road", origin="İstanbul, TR", destination="Bakı, AZ", equipment="TIR 90m³ (FTL)", buy_rate=2450, surcharges=180, currency="USD", transit_days=4, reliability_score=4.9),
+            CarrierRate(tenant_id=tid, rate_code="CR-101", carrier_name="UYOL Parkı (Öz TIR)", mode="road", origin="İstanbul, TR", destination="Bakı, AZ", equipment="TIR 90m³ (FTL)", buy_rate=2450, surcharges=180, currency="USD", transit_days=4, reliability_score=4.9),
             CarrierRate(tenant_id=tid, rate_code="CR-102", carrier_name="Maersk Line", mode="sea_fcl", origin="Şanxay, CN", destination="Poti / Bakı, AZ", equipment="40'HC Konteyner", buy_rate=3350, surcharges=420, currency="USD", transit_days=29, reliability_score=4.6),
             CarrierRate(tenant_id=tid, rate_code="CR-103", carrier_name="Turkish Cargo", mode="air", origin="Frankfurt, DE", destination="Bakı (GYD), AZ", equipment="Hava Kargo (+500 kq)", buy_rate=2850, surcharges=240, currency="USD", transit_days=2, reliability_score=4.8),
             CarrierRate(tenant_id=tid, rate_code="CR-104", carrier_name="Anadolu Trans TIR", mode="road", origin="Rotterdam, NL", destination="Bakı, AZ", equipment="TIR 92m³", buy_rate=4600, surcharges=310, currency="EUR", transit_days=9, reliability_score=4.5),

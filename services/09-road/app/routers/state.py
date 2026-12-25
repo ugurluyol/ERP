@@ -47,7 +47,7 @@ def _resolve_actor(request: Request, x_actor_name: Optional[str]) -> str:
         return str(ident["email"])
     if x_actor_name and x_actor_name.strip():
         return x_actor_name.strip()[:180]
-    return "U YOL İstifadəçisi"
+    return "UYOL İstifadəçisi"
 
 
 class RoadStatePutRequest(BaseModel):

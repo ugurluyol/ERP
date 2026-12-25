@@ -710,7 +710,7 @@ export function CrmQuotesView({ onNotify }: { onNotify: (msg: string) => void })
           <div className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-xl overflow-hidden">
             <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
               <div>
-                <h4 className="text-[15px] font-bold">U YOL LOGISTICS — KOMMERSİYA TƏKLİFİ {preview.quote_number}</h4>
+                <h4 className="text-[15px] font-bold">UYOL LOGISTICS — KOMMERSİYA TƏKLİFİ {preview.quote_number}</h4>
                 <div className="text-[11px] text-[#DDF32C]">{preview.customer_name} · {preview.route_label}</div>
               </div>
               <button onClick={() => setPreview(null)} className="cursor-pointer"><X className="w-5 h-5" /></button>

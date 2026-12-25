@@ -68,7 +68,7 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     summary:
       "Şirkətin bütün əməkdaş hesablarını, rol əsaslı giriş icazələrini (RBAC), 2FA təhlükəsizliyini, real vaxt bildirişlərini və silinməz əməliyyat loqlarını vahid mərkəzdən idarə edin.",
     fullDescription:
-      "Admin servisi U YOL ERP platformasının idarəetmə və təhlükəsizlik özəyidir. Şirkət sahibi və səlahiyyətli idarəçilər burada əməkdaşlar üçün hesab yarada, vəzifəyə uyğun servis icazələri təyin edə, iki mərhələli doğrulamanı (2FA/MFA) aktivləşdirə, şifrə yeniləmə müraciətlərini təsdiqləyə və bütün ERP servislərində baş verən dəyişiklikləri silinməz audit loqları vasitəsilə izləyə bilərlər.",
+      "Admin servisi UYOL ERP platformasının idarəetmə və təhlükəsizlik özəyidir. Şirkət sahibi və səlahiyyətli idarəçilər burada əməkdaşlar üçün hesab yarada, vəzifəyə uyğun servis icazələri təyin edə, iki mərhələli doğrulamanı (2FA/MFA) aktivləşdirə, şifrə yeniləmə müraciətlərini təsdiqləyə və bütün ERP servislərində baş verən dəyişiklikləri silinməz audit loqları vasitəsilə izləyə bilərlər.",
     highlights: [
       "Mərkəzi Hesab & Rol idarəetməsi (RBAC + 2FA/MFA)",
       "Bütün servislər üzrə silinməz Audit Logları",
@@ -102,7 +102,7 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
         tabId: "services",
         badge: "Kataloq",
         description:
-          "U YOL ERP ekosistemindəki bütün 11 servisin imkanları, alt modulları, inteqrasiyaları və şirkətin aktiv 1 aylıq lisenziya statusları haqqında ətraflı məlumat mərkəzi.",
+          "UYOL ERP ekosistemindəki bütün 11 servisin imkanları, alt modulları, inteqrasiyaları və şirkətin aktiv 1 aylıq lisenziya statusları haqqında ətraflı məlumat mərkəzi.",
       },
       {
         title: "İdarəetmə Statistikası",
@@ -934,7 +934,7 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     benefits: [
       "Məlumatlar PostgreSQL ortaq bazasında saxlandığından bütün komanda eyni canlı reys vəziyyətini görür.",
       "Geri al (Ctrl+Z, 30 addım) və tam audit tarixçəsi əməliyyat səhvlərinin qarşısını alır.",
-      "U YOL ERP hesabı ilə avtomatik daxil olur — ayrıca qeydiyyat və ya şifrə tələb etmir.",
+      "UYOL ERP hesabı ilə avtomatik daxil olur — ayrıca qeydiyyat və ya şifrə tələb etmir.",
     ],
     integrations: ["logistics", "road", "finance", "legal", "hr"],
     targetRoles: ["Dispetçer", "Lojistika Meneceri", "Mühasib", "Şirkət Sahibi"],
@@ -999,15 +999,15 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
     name: "Telegram Sürücü Çatı",
     shortName: "Telegram Çat",
     sellable: true,
-    tagline: "Ortaq U YOL Telegram botu ilə sürücülərlə canlı yazışma, səsli mesaj və sənəd axını",
+    tagline: "Ortaq UYOL Telegram botu ilə sürücülərlə canlı yazışma, səsli mesaj və sənəd axını",
     category: "Kommunikasiya",
     defaultTab: "drivers",
     summary:
       "Sürücülərə 7 günlük bir dəfəlik dəvət linki göndərərək telefon təsdiqi ilə ERP çatına qoşun; mətn, səsli mesaj, foto və sənəd mübadiləsi aparın, istənilən mesajı əməkdaşlara yönləndirin.",
     fullDescription:
-      "Telegram Sürücü Çatı (13-telegram) ümumi U YOL Telegram botunu çoxşirkətli (multi-tenant) şəkildə ERP-nin daxili Komanda Çatı ilə birləşdirir. Dispetçer sürücü üçün 1 kliklə 7 günlük dəvət linki yaradır, sürücü telefonunu təsdiqləyib bağlandıqdan sonra bütün yazışmalar və səsli mesajlar birbaşa ERP-dən aparılır. Sürücünün atdığı sənədlər avtomatik Sənədlər Bazasına (12-documents) düşür və 1 kliklə istənilən ERP cədvəlinə link kimi bağlanır və ya lazımi əməkdaşa yönləndirilir.",
+      "Telegram Sürücü Çatı (13-telegram) ümumi UYOL Telegram botunu çoxşirkətli (multi-tenant) şəkildə ERP-nin daxili Komanda Çatı ilə birləşdirir. Dispetçer sürücü üçün 1 kliklə 7 günlük dəvət linki yaradır, sürücü telefonunu təsdiqləyib bağlandıqdan sonra bütün yazışmalar və səsli mesajlar birbaşa ERP-dən aparılır. Sürücünün atdığı sənədlər avtomatik Sənədlər Bazasına (12-documents) düşür və 1 kliklə istənilən ERP cədvəlinə link kimi bağlanır və ya lazımi əməkdaşa yönləndirilir.",
     highlights: [
-      "Ortaq U YOL Telegram Botu — hər şirkət üçün tam təcrid olunmuş sürücü bazası",
+      "Ortaq UYOL Telegram Botu — hər şirkət üçün tam təcrid olunmuş sürücü bazası",
       "İkitərəfli mətn, fayl, foto və canlı Səsli Mesaj (mikrofon → Telegram Voice)",
       "İstənilən sürücü mesajını 1 kliklə ERP əməkdaşına və ya Komanda qrupuna yönləndirmək",
       "Gələn sənədlərin avtomatik Sənədlər Bazasına yazılması və DB cədvəlinə linklənməsi",

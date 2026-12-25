@@ -18,7 +18,7 @@ export function FinanceCompanyPnlView({ role, onNotify }: Props) {
 
   // Trip Rule inline edit
   const [editTripId, setEditTripId] = useState<string | null>(null);
-  const [trEntity, setTrEntity] = useState("U YOL Logistics MMC");
+  const [trEntity, setTrEntity] = useState("UYOL Logistics MMC");
   const [trOwn, setTrOwn] = useState("oz");
   const [trPartnerPct, setTrPartnerPct] = useState("0");
   const [trMgrName, setTrMgrName] = useState("");
@@ -70,7 +70,7 @@ export function FinanceCompanyPnlView({ role, onNotify }: Props) {
 
   const openTripRule = (t: any) => {
     setEditTripId(t.id);
-    setTrEntity(t.company_entity || "U YOL Logistics MMC");
+    setTrEntity(t.company_entity || "UYOL Logistics MMC");
     setTrOwn(t.ownership_kind || "oz");
     setTrPartnerPct(String(t.partner_share_pct ?? 0));
     setTrMgrName(t.manager_name || "");
@@ -279,7 +279,7 @@ export function FinanceCompanyPnlView({ role, onNotify }: Props) {
           <div className="p-4 rounded-xl bg-[#F2F2F7] grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
             <div>
               <label className="block text-[11px] font-bold text-[#6B7280]">Şirkət / Kassa</label>
-              <input value={trEntity} onChange={(e) => setTrEntity(e.target.value)} placeholder="U YOL MMC / Nağd Kassa" className="w-full h-9 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs" />
+              <input value={trEntity} onChange={(e) => setTrEntity(e.target.value)} placeholder="UYOL MMC / Nağd Kassa" className="w-full h-9 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs" />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-[#6B7280]">Maşın növü</label>

@@ -12,7 +12,7 @@ export function TmsModuleView({ onNotify }: { onNotify: (msg: string) => void })
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({
     customer_name: "",
-    carrier_name: "U YOL Fleet",
+    carrier_name: "UYOL Fleet",
     mode: "road",
     hierarchy_type: "direct",
     origin: "İstanbul, TR",

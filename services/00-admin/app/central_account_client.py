@@ -137,11 +137,11 @@ def map_central_account_to_erp(account: dict[str, Any], default_tenant_id: str) 
         tenant_id = default_tenant_id
     if not company_name:
         if account_tier == "super_admin":
-            company_name = "U YOL Platforma Administrasiyası"
+            company_name = "UYOL Platforma Administrasiyası"
         elif account_tier == "business":
-            company_name = f"{full_name} MMC" if "@" not in full_name else "U YOL Logistics MMC"
+            company_name = f"{full_name} MMC" if "@" not in full_name else "UYOL Logistics MMC"
         else:
-            company_name = "U YOL Logistics MMC"
+            company_name = "UYOL Logistics MMC"
 
     return {
         "uid": uid,
@@ -247,7 +247,7 @@ class CentralAccountClient:
     # ------------------------------------------------------------------
     # 1. AUTH, OTP REGISTRATION, MFA, REFRESH, PASSWORD RESET
     # ------------------------------------------------------------------
-    async def login(self, identifier: str, password: str, device_name: str = "U YOL ERP Web") -> dict[str, Any]:
+    async def login(self, identifier: str, password: str, device_name: str = "UYOL ERP Web") -> dict[str, Any]:
         res = await self._request(
             "POST",
             "/api/v1/auth/login",

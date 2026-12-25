@@ -146,7 +146,7 @@ async def get_company_pnl(
         tot_mgr += mgr_pay
 
         mgr_key = (t.manager_name or "Təyin edilməyib").strip()
-        ent_key = (t.company_entity or "U YOL Logistics MMC").strip()
+        ent_key = (t.company_entity or "UYOL Logistics MMC").strip()
         own_map = {"oz": "Öz maşınımız", "ortaq": "Partnyor (şərikli)", "kenar": "Kənar daşıyıcı"}
         own_key = own_map.get(t.ownership_kind or "oz", t.ownership_kind or "oz")
 
@@ -242,7 +242,7 @@ async def update_trip_profit_rules(trip_card_id: str, payload: TripProfitRuleIn,
         raise HTTPException(status_code=404, detail="Reys maliyyə kartı tapılmadı")
 
     if payload.company_entity is not None:
-        t.company_entity = payload.company_entity.strip() or "U YOL Logistics MMC"
+        t.company_entity = payload.company_entity.strip() or "UYOL Logistics MMC"
     if payload.ownership_kind is not None:
         t.ownership_kind = payload.ownership_kind
     if payload.partner_share_pct is not None:

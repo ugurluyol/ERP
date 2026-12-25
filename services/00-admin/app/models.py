@@ -24,7 +24,7 @@ class AdminCompanyConfig(Base):
     __table_args__ = schema_args()
 
     tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
+    company_name: Mapped[str] = mapped_column(String(160), default="UYOL Logistics MMC")
     base_currency: Mapped[str] = mapped_column(String(10), default="AZN")
     finance_service_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     hr_service_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -126,7 +126,7 @@ class AdminUserAccount(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     central_account_uid: Mapped[str] = mapped_column(String(80), index=True, default="")
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
-    company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
+    company_name: Mapped[str] = mapped_column(String(160), default="UYOL Logistics MMC")
     subdomain: Mapped[str] = mapped_column(String(64), index=True, default="")
     full_name: Mapped[str] = mapped_column(String(140), nullable=False)
     email: Mapped[str] = mapped_column(String(180), index=True, nullable=False)

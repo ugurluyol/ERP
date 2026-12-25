@@ -232,8 +232,8 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL ERP — Servis 13: Telegram Sürücü Çatı (Müstəqil Mikroservis). "
-        "Ümumi U YOL Telegram botu ilə sürücülərlə iki-tərəfli mətn/səs/sənəd yazışması, "
+        "UYOL ERP — Servis 13: Telegram Sürücü Çatı (Müstəqil Mikroservis). "
+        "Ümumi UYOL Telegram botu ilə sürücülərlə iki-tərəfli mətn/səs/sənəd yazışması, "
         "faylların 12-documents bazasına avtomatik ötürülməsi və ERP Komanda Çatına yönləndirmə."
     ),
     lifespan=lifespan,
@@ -403,7 +403,7 @@ async def telegram_webhook(
         if not code:
             await tg_client.send_message(
                 chat_id,
-                "Salam! U YOL Sürücü Çatına qoşulmaq üçün şirkətinizin ofisindən aldığınız birdəfəlik qoşulma linkinə klikləyin.",
+                "Salam! UYOL Logistics Sürücü Çatına qoşulmaq üçün şirkətinizin ofisindən aldığınız birdəfəlik qoşulma linkinə klikləyin.",
             )
             await db.commit()
             return {"ok": True, "event": "start_no_code"}
@@ -446,7 +446,7 @@ async def telegram_webhook(
             await db.commit()
             await tg_client.send_message(
                 chat_id,
-                f"Salam, {driver.full_name}! U YOL ERP çatına uğurla qoşuldunuz. Mesaj, səs və sənədlərinizi birbaşa bura göndərə bilərsiniz.",
+                f"Salam, {driver.full_name}! UYOL Logistics çatına uğurla qoşuldunuz. Mesaj, səs və sənədlərinizi birbaşa bura göndərə bilərsiniz.",
                 reply_markup={"remove_keyboard": True},
             )
             return {"ok": True, "event": "linked_instant"}
@@ -501,7 +501,7 @@ async def telegram_webhook(
                 await db.commit()
                 await tg_client.send_message(
                     chat_id,
-                    f"Salam, {driver.full_name}! Nömrəniz təsdiqləndi və U YOL ERP çatına qoşuldunuz. Yazışma, səsli mesaj və sənədlərinizi bura göndərə bilərsiniz.",
+                    f"Salam, {driver.full_name}! Nömrəniz təsdiqləndi və UYOL Logistics çatına qoşuldunuz. Yazışma, səsli mesaj və sənədlərinizi bura göndərə bilərsiniz.",
                     reply_markup={"remove_keyboard": True},
                 )
                 return {"ok": True, "event": "linked_phone_verified"}

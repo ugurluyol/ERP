@@ -24,7 +24,7 @@ class LogisticsSettings(Base):
     __table_args__ = schema_args()
 
     tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
+    company_name: Mapped[str] = mapped_column(String(160), default="UYOL Logistics MMC")
     base_currency: Mapped[str] = mapped_column(String(10), default="AZN")
     default_daily_delay_fee: Mapped[float] = mapped_column(Float, default=150.0)
     default_delay_fee_currency: Mapped[str] = mapped_column(String(10), default="USD")
@@ -158,7 +158,7 @@ class Shipment(Base):
     vehicle_id: Mapped[str] = mapped_column(String(64), default="")
     vehicle_plate: Mapped[str] = mapped_column(String(48), default="")
     driver_display: Mapped[str] = mapped_column(String(140), default="")
-    carrier_name: Mapped[str] = mapped_column(String(120), default="U YOL Parkı")
+    carrier_name: Mapped[str] = mapped_column(String(120), default="UYOL Parkı")
 
     # Freight Price with Currency selector
     freight_price: Mapped[float] = mapped_column(Float, default=0.0)

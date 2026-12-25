@@ -78,7 +78,7 @@ def _build_contract_template_text(
             f"TAM MADDİ MƏSULİYYƏT MÜQAVİLƏSİ № {contract_number}\n"
             f"Bakı şəhəri · Tarix: {start_date.isoformat()}\n\n"
             f"1. TƏRƏFLƏR:\n"
-            f"İşəgötürən: «U YOL Logistics MMC» (VÖEN: 1405982311)\n"
+            f"İşəgötürən: «UYOL Logistics MMC» (VÖEN: 1405982311)\n"
             f"İşçi: {full_name} (FİN: {emp.fin_code or '—'}, Vəzifə: {emp.position})\n\n"
             f"2. MÜQAVİLƏNİN PREDMETİ:\n"
             f"İşçi daşınması həvalə edilmiş nəqliyyat vasitəsinin (TIR/qoşqu), yanacaq kartlarının, CMR/gömrük "
@@ -88,13 +88,13 @@ def _build_contract_template_text(
             f"- AETR iş-istirahət rejiminə, yol hərəkəti və ADR təhlükəsizlik qaydalarına riayət etmək;\n"
             f"- Qəza, zədələnmə və ya gecikmə riski yarandıqda dərhal Dispetçer Mərkəzinə məlumat vermək.\n\n"
             f"4. İMZALAR:\n"
-            f"İşəgötürən: U YOL Logistics MMC (M.Y.)          İşçi: {full_name} (İmza)"
+            f"İşəgötürən: UYOL Logistics MMC (M.Y.)          İşçi: {full_name} (İmza)"
         )
     return (
         f"{type_label.upper()} № {contract_number}\n"
         f"Bakı şəhəri · Tarix: {start_date.isoformat()}\n\n"
         f"1. TƏRƏFLƏR:\n"
-        f"İşəgötürən: «U YOL Logistics MMC» (VÖEN: 1405982311)\n"
+        f"İşəgötürən: «UYOL Logistics MMC» (VÖEN: 1405982311)\n"
         f"İşçi: {full_name} (FİN: {emp.fin_code or '—'}, Ş/V: {emp.id_card_number or '—'}, Tel: {emp.phone})\n\n"
         f"2. VƏZİFƏ VƏ İŞ ŞƏRAİTİ:\n"
         f"- Şöbə: {emp.department}\n"
@@ -107,7 +107,7 @@ def _build_contract_template_text(
         f"- İllik əsas əmək məzuniyyəti: {emp.annual_leave_balance_days} təqvim günü\n"
         f"- Vergi, DSMF, İTS və işsizlikdən sığorta tutulmaları AR qanunvericiliyinə əsasən tətbiq edilir.\n\n"
         f"4. İMZALAR:\n"
-        f"İşəgötürən: U YOL Logistics MMC (M.Y.)          İşçi: {full_name} (İmza)"
+        f"İşəgötürən: UYOL Logistics MMC (M.Y.)          İşçi: {full_name} (İmza)"
     )
 
 

@@ -71,7 +71,7 @@ interface TrackProps {
 
 /**
  * 9-stage horizontal clickable tracker (exact situational UX from road prototype,
- * adapted to U YOL Brand Book v1.0: #1E1E1E completed, #DDF32C + #1E1E1E active, amber pending dot).
+ * adapted to UYOL Brand Book v1.0: #1E1E1E completed, #DDF32C + #1E1E1E active, amber pending dot).
  */
 export function RoadTripTrack({ trip, compact = false, selectedStage = null, onSelectStage }: TrackProps) {
   const stages: any[] = trip?.stages || [];

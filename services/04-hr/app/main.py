@@ -50,7 +50,7 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL Platforması — Servis 4: İnsan Resursları (Müstəqil Mikroservis). "
+        "UYOL Platforması — Servis 4: İnsan Resursları (Müstəqil Mikroservis). "
         "Əməkdaş bazası və sistem hesabı yaratma, TIR sürücüləri & sənəd uyğunluğu (CE, ADR, Taxoqraf, Tibbi, Viza), "
         "Davamiyyət & AETR nəzarəti, Məzuniyyət & Ezamiyyət, AR Əməkhaqqı (DSMF/İTS/İşsizlik/Gəlir Vergisi), "
         "İşə Qəbul (Namizəd → Əməkdaş) və SƏTƏM təlimləri."

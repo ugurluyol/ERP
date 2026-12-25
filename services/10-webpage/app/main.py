@@ -34,7 +34,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=config.service_name,
     version=config.service_version,
-    description="U YOL ERP — Servis 10: Web Page (Landing Page Visual Builder, Live Hosting, HTML Export & Lead Capture).",
+    description="UYOL ERP — Servis 10: Web Page (Landing Page Visual Builder, Live Hosting, HTML Export & Lead Capture).",
     lifespan=lifespan,
 )
 

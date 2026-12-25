@@ -24,7 +24,7 @@ class EmailDomain(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
-    company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
+    company_name: Mapped[str] = mapped_column(String(160), default="UYOL Logistics MMC")
     domain: Mapped[str] = mapped_column(String(160), index=True, nullable=False)
     is_platform_default: Mapped[bool] = mapped_column(Boolean, default=False)
     mx_host: Mapped[str] = mapped_column(String(160), default="mail.uyol.app")
@@ -43,7 +43,7 @@ class EmailMailbox(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     user_id: Mapped[str] = mapped_column(String(64), index=True, default="")
-    company_name: Mapped[str] = mapped_column(String(160), default="U YOL Logistics MMC")
+    company_name: Mapped[str] = mapped_column(String(160), default="UYOL Logistics MMC")
     display_name: Mapped[str] = mapped_column(String(140), default="")
     email_address: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
     domain: Mapped[str] = mapped_column(String(160), index=True, default="uyol.app")

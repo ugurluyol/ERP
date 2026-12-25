@@ -94,11 +94,11 @@ export function OverviewAndAnalyticsView({
 
   return (
     <div className="space-y-5">
-      {/* U YOL Hero Command Header */}
+      {/* UYOL Hero Command Header */}
       <div className="rounded-[14px] bg-[#1E1E1E] text-[#F2F2F2] p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="text-[11px] font-medium text-[#DDF32C] tracking-wide">
-            U YOL LOGISTICS ERP · CANLI ƏMƏLİYYAT MƏRKƏZİ
+            UYOL LOGISTICS ERP · CANLI ƏMƏLİYYAT MƏRKƏZİ
           </div>
           <h2 className="text-[24px] leading-[30px] font-semibold text-white mt-1">
             {mode === "overview" ? "Xoş gəldiniz! Bütün qlobal axın nəzarətinizdədir." : "BI Analitika, KPI və İnteqrasiya Mərkəzi"}

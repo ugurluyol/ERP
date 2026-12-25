@@ -29,7 +29,7 @@ async def seed_analytics_data(db: AsyncSession) -> None:
                 is_system_template=True,
                 is_active=preset["is_active"],
                 widgets_config=preset["widgets_config"],
-                created_by="U YOL Şablon",
+                created_by="UYOL Şablon",
             )
         )
 
@@ -40,7 +40,7 @@ async def seed_analytics_data(db: AsyncSession) -> None:
         AnalyticsExportPreset(
             tenant_id=tid,
             name="Rəhbərlik Aylıq İcmal Paketi (CEO)",
-            report_title="U YOL · Rəhbərlik Aylıq Analitik Hesabatı",
+            report_title="UYOL · Rəhbərlik Aylıq Analitik Hesabatı",
             default_format="pdf",
             selections=[
                 {"dataset_key": "executive_kpis", "columns": _all_cols("executive_kpis")},
@@ -53,7 +53,7 @@ async def seed_analytics_data(db: AsyncSession) -> None:
         AnalyticsExportPreset(
             tenant_id=tid,
             name="Maliyyə & Vergi Paketi (CFO)",
-            report_title="U YOL · Maliyyə, Faktura və Debitor/Kreditor Hesabatı",
+            report_title="UYOL · Maliyyə, Faktura və Debitor/Kreditor Hesabatı",
             default_format="xlsx",
             selections=[
                 {"dataset_key": "finance_trips", "columns": _all_cols("finance_trips")},
@@ -66,7 +66,7 @@ async def seed_analytics_data(db: AsyncSession) -> None:
         AnalyticsExportPreset(
             tenant_id=tid,
             name="Lojistika, Avtopark & Gömrük Paketi (COO)",
-            report_title="U YOL · Lojistika Əməliyyatları və Gömrük Hesabatı",
+            report_title="UYOL · Lojistika Əməliyyatları və Gömrük Hesabatı",
             default_format="xlsx",
             selections=[
                 {"dataset_key": "logistics_shipments", "columns": _all_cols("logistics_shipments")},

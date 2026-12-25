@@ -1195,9 +1195,9 @@ async def seed_auth_data(db: AsyncSession) -> None:
             generated = True
         super_adm = AdminUserAccount(
             tenant_id=tid,
-            company_name="U YOL Platforma Administrasiyası",
+            company_name="UYOL Platforma Administrasiyası",
             subdomain="",
-            full_name="U YOL Baş Admin",
+            full_name="UYOL Baş Admin",
             email=admin_email,
             personal_email=admin_email,
             phone="",
@@ -1356,7 +1356,7 @@ class CreateEmployeeRequest(BaseModel):
 class InternalMailAccountSyncRequest(BaseModel):
     email: str = Field(..., min_length=4, max_length=180)
     full_name: str = Field(..., min_length=2, max_length=140)
-    company_name: str = "U YOL Logistics MMC"
+    company_name: str = "UYOL Logistics MMC"
     account_tier: str = "business"  # super_admin | business | user
     role_code: str = ""  # defaults to super_admin / owner / dispatcher based on account_tier
     tenant_id: str = ""
@@ -1431,7 +1431,7 @@ async def get_tenant_info(
             "is_admin_portal": sub == "admin",
             "subdomain": sub or "admin",
             "base_domain": config.base_domain,
-            "company_name": "U YOL Logistics ERP",
+            "company_name": "UYOL Logistics ERP",
             "tenant_id": config.default_tenant_id,
         }
 
@@ -1453,7 +1453,7 @@ async def get_tenant_info(
             "is_admin_portal": False,
             "subdomain": sub,
             "base_domain": config.base_domain,
-            "company_name": "U YOL Logistics ERP",
+            "company_name": "UYOL Logistics ERP",
             "tenant_id": None,
         }
     return {
@@ -1510,7 +1510,7 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
     email_lookup = identifier.lower()
     user = (await db.execute(select(AdminUserAccount).where(AdminUserAccount.email == email_lookup))).scalar_one_or_none()
     ip = request.client.host if request.client else "127.0.0.1"
-    ua = (request.headers.get("user-agent") or "U YOL ERP Web")[:120]
+    ua = (request.headers.get("user-agent") or "UYOL ERP Web")[:120]
 
     auth_via = "local_fallback"
     central_access_token = ""
@@ -1588,7 +1588,7 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
                 if email_lookup in super_set:
                     user = AdminUserAccount(
                         tenant_id=config.default_tenant_id,
-                        company_name="U YOL Platforması",
+                        company_name="UYOL Platforması",
                         subdomain="",
                         full_name=pretty_name,
                         email=email_lookup,
@@ -1999,7 +1999,7 @@ async def internal_sync_mail_account(
     """
     External Main Admin Panel (mail.uyol.app) sync endpoint:
     Registers or updates 'super_admin' / 'business' (company) accounts directly in ERP
-    so company accounts are created ONLY in the main U YOL admin panel.
+    so company accounts are created ONLY in the main UYOL admin panel.
     """
     if config.internal_sync_secret and x_internal_sync_secret != config.internal_sync_secret:
         raise HTTPException(status_code=403, detail="Invalid internal sync secret.")
@@ -2138,7 +2138,7 @@ async def set_password_from_link(body: SetPasswordRequest, request: Request, db:
 
     if central_account_client.enabled:
         c_login = await central_account_client.login(
-            user.email, body.new_password, device_name=(request.headers.get("user-agent") or "U YOL ERP Web")[:120]
+            user.email, body.new_password, device_name=(request.headers.get("user-agent") or "UYOL ERP Web")[:120]
         )
         if c_login.get("ok") and not c_login.get("mfa_required"):
             central_access_token = c_login.get("access_token") or ""
@@ -3147,7 +3147,7 @@ async def create_employee_account(
     position_label = body.position.strip() or (target_role.name if target_role else "Əməkdaş")
     emp_user = AdminUserAccount(
         tenant_id=actor.tenant_id,
-        company_name=actor.company_name if actor.role_code == "owner" else "U YOL Logistics MMC",
+        company_name=actor.company_name if actor.role_code == "owner" else "UYOL Logistics MMC",
         subdomain=actor.subdomain if actor.role_code == "owner" else "uyol",
         full_name=body.full_name.strip(),
         email=email,

@@ -49,7 +49,7 @@ class TripCardCreate(BaseModel):
     customer_counterparty_id: str = ""
     customer_name: str = ""
     carrier_counterparty_id: str = ""
-    carrier_name: str = "U YOL Parkı"
+    carrier_name: str = "UYOL Parkı"
     vehicle_id: str = ""
     vehicle_plate: str = ""
     driver_name: str = ""
@@ -229,7 +229,7 @@ async def sync_trips_from_logistics(
             transport_mode=s.get("mode", "road"),
             is_international=("bakı" not in (s.get("destination", "").lower()) or "bakı" not in (s.get("origin", "").lower())),
             customer_name=s.get("customer_name", ""),
-            carrier_name=s.get("carrier_name", "U YOL Parkı"),
+            carrier_name=s.get("carrier_name", "UYOL Parkı"),
             vehicle_id=s.get("vehicle_id", ""),
             vehicle_plate=s.get("vehicle_plate", ""),
             driver_name=s.get("driver_display", ""),

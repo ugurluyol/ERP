@@ -163,7 +163,7 @@ export function UYolLandingPage() {
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = isRtl ? "rtl" : "ltr";
-    document.title = `U YOL Logistics — ${t.badge}`;
+    document.title = `UYOL Logistics — ${t.badge}`;
     return () => {
       document.documentElement.dir = "ltr";
     };
@@ -297,7 +297,7 @@ export function UYolLandingPage() {
         minHeight: "100vh",
       }}
     >
-      {/* Scoped layout & responsive rules faithfully preserving the reference structure with U YOL Brand Book v1.0 */}
+      {/* Scoped layout & responsive rules faithfully preserving the reference structure with UYOL Brand Book v1.0 */}
       <style>{`
         .uyol-landing-root {
           scroll-behavior: smooth;
@@ -533,7 +533,7 @@ export function UYolLandingPage() {
             </svg>
           </span>
           <span>
-            U YOL <span style={{ fontWeight: 500, color: "#4A4A55" }}>Logistics</span>
+            UYOL <span style={{ fontWeight: 500, color: "#4A4A55" }}>Logistics</span>
           </span>
         </a>
 
@@ -1581,7 +1581,7 @@ export function UYolLandingPage() {
             color: "#555562",
           }}
         >
-          <span dir="ltr">© 2026 U YOL Logistics</span>
+          <span dir="ltr">© 2026 UYOL Logistics</span>
           <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
             <span dir="ltr">logistics.uyol.app</span>
             <Link

@@ -23,7 +23,7 @@ def _fake_owner():
     return {
         "id": "u-owner-1",
         "tenant_id": "uyol-tenant-01",
-        "company_name": "U YOL Logistics MMC",
+        "company_name": "UYOL Logistics MMC",
         "full_name": "Elşən Məmmədov",
         "email": "elshan@uyol.app",
         "role_code": "owner",
@@ -56,7 +56,7 @@ async def test_email_service_core_endpoints():
                         "event": "password_updated",
                         "tenant_id": "uyol-tenant-01",
                         "user_id": "u-owner-1",
-                        "company_name": "U YOL Logistics MMC",
+                        "company_name": "UYOL Logistics MMC",
                         "full_name": "Elşən Məmmədov",
                         "email": "elshan@uyol.app",
                         "role_code": "owner",

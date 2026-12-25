@@ -104,7 +104,7 @@ async def export_calendar_ics(db: AsyncSession = Depends(get_db)):
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//U YOL ERP//Tasks Calendar//AZ",
+        "PRODID:-//UYOL ERP//Tasks Calendar//AZ",
         "CALSCALE:GREGORIAN",
     ]
     for r in rows:

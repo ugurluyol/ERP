@@ -1278,7 +1278,7 @@ export default function UYolErpPlatformApp() {
     if (activeArea === "analytics") {
       return `Statistika · ${analyticsTabs.find((t) => t.id === activeTab)?.label || "BI Paneli"}`;
     }
-    return "U YOL ERP";
+    return "UYOL ERP";
   }, [activeArea, activeTab, selectedMarketplaceSvc, adminTabs, emailTabs, tasksTabs, activeTaskDef, visibleTables, analyticsTabs]);
 
   const ActiveHeaderIcon: React.ComponentType<{ className?: string }> =
@@ -1308,7 +1308,7 @@ export default function UYolErpPlatformApp() {
 
   return (
     <div className="min-h-screen flex bg-[#F2F2F7] text-[#333333]">
-      {/* U YOL Dark Sidebar (#1E1E1E) — STRICTLY 6 CLEAN GROUPS */}
+      {/* UYOL Dark Sidebar (#1E1E1E) — STRICTLY 6 CLEAN GROUPS */}
       <aside
         className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-72 bg-[#1E1E1E] text-[#F2F2F2] flex flex-col justify-between transition-transform lg:translate-x-0 ${
           mobileMenu ? "translate-x-0" : "-translate-x-full"
@@ -1614,7 +1614,7 @@ export default function UYolErpPlatformApp() {
             <div>
               <h1 className="text-[18px] font-semibold text-[#333333]">{activeTitle}</h1>
               <div className="text-[11px] text-[#3A3A3A]">
-                {currentUser?.company_name || "U YOL ERP"} · Əsas valyuta:{" "}
+                {currentUser?.company_name || "UYOL ERP"} · Əsas valyuta:{" "}
                 <b>
                   {baseCurrency} ({currencySymbol(baseCurrency)})
                 </b>

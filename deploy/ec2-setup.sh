@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# U YOL ERP — Idempotent AWS EC2 (Ubuntu 24.04) Server Setup Script
+# UYOL ERP — Idempotent AWS EC2 (Ubuntu 24.04) Server Setup Script
 # Safe to run multiple times: never overwrites an existing .env.prod.
 set -euo pipefail
 

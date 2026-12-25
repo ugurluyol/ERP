@@ -61,7 +61,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="U YOL ERP — Servis 7: Statistika & Analitika (BI)",
+    title="UYOL ERP — Servis 7: Statistika & Analitika (BI)",
     description="Bütün 6 servisdən canlı data analizi, fərdiləşdirilən əsas ekran şablonları və seçilmiş datalar üzrə Excel/PDF ixracı.",
     version=config.service_version,
     lifespan=lifespan,
@@ -128,14 +128,14 @@ class DatasetSelection(BaseModel):
 
 
 class SelectiveExportRequest(BaseModel):
-    report_title: str = Field(default="U YOL · Fərdi Analitik Hesabat", min_length=2, max_length=200)
+    report_title: str = Field(default="UYOL · Fərdi Analitik Hesabat", min_length=2, max_length=200)
     export_format: str = Field(default="xlsx")  # xlsx | pdf
     selections: list[DatasetSelection] = Field(..., min_length=1)
 
 
 class ExportPresetCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=160)
-    report_title: str = Field(default="U YOL · Analitik Hesabat", max_length=200)
+    report_title: str = Field(default="UYOL · Analitik Hesabat", max_length=200)
     default_format: str = "xlsx"
     selections: list[DatasetSelection] = Field(..., min_length=1)
 

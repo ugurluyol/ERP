@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# U YOL ERP — Safe PostgreSQL Restore Script (single DB or all 8 DBs from a backup folder)
+# UYOL ERP — Safe PostgreSQL Restore Script (single DB or all 8 DBs from a backup folder)
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -34,7 +34,7 @@ die()  { err "$*"; exit 1; }
 
 usage() {
   cat <<'EOF'
-U YOL ERP — PostgreSQL Restore Tool
+UYOL ERP — PostgreSQL Restore Tool
 
 Usage:
   ./scripts/restore.sh [options] <database-name> <path/to/db.sql.gz>

@@ -82,7 +82,7 @@ export function EmailHeaderShortcut({ onOpenEmail }: { onOpenEmail: () => void }
 }
 
 // ============================================================================
-// 2. MAIN NATIVE U YOL WEBMAIL & ADMIN WORKSPACE
+// 2. MAIN NATIVE UYOL WEBMAIL & ADMIN WORKSPACE
 // ============================================================================
 export function EmailWorkspaceView({
   activeTab,
@@ -455,7 +455,7 @@ export function EmailWorkspaceView({
         <div className="rounded-[14px] bg-[#1E1E1E] text-[#F2F2F2] p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#DDF32C] uppercase">
-              <Mail className="w-3.5 h-3.5" /> U YOL KORPORATİV E-MAİL ({mailServer?.imap_host || "mail.uyol.app"})
+              <Mail className="w-3.5 h-3.5" /> UYOL KORPORATİV E-MAİL ({mailServer?.imap_host || "mail.uyol.app"})
             </div>
             <div className="text-[16px] font-bold text-white mt-0.5 flex flex-wrap items-center gap-2">
               <span className="font-mono">{mailbox?.email_address || currentUser?.email}</span>
@@ -959,7 +959,7 @@ export function EmailWorkspaceView({
               value={sigDraft}
               onChange={(e) => setSigDraft(e.target.value)}
               rows={5}
-              placeholder="Hörmətlə, Kamran Vəliyev — U YOL Logistics | +994 50 ..."
+              placeholder="Hörmətlə, Kamran Vəliyev — UYOL Logistics | +994 50 ..."
               className="uyol-input w-full px-3 py-2"
             />
           </div>

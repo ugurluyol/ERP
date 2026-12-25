@@ -64,7 +64,7 @@ async def _seed_email(db: AsyncSession) -> None:
         db.add(
             EmailDomain(
                 tenant_id=tid,
-                company_name="U YOL Platforma",
+                company_name="UYOL Platforma",
                 domain=config.mail_default_domain,
                 is_platform_default=True,
                 mx_host=config.mail_server_mx,
@@ -88,7 +88,7 @@ async def _seed_email(db: AsyncSession) -> None:
                         "Marşrut: [MENSE] → [TEYINAT]\n"
                         "Yükləmə tarixi: [YUKLEME_TARIXI]\n"
                         "Nəqliyyat vasitəsi / TIR: [TIR_NOMRESI]\n\n"
-                        "Hörmətlə,\nU YOL Logistics"
+                        "Hörmətlə,\nUYOL Logistics"
                     ),
                 ),
                 EmailTemplate(
@@ -146,7 +146,7 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL ERP — Servis 8: Korporativ E-mail (mail.uyol.app inteqrasiyası). "
+        "UYOL ERP — Servis 8: Korporativ E-mail (mail.uyol.app inteqrasiyası). "
         "IMAP 993 (SSL) + SMTP 587 (STARTTLS) Webmail, avtomatik hesab↔poçt qutusu şifrə sinxronu, "
         "@uyol.app və şirkət domenləri (@sirket.az) dəstəyi."
     ),
@@ -210,7 +210,7 @@ async def _get_or_create_mailbox_for_user(db: AsyncSession, user: dict[str, Any]
     mb = EmailMailbox(
         tenant_id=user.get("tenant_id") or config.default_tenant_id,
         user_id=user.get("id") or "",
-        company_name=user.get("company_name") or "U YOL Logistics MMC",
+        company_name=user.get("company_name") or "UYOL Logistics MMC",
         display_name=user.get("full_name") or email_addr,
         email_address=email_addr,
         domain=domain,

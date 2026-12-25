@@ -218,7 +218,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=config.service_name,
     version=config.service_version,
-    description="U YOL Platforması — Servis 2: Tapşırıqlar (Kanban, Cədvəl, Alt-addımlar, Şərhlər, Lojistika əlaqələri, Dinamik Sütunlar və Excel).",
+    description="UYOL Platforması — Servis 2: Tapşırıqlar (Kanban, Cədvəl, Alt-addımlar, Şərhlər, Lojistika əlaqələri, Dinamik Sütunlar və Excel).",
     lifespan=lifespan,
 )
 

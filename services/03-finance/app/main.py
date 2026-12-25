@@ -57,7 +57,7 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL Platforması — Servis 3: Maliyyə (Müstəqil Mikroservis). "
+        "UYOL Platforması — Servis 3: Maliyyə (Müstəqil Mikroservis). "
         "1C:Mühasibatlıq / 1C:ТЛЭ / 1C:УАТ uyğun Reys P&L, Debitor/Kreditor & Üzləşdirmə Aktı, "
         "e-Qaimə & ƏDV (0%/18%/ƏDV-siz), Multi-Valyuta FX fərqləri, Bank/Kassa & Ödəniş Təqvimi, "
         "Avtopark & Sürücü Hesablaşmaları, Dəyişməz Jurnal və 1C Sinxronizasiya Qatı."

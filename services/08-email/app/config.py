@@ -11,7 +11,7 @@ SERVICE_DIR = Path(__file__).resolve().parent.parent
 class EmailServiceConfig(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    service_name: str = "U YOL Servis 8: E-mail (08-email)"
+    service_name: str = "UYOL Servis 8: E-mail (08-email)"
     service_version: str = "1.0.0"
     port: int = 8008
 

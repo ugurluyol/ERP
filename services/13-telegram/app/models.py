@@ -18,7 +18,7 @@ def _utcnow() -> datetime:
 
 
 class TelegramDriver(Base):
-    """Company driver connected to the shared U YOL Telegram Bot (strictly tenant-isolated)."""
+    """Company driver connected to the shared UYOL Telegram Bot (strictly tenant-isolated)."""
 
     __tablename__ = "telegram_drivers"
     __table_args__ = schema_args()

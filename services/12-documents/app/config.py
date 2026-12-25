@@ -15,7 +15,7 @@ STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
 class DocumentsSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    service_name: str = "U YOL ERP — Sənədlər Bazası Servisi (12-documents)"
+    service_name: str = "UYOL ERP — Sənədlər Bazası Servisi (12-documents)"
     service_version: str = "1.0.0"
     port: int = int(os.getenv("PORT", "8012"))
     app_env: str = os.getenv("APP_ENV", "dev")

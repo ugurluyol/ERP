@@ -42,7 +42,7 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL Platforması — Servis 5: CRM & Sosial Media (Müstəqil Mikroservis). "
+        "UYOL Platforması — Servis 5: CRM & Sosial Media (Müstəqil Mikroservis). "
         "Müştəri bazası (VÖEN/Kredit limiti/Marşrutlar), Lojistika Satış Qıfı (Kanban → Lojistika Sifarişinə Çevirmə), "
         "Kommersiya Qiymət Təklifləri (Alış/Satış Marja, Incoterms), WhatsApp/Instagram/Facebook/LinkedIn Omnichannel Inbox, "
         "Sosial Media Kampaniyaları (CPL/ROI) və Aktivlik/Şikayət İdarəetməsi."

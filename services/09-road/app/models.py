@@ -236,7 +236,7 @@ class RoadTenantState(Base):
     tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     state_json: Mapped[str] = mapped_column(Text, default="")
     version: Mapped[int] = mapped_column(Integer, default=1)
-    updated_by: Mapped[str] = mapped_column(String(180), default="U YOL İstifadəçisi")
+    updated_by: Mapped[str] = mapped_column(String(180), default="UYOL İstifadəçisi")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 

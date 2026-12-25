@@ -42,7 +42,7 @@ export function RoadWorkspace({
   // NEVER reloads the iframe — navigation happens instantaneously via postMessage.
   const params = new URLSearchParams({
     embed: "1",
-    user: userName || "U YOL İstifadəçisi",
+    user: userName || "UYOL İstifadəçisi",
     email: userEmail,
     role: userRole,
     tenant: tenantId,
@@ -62,7 +62,7 @@ export function RoadWorkspace({
     loadedRef.current = true;
     postToRoad({
       type: "ROAD_ERP_CTX",
-      name: userName || "U YOL İstifadəçisi",
+      name: userName || "UYOL İstifadəçisi",
       email: userEmail,
       role: userRole,
       tenant: tenantId,
@@ -80,7 +80,7 @@ export function RoadWorkspace({
     if (!loadedRef.current) return;
     postToRoad({
       type: "ROAD_ERP_CTX",
-      name: userName || "U YOL İstifadəçisi",
+      name: userName || "UYOL İstifadəçisi",
       email: userEmail,
       role: userRole,
       tenant: tenantId,
@@ -117,7 +117,7 @@ export function RoadWorkspace({
       <iframe
         ref={iframeRef}
         src={iframeSrc}
-        title="Road — U YOL Lojistika"
+        title="Road — UYOL Lojistika"
         onLoad={sendContextAndTab}
         className="w-full h-full border-0 block bg-[#F2F2F7]"
       />

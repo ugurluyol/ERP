@@ -10,7 +10,7 @@ SERVICE_DIR = Path(__file__).resolve().parent.parent
 class LogisticsServiceConfig(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    service_name: str = "U YOL Servis 1: Lojistika (01-logistics)"
+    service_name: str = "UYOL Servis 1: Lojistika (01-logistics)"
     service_version: str = "2.0.0"
     port: int = 8001
 

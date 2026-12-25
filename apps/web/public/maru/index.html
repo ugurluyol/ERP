@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Maru · U YOL ERP</title>
+<title>Maru · UYOL ERP</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="claude:search" content="Daşıma şirkəti üçün reys idarəetmə platforması: yeni reys, mərhələlər, sənədlər, xərclər, TIR Carnet, avtopark, müştəri və sürücü siyahıları, invoice və nəticələr. Gmail ünvanı ilə giriş. Logistics trip management app, TMS.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap">
@@ -526,7 +526,7 @@ const maruErpInit=()=>{
   const qp=new URLSearchParams(location.search);
   const embed=qp.get('embed')!=='0';
   if(embed&&window.parent!==window){document.body.classList.add('erp-embed')}
-  const name=qp.get('user')||'U YOL İstifadəçisi';
+  const name=qp.get('user')||'UYOL İstifadəçisi';
   const email=qp.get('email')||'';
   const role=qp.get('role')||'owner';
   const tenant=qp.get('tenant')||'uyol-tenant-01';
@@ -556,7 +556,7 @@ const maruErpInit=()=>{
 };
 maruErpInit();
 const auSess=()=>({id:'erp-user',exp:Date.now()+864e5});
-const auCur=()=>{const c=window.__MARU_CTX__||{name:'U YOL İstifadəçisi',email:'',role:'rehber',erpRole:'owner',perms:['trips_all','trip_new','finance','contracts','tir','avtopark','soraqca','audit']};return{id:'erp-user',login:c.email||'erp@uyol.app',name:c.name,role:c.role,perms:c.perms,staffId:'',active:true,mustChange:false,erpRole:c.erpRole}};
+const auCur=()=>{const c=window.__MARU_CTX__||{name:'UYOL İstifadəçisi',email:'',role:'rehber',erpRole:'owner',perms:['trips_all','trip_new','finance','contracts','tir','avtopark','soraqca','audit']};return{id:'erp-user',login:c.email||'erp@uyol.app',name:c.name,role:c.role,perms:c.perms,staffId:'',active:true,mustChange:false,erpRole:c.erpRole}};
 const auTouch=()=>{};
 const can=p=>{const a=auCur();return!!a&&(a.perms||[]).includes(p)};
 const roleName=r=>(ROLES[r]||[r])[0];
@@ -3449,7 +3449,7 @@ async function maruPushState(){
   _maruPostSync('Bazaya yazılır…','wait');
   try{
     const c=window.__MARU_CTX__||{};
-    const r=await fetch(_maruApiUrl(),{method:'PUT',headers:_maruHeaders(),body:JSON.stringify({state:db,updated_by:c.email||c.name||'U YOL'})});
+    const r=await fetch(_maruApiUrl(),{method:'PUT',headers:_maruHeaders(),body:JSON.stringify({state:db,updated_by:c.email||c.name||'UYOL'})});
     if(r.ok){
       _maruPostSync('Ortaq baza: sinxronlaşdırıldı ✓','ok');
     }else{

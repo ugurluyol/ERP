@@ -168,7 +168,7 @@ export default function LoginPage() {
           </Link>
           <div className="mt-10 space-y-4 max-w-md">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[11px] font-bold">
-              <ShieldCheck className="w-3.5 h-3.5" /> U YOL MƏRKƏZİ HESAB (SSO &amp; MFA)
+              <ShieldCheck className="w-3.5 h-3.5" /> UYOL MƏRKƏZİ HESAB (SSO &amp; MFA)
             </span>
             <h1 className="text-[28px] lg:text-[34px] font-bold leading-tight text-white">
               11 Mikroservisli Lojistika ERP İdarəetmə Mərkəzi
@@ -212,7 +212,7 @@ export default function LoginPage() {
                 ? "2FA / MFA Təsdiqləmə"
                 : otpMode
                   ? "Hesabı OTP ilə Aktivləşdirin"
-                  : "U YOL Hesabınızla Daxil Olun"}
+                  : "UYOL Hesabınızla Daxil Olun"}
             </h2>
             <p className="text-[12.5px] text-[#555555] mt-1">
               {mfaChallengeToken ? (

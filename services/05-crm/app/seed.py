@@ -166,7 +166,7 @@ async def seed_crm_data(db: AsyncSession) -> None:
             company_hint="RheinTech Machinery GmbH", route_interest="Düsseldorf → Bakı (Oversized TIR)",
             status="new", assigned_to="Kamran Vəliyev", unread_count=1,
             messages=[
-                {"sender": "Lukas Weber", "direction": "in", "text": "Hello U YOL team, we need a reliable partner for Germany to Azerbaijan project cargo (28 tons). Can you quote DAP Baku?", "sent_at": now_iso},
+                {"sender": "Lukas Weber", "direction": "in", "text": "Hello UYOL team, we need a reliable partner for Germany to Azerbaijan project cargo (28 tons). Can you quote DAP Baku?", "sent_at": now_iso},
             ],
         ),
     ])
@@ -187,7 +187,7 @@ async def seed_crm_data(db: AsyncSession) -> None:
             start_date=today - timedelta(days=40), end_date=today + timedelta(days=20),
             budget_azn=Decimal("3000.0000"), spent_azn=Decimal("2100.0000"),
             leads_generated=28, deals_won=6, revenue_azn=Decimal("46200.0000"),
-            status="active", post_caption="U YOL Logistics — ISO & ADR sertifikatlı beynəlxalq avtoparkla Avropadan Bakıya təhlükəsiz daşıma.",
+            status="active", post_caption="UYOL Logistics — ISO & ADR sertifikatlı beynəlxalq avtoparkla Avropadan Bakıya təhlükəsiz daşıma.",
         ),
         CrmSocialCampaign(
             tenant_id=tid, name="WhatsApp VIP Müştəri — Çin FCL Yeni İl Tarifləri",

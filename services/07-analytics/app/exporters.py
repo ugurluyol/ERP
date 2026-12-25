@@ -24,12 +24,12 @@ def _safe_sheet_name(name: str, used: set[str]) -> str:
 
 
 # ============================================================================
-# 1. MULTI-SHEET BRANDED EXCEL EXPORTER (U YOL Brand Book v1.0)
+# 1. MULTI-SHEET BRANDED EXCEL EXPORTER (UYOL Brand Book v1.0)
 # ============================================================================
 def build_selective_excel(
     report_title: str,
     sections: list[dict[str, Any]],
-    generated_by: str = "U YOL ERP · Statistika Servisi",
+    generated_by: str = "UYOL ERP · Statistika Servisi",
 ) -> tuple[bytes, int]:
     """
     Generates a styled multi-sheet Excel workbook containing ONLY the user-selected
@@ -57,7 +57,7 @@ def build_selective_excel(
     # Summary Cover Sheet
     summary_ws = wb.active
     summary_ws.title = _safe_sheet_name("Mundericat", used_names)
-    summary_ws["A1"] = f"U YOL ERP — {report_title}"
+    summary_ws["A1"] = f"UYOL ERP — {report_title}"
     summary_ws["A1"].font = title_font
     summary_ws["A1"].fill = dark_fill
     summary_ws.merge_cells("A1:D1")
@@ -96,7 +96,7 @@ def build_selective_excel(
         col_count = max(len(cols), 1)
         last_col_letter = get_column_letter(col_count)
 
-        ws["A1"] = f"U YOL · {sec['label']}"
+        ws["A1"] = f"UYOL · {sec['label']}"
         ws["A1"].font = title_font
         ws["A1"].fill = dark_fill
         if col_count > 1:
@@ -197,7 +197,7 @@ class _UYolReportPDF(FPDF):
         self.set_xy(10, 4.5)
         self.set_font(self.uyol_font, "B", 12)
         self.set_text_color(221, 243, 44)
-        self.cell(34, 9, "U YOL ERP", border=0, align="L")
+        self.cell(34, 9, "UYOL ERP", border=0, align="L")
 
         self.set_text_color(255, 255, 255)
         self.set_font(self.uyol_font, "B", 11)
@@ -213,7 +213,7 @@ class _UYolReportPDF(FPDF):
         self.set_y(-11)
         self.set_font(self.uyol_font, "", 8)
         self.set_text_color(115, 115, 115)
-        self.cell(180, 6, self._txt("U YOL Logistics ERP · Statistika & Analitika Servisi (07-analytics)"), border=0, align="L")
+        self.cell(180, 6, self._txt("UYOL Logistics ERP · Statistika & Analitika Servisi (07-analytics)"), border=0, align="L")
         self.cell(0, 6, self._txt(f"Səhifə {self.page_no()}/{{nb}}"), border=0, align="R")
 
 

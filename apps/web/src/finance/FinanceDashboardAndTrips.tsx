@@ -317,7 +317,7 @@ export function FinanceTripPnlView({
   const [newCode, setNewCode] = useState("");
   const [newRoute, setNewRoute] = useState("");
   const [newCustomer, setNewCustomer] = useState("");
-  const [newCarrier, setNewCarrier] = useState("U YOL Parkı");
+  const [newCarrier, setNewCarrier] = useState("UYOL Parkı");
   const [newPlate, setNewPlate] = useState("");
 
   const load = useCallback(async () => {

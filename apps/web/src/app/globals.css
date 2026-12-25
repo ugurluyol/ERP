@@ -2,7 +2,7 @@
 @import "leaflet/dist/leaflet.css";
 
 /* ============================================================================
-   U YOL Brend Kitabı v1.0 — Exact Color & Typography Tokens
+   UYOL Brend Kitabı v1.0 — Exact Color & Typography Tokens
    ============================================================================ */
 :root {
   --uyol-accent-500: #DDF32C;   /* Primary CTA, selected chips — text on lime MUST be dark #1E1E1E */

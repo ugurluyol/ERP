@@ -241,7 +241,7 @@ async def try_gemini_vision_generate(
 
     sys_prompt = (
         "You are a senior web designer converting a visual landing page design (screenshot or Figma structure) "
-        "into clean JSON for the U YOL Web Page Builder. Output ONLY valid JSON with keys `theme` and `sections`.\n"
+        "into clean JSON for the UYOL Web Page Builder. Output ONLY valid JSON with keys `theme` and `sections`.\n"
         "`theme`: {primary_color, accent_color, accent_text_color, bg_color, surface_color, text_color, muted_color, heading_font, body_font, button_radius}.\n"
         "`sections`: ordered array of objects {id, type, visible: true, bg_mode: 'dark'|'light'|'surface'|'accent', data: {...}}.\n"
         "Allowed section types: navbar, hero, stats, services, about, routes, pricing, testimonials, faq, cta_banner, contact_form, footer, custom_block.\n"

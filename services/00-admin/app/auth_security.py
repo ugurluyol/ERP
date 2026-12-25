@@ -63,14 +63,14 @@ def send_password_setup_email(
     effective_login = (login_email or recipient_email).strip().lower()
     effective_login_url = (login_url or f"{config.frontend_base_url.rstrip('/')}/login").strip()
     subject = (
-        f"U YOL ERP — Şifrə Sıfırlama Linki ({company_name})"
+        f"UYOL ERP — Şifrə Sıfırlama Linki ({company_name})"
         if is_reset
-        else f"U YOL ERP — Hesabınız Yaradıldı: Giriş Məlumatları və Şifrə Linki ({company_name})"
+        else f"UYOL ERP — Hesabınız Yaradıldı: Giriş Məlumatları və Şifrə Linki ({company_name})"
     )
     intro = (
         f"Hörmətli {recipient_name}, şifrənizi yeniləmək üçün aşağıdakı birdəfəlik linkə klikləyin."
         if is_reset
-        else f"Hörmətli {recipient_name}, {company_name} üçün U YOL ERP hesabınız ({role_label}) yaradıldı. Giriş etmək üçün aşağıdakı linkə klikləyərək öz şifrənizi təyin edin."
+        else f"Hörmətli {recipient_name}, {company_name} üçün UYOL ERP hesabınız ({role_label}) yaradıldı. Giriş etmək üçün aşağıdakı linkə klikləyərək öz şifrənizi təyin edin."
     )
     body_text = (
         f"{intro}\n\n"
@@ -81,13 +81,13 @@ def send_password_setup_email(
         f"Rol: {role_label}\n"
         f"Şifrə: Aşağıdakı link vasitəsilə özünüz təyin edəcəksiniz\n\n"
         f"Şifrə təyin etmə linki (48 saat etibarlıdır):\n{action_url}\n\n"
-        f"— U YOL Logistics ERP Təhlükəsizlik Sistemi"
+        f"— UYOL Logistics ERP Təhlükəsizlik Sistemi"
     )
     html_body = f"""
     <div style="font-family:Poppins,Arial,sans-serif;background:#F2F2F7;padding:24px;">
       <div style="max-width:560px;margin:0 auto;background:#FCFCFC;border-radius:14px;overflow:hidden;border:1px solid #E6E6E6;">
         <div style="background:#1E1E1E;color:#F2F2F2;padding:20px 24px;">
-          <div style="color:#DDF32C;font-weight:700;font-size:18px;">U YOL ERP</div>
+          <div style="color:#DDF32C;font-weight:700;font-size:18px;">UYOL ERP</div>
           <div style="font-size:12px;color:#CCCCCC;margin-top:4px;">{company_name} · Hesab Aktivləşdirmə</div>
         </div>
         <div style="padding:24px;color:#1E1E1E;font-size:14px;line-height:1.6;">

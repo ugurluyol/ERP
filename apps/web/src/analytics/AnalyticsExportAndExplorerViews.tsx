@@ -27,7 +27,7 @@ export function AnalyticsExportStudioView({ onNotify }: { onNotify: (msg: string
   const [history, setHistory] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [reportTitle, setReportTitle] = useState("U YOL · Fərdi Analitik Hesabat");
+  const [reportTitle, setReportTitle] = useState("UYOL · Fərdi Analitik Hesabat");
   const [exportFormat, setExportFormat] = useState<"xlsx" | "pdf">("xlsx");
   const [serviceFilter, setServiceFilter] = useState<string>("all");
   const [presetName, setPresetName] = useState("");
@@ -144,7 +144,7 @@ export function AnalyticsExportStudioView({ onNotify }: { onNotify: (msg: string
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          report_title: reportTitle.trim() || "U YOL Analitik Hesabat",
+          report_title: reportTitle.trim() || "UYOL Analitik Hesabat",
           export_format: fmt,
           selections,
         }),
@@ -251,7 +251,7 @@ export function AnalyticsExportStudioView({ onNotify }: { onNotify: (msg: string
               value={reportTitle}
               onChange={(e) => setReportTitle(e.target.value)}
               className="uyol-input w-full px-3.5 py-2 text-[13px]"
-              placeholder="Məs: U YOL · Aylıq İdarəetmə Hesabatı"
+              placeholder="Məs: UYOL · Aylıq İdarəetmə Hesabatı"
             />
           </div>
           <div className="lg:col-span-3">

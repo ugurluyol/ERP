@@ -10,7 +10,7 @@ SERVICE_DIR = Path(__file__).resolve().parent.parent
 class HrServiceConfig(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    service_name: str = "U YOL Servis 4: İnsan Resursları (04-hr)"
+    service_name: str = "UYOL Servis 4: İnsan Resursları (04-hr)"
     service_version: str = "1.0.0"
     port: int = 8004
 

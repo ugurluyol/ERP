@@ -283,7 +283,7 @@ async def seed_hr_data(db: AsyncSession) -> None:
     for emp_d, plate_d, cat_d, title_d, doc_no_d, iss_d, exp_d, fname_d in seed_docs:
         stored_f = f"seed_{fname_d}"
         sample_body = (
-            f"U YOL LOGISTICS MMC — SÜRÜCÜ SƏNƏD ARXİVİ\n"
+            f"UYOL LOGISTICS MMC — SÜRÜCÜ SƏNƏD ARXİVİ\n"
             f"========================================\n"
             f"Əməkdaş: {emp_d.first_name} {emp_d.last_name} ({emp_d.employee_code})\n"
             f"FİN: {emp_d.fin_code} | TIR: {plate_d}\n"

@@ -45,7 +45,7 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL Platforması — Servis 6: Hüquq, Gömrük & Sənədlər (Müstəqil Mikroservis). "
+        "UYOL Platforması — Servis 6: Hüquq, Gömrük & Sənədlər (Müstəqil Mikroservis). "
         "Sənəd Arxivi (fayl saxlama), Hazır + İstifadəçi Şablon Yaradıcısı ({{placeholder}}), "
         "ASAN İmza / SİMA İmza E-İmza hazırlığı, AR DGK Gömrük Bəyannamələri (IM-40/EX-10/TR-80, XİF MN), "
         "Kommersiya Müqavilələri, CMR Yük İddiaları və DOZVOL/TIR Carnet İcazələri."

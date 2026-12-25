@@ -10,7 +10,7 @@ SERVICE_DIR = Path(__file__).resolve().parent.parent
 class LegalServiceConfig(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    service_name: str = "U YOL Servis 6: Hüquq, Gömrük & Sənədlər (06-legal)"
+    service_name: str = "UYOL Servis 6: Hüquq, Gömrük & Sənədlər (06-legal)"
     service_version: str = "1.0.0"
     port: int = 8006
 

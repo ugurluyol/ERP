@@ -44,7 +44,7 @@ class AnalyticsExportPreset(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)
     name: Mapped[str] = mapped_column(String(160))
-    report_title: Mapped[str] = mapped_column(String(200), default="U YOL · Analitik Hesabat")
+    report_title: Mapped[str] = mapped_column(String(200), default="UYOL · Analitik Hesabat")
     default_format: Mapped[str] = mapped_column(String(16), default="xlsx")  # xlsx | pdf
     # [{"dataset_key": "finance_trips", "columns": ["shipment_code", "revenue_azn", ...]}, ...]
     selections: Mapped[list] = mapped_column(JSON, default=list)

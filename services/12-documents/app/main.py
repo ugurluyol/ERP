@@ -187,7 +187,7 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL ERP — Servis 12: Sənədlər Bazası (Müstəqil Fayl & Sənəd Anbarı). "
+        "UYOL ERP — Servis 12: Sənədlər Bazası (Müstəqil Fayl & Sənəd Anbarı). "
         "Telegram, Çat və ERP modullarından gələn bütün PDF, şəkil, səsli mesaj və sənədləri "
         "təhlükəsiz saxlayır və database cədvəllərinə linklə bağlayır."
     ),

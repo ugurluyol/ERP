@@ -38,7 +38,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=config.service_name,
     version=config.service_version,
-    description="U YOL ERP — Situasiya Əsaslı Reys, Avtopark, TIR Carnet və Operativ Bildiriş Mikroservisi (09-road).",
+    description="UYOL ERP — Situasiya Əsaslı Reys, Avtopark, TIR Carnet və Operativ Bildiriş Mikroservisi (09-road).",
     lifespan=lifespan,
 )
 

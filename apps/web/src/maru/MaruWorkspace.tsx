@@ -27,7 +27,7 @@ export function MaruWorkspace({
   // NEVER reloads the iframe — navigation happens instantaneously via postMessage.
   const params = new URLSearchParams({
     embed: "1",
-    user: currentUser?.full_name || "U YOL İstifadəçisi",
+    user: currentUser?.full_name || "UYOL İstifadəçisi",
     email: currentUser?.email || "",
     role: currentUser?.role_code || "owner",
     tenant: currentUser?.tenant_id || "uyol-tenant-01",
@@ -46,7 +46,7 @@ export function MaruWorkspace({
     loadedRef.current = true;
     postToMaru({
       type: "MARU_ERP_CTX",
-      name: currentUser?.full_name || "U YOL İstifadəçisi",
+      name: currentUser?.full_name || "UYOL İstifadəçisi",
       email: currentUser?.email || "",
       role: currentUser?.role_code || "owner",
       tenant: currentUser?.tenant_id || "uyol-tenant-01",
@@ -88,7 +88,7 @@ export function MaruWorkspace({
       <iframe
         ref={iframeRef}
         src={iframeSrc}
-        title="Maru — U YOL ERP"
+        title="Maru — UYOL ERP"
         onLoad={sendContextAndTab}
         className="w-full h-full border-0 block bg-[#F2F2F7]"
       />

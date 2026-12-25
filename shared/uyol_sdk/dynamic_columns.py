@@ -268,7 +268,7 @@ def create_dynamic_columns_router(
 ) -> APIRouter:
     """
     Factory that builds a complete, multi-tenant Dynamic Columns & Target-Form Input router
-    mounted at /api/v1/schema on every U YOL microservice.
+    mounted at /api/v1/schema on every UYOL microservice.
     """
     storage_dir.mkdir(parents=True, exist_ok=True)
     router = APIRouter(prefix="/api/v1/schema", tags=[f"{service_name}: Dinamik Cədvəl Sütunları & DB Update"])

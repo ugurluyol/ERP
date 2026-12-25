@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# U YOL ERP — PostgreSQL Per-Database Backup Script (All 8 Microservice DBs)
+# UYOL ERP — PostgreSQL Per-Database Backup Script (All 8 Microservice DBs)
 # Keeps 14 days locally; optionally uploads to S3 if S3_BACKUP_BUCKET is set (uses EC2 Instance IAM Role).
 #
 # Suggested crontab entry (daily at 03:00 UTC):

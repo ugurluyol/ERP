@@ -211,7 +211,7 @@ export function BalanceWorkspaceView({
             )}
           </div>
           <p className="text-[12.5px] text-[#CFCFD8] max-w-xl">
-            U YOL ERP servis abunəlikləri və aylıq lisenziya ödənişləri üçün şirkət balansınızı buradan izləyin və artırım sorğusu yaradın.
+            UYOL ERP servis abunəlikləri və aylıq lisenziya ödənişləri üçün şirkət balansınızı buradan izləyin və artırım sorğusu yaradın.
           </p>
         </div>
 

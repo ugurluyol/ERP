@@ -22,7 +22,7 @@ export function UYolLogo({ variant = "dark", size = "md", subtitle }: UYolLogoPr
   return (
     <div className="inline-flex flex-col select-none">
       <div
-        className={`inline-flex items-baseline gap-1.5 font-semibold tracking-[-0.03em] ${textSize}`}
+        className={`inline-flex items-baseline font-semibold tracking-[-0.03em] ${textSize}`}
         style={{ minHeight: 24 }}
       >
         <span style={{ color: variant === "dark" ? "#DDF32C" : "#1E1E1E" }}>U</span>

@@ -168,7 +168,7 @@ export function ServicesMarketplaceView({
         : 100;
 
     const copyActivationRequest = async () => {
-      const text = `Salam, U YOL ERP üzərində "${selectedService.name}" (${selectedService.id}) servisinin aktivləşdirilməsini / 1 aylıq lisenziyasının yenilənməsini xahiş edirik.`;
+      const text = `Salam, UYOL ERP üzərində "${selectedService.name}" (${selectedService.id}) servisinin aktivləşdirilməsini / 1 aylıq lisenziyasının yenilənməsini xahiş edirik.`;
       try {
         await navigator.clipboard.writeText(text);
         onNotify("Aktivləşdirmə sorğu mətni kopyalandı — UYOL Admin ilə paylaşa bilərsiniz.");
@@ -568,7 +568,7 @@ export function ServicesMarketplaceView({
         <div className="space-y-2 max-w-2xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#DDF32C]/15 border border-[#DDF32C]/35 text-[#DDF32C] text-[11px] font-semibold">
             <Store className="w-3.5 h-3.5" />
-            <span>U YOL ERP · SERVİSLƏR MARKETPLACE</span>
+            <span>UYOL ERP · SERVİSLƏR MARKETPLACE</span>
           </div>
           <h2 className="text-[22px] md:text-[25px] font-bold text-white leading-tight">
             Lojistika Biznesiniz Üçün {stats.total} Müstəqil ERP Servisi

@@ -54,7 +54,7 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "U YOL 7-Servisli Platforma — Servis 1: Lojistika (Müstəqil Mikroservis). "
+        "UYOL 7-Servisli Platforma — Servis 1: Lojistika (Müstəqil Mikroservis). "
         "Daşımalar, Yükləmə/Boşaltma Deadline + Günlük Gecikmə Ödənişi, Çoxsaylı Əlavə Xərclər, "
         "Canlı Valyuta API, Marka/Model/Həcm-li Nəqliyyat Vasitələri (HR-sız sürücü dəstəyi), "
         "Konsolidasiya, Dispetçer, Anbar (WMS), Dinamik Sütunlar və Excel Import/Export."

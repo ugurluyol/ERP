@@ -10,7 +10,7 @@ SERVICE_DIR = Path(__file__).resolve().parent.parent
 class AdminServiceConfig(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    service_name: str = "U YOL Servis 0: Admin (00-admin)"
+    service_name: str = "UYOL Servis 0: Admin (00-admin)"
     service_version: str = "2.0.0"
     port: int = 8000
 
