@@ -19,6 +19,7 @@ import {
   Coins,
   Compass,
   CreditCard,
+  Database,
   Download,
   Eye,
   EyeOff,
@@ -478,27 +479,6 @@ const TASK_PAGES: TaskPageDef[] = [
     icon: Send,
   },
 
-  // Müstəqil UYOL Drive (Sənədlər & Fayllar — Hüquqdan ayrı, hər icazəli əməkdaş üçün!)
-  {
-    id: "documents_vault",
-    label: "UYOL Drive (Sənədlər)",
-    group: "drive",
-    groupLabel: "UYOL Drive",
-    service: "documents",
-    anyPermissions: [
-      "documents.vault.view",
-      "documents.vault.read",
-      "documents.vault.upload",
-      "documents.vault.edit",
-      "documents.vault.download",
-      "documents.vault.delete",
-      "documents.folders.manage",
-      "documents.vault.link_tables",
-      "documents.vault.share",
-      "documents.vault.restore",
-    ],
-    icon: FolderArchive,
-  },
   {
     id: "customer_tracking",
     label: "Müştəri Yük İzləmə (track.uyol.app)",
@@ -813,13 +793,31 @@ export default function UYolErpPlatformApp() {
     [canAccessService, hasAnyPerm]
   );
 
-  // 5. CƏDVƏLLƏR (Read-Only table pages matching user's tables.* permissions + active services)
+  // 5. MƏLUMAT BAZASI (Read-Only table pages + UYOL Drive "Sənədlər & Fayllar")
   const visibleTables = useMemo(
     () =>
       READ_ONLY_TABLES.filter(
         (tb) => canAccessService(tb.service) && hasPerm(tb.permission)
       ),
     [canAccessService, hasPerm]
+  );
+
+  const canAccessDrive = useMemo(
+    () =>
+      canAccessService("documents") &&
+      hasAnyPerm([
+        "documents.vault.view",
+        "documents.vault.read",
+        "documents.vault.upload",
+        "documents.vault.edit",
+        "documents.vault.download",
+        "documents.vault.delete",
+        "documents.folders.manage",
+        "documents.vault.link_tables",
+        "documents.vault.share",
+        "documents.vault.restore",
+      ]),
+    [canAccessService, hasAnyPerm]
   );
 
   // 6. STATİSTİKA TABS
@@ -875,7 +873,6 @@ export default function UYolErpPlatformApp() {
       crm: "#FB923C",
       webpage: "#22D3EE",
       telegram_chat: "#38BDF8",
-      drive: "#34D399",
     };
 
     const items: Array<{
@@ -1038,6 +1035,12 @@ export default function UYolErpPlatformApp() {
   );
 
   const openTaskPage = useCallback((taskPageId: string) => {
+    if (taskPageId === "documents_vault") {
+      setActiveArea("tables");
+      setActiveTab("documents_vault");
+      setMobileMenu(false);
+      return;
+    }
     setActiveArea("work");
     setActiveTab(taskPageId);
     setMobileMenu(false);
@@ -1418,23 +1421,6 @@ export default function UYolErpPlatformApp() {
         return <WebPageWorkspace activeTab="leads" onSelectTab={() => {}} onNotify={notify} />;
       case "telegram_drivers_chat":
         return <TelegramDriverChatPanel onNotify={notify} />;
-      case "documents_vault":
-        return (
-          <DocumentsVaultView
-            onNotify={notify}
-            permissions={{
-              canRead: isPrivilegedOwner || hasPerm("documents.vault.read"),
-              canUpload: isPrivilegedOwner || hasPerm("documents.vault.upload"),
-              canEdit: isPrivilegedOwner || hasPerm("documents.vault.edit"),
-              canDownload: isPrivilegedOwner || hasPerm("documents.vault.download"),
-              canDelete: isPrivilegedOwner || hasPerm("documents.vault.delete"),
-              canManageFolders: isPrivilegedOwner || hasPerm("documents.folders.manage"),
-              canLinkTables: isPrivilegedOwner || hasPerm("documents.vault.link_tables"),
-              canShare: isPrivilegedOwner || hasPerm("documents.vault.share"),
-              canRestore: isPrivilegedOwner || hasPerm("documents.vault.restore"),
-            }}
-          />
-        );
       case "customer_tracking":
         return <TrackingAdminWorkspace onNotify={notify} />;
       default:
@@ -1464,8 +1450,9 @@ export default function UYolErpPlatformApp() {
       return activeTaskDef ? activeTaskDef.label : "İşlərim";
     }
     if (activeArea === "tables") {
+      if (activeTab === "documents_vault") return "Məlumat Bazası · Sənədlər & Fayllar";
       const tb = visibleTables.find((x) => x.id === activeTab);
-      return tb ? `Cədvəllər · ${tb.label}` : "Cədvəllər";
+      return tb ? `Məlumat Bazası · ${tb.label}` : "Məlumat Bazası";
     }
     if (activeArea === "analytics") {
       return `Statistika · ${analyticsTabs.find((t) => t.id === activeTab)?.label || "BI Paneli"}`;
@@ -1485,7 +1472,9 @@ export default function UYolErpPlatformApp() {
             : activeArea === "tasks"
               ? Kanban
               : activeArea === "tables"
-                ? Table2
+                ? activeTab === "documents_vault"
+                  ? FolderArchive
+                  : Database
                 : activeArea === "analytics"
                   ? PieChart
                   : activeTaskDef?.icon || Briefcase;
@@ -1553,8 +1542,11 @@ export default function UYolErpPlatformApp() {
               }}
             />
 
-            {/* CƏDVƏLLƏR (Read-Only Database Tables Group — reorderable & hideable in Edit mode) */}
-            {orderedTables.length > 0 && (navEditMode || orderedTables.some((tb) => !hiddenTableIds.includes(tb.id))) && (
+            {/* MƏLUMAT BAZASI (Database Tables + Divider + UYOL Drive "Sənədlər & Fayllar") */}
+            {(orderedTables.length > 0 || canAccessDrive) &&
+              (navEditMode ||
+                orderedTables.some((tb) => !hiddenTableIds.includes(tb.id)) ||
+                (canAccessDrive && !hiddenTableIds.includes("documents_vault"))) && (
               <div className="pt-2 border-t border-white/10">
                 <button
                   type="button"
@@ -1562,14 +1554,15 @@ export default function UYolErpPlatformApp() {
                   className="w-full px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <Table2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Cədvəllər</span>
+                    <Database className="w-3.5 h-3.5 shrink-0" />
+                    <span>Məlumat Bazası</span>
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] text-[#A8A8B5] font-normal normal-case">
                     <span>
-                      {navEditMode
+                      {(navEditMode
                         ? orderedTables.length
-                        : orderedTables.filter((tb) => !hiddenTableIds.includes(tb.id)).length}
+                        : orderedTables.filter((tb) => !hiddenTableIds.includes(tb.id)).length) +
+                        (canAccessDrive && (navEditMode || !hiddenTableIds.includes("documents_vault")) ? 1 : 0)}
                     </span>
                     {tablesOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                   </span>
@@ -1675,6 +1668,67 @@ export default function UYolErpPlatformApp() {
                         </button>
                       );
                     })}
+
+                    {/* Separator line between Database Tables and UYOL Drive ("Sənədlər & Fayllar") */}
+                    {canAccessDrive && (navEditMode || !hiddenTableIds.includes("documents_vault")) && (
+                      <>
+                        {(navEditMode
+                          ? orderedTables.length > 0
+                          : orderedTables.some((tb) => !hiddenTableIds.includes(tb.id))) && (
+                          <div className="my-2 border-t border-white/20" />
+                        )}
+                        {navEditMode ? (
+                          <div
+                            className={`w-full flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border ${
+                              hiddenTableIds.includes("documents_vault")
+                                ? "border-dashed border-white/15 bg-white/[0.02] opacity-55"
+                                : "border-white/10 bg-white/[0.04] hover:bg-white/10"
+                            }`}
+                          >
+                            <FolderArchive className="w-3.5 h-3.5 shrink-0 text-[#34D399]" />
+                            <span
+                              className={`truncate flex-1 text-left ${
+                                hiddenTableIds.includes("documents_vault")
+                                  ? "line-through text-[#F2F2F2]/60"
+                                  : "text-[#F2F2F2]"
+                              }`}
+                            >
+                              Sənədlər &amp; Fayllar
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleHideTable("documents_vault")}
+                              className={`p-1 rounded hover:bg-white/20 cursor-pointer ${
+                                hiddenTableIds.includes("documents_vault") ? "text-amber-300" : "text-[#F2F2F2]/75"
+                              }`}
+                              title={hiddenTableIds.includes("documents_vault") ? "Göstər" : "Gizlət"}
+                            >
+                              {hiddenTableIds.includes("documents_vault") ? (
+                                <EyeOff className="w-3 h-3" />
+                              ) : (
+                                <Eye className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setActiveArea("tables");
+                              setActiveTab("documents_vault");
+                              setMobileMenu(false);
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12px] transition-colors cursor-pointer ${
+                              activeArea === "tables" && activeTab === "documents_vault"
+                                ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                                : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                            }`}
+                          >
+                            <FolderArchive className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate text-left">Sənədlər &amp; Fayllar</span>
+                          </button>
+                        )}
+                      </>
+                    )}
                   </nav>
                 )}
               </div>
@@ -1909,6 +1963,9 @@ export default function UYolErpPlatformApp() {
                     } else if (svcId === "analytics") {
                       setActiveArea("analytics");
                       setActiveTab(tabId || "dashboard");
+                    } else if (svcId === "documents") {
+                      setActiveArea("tables");
+                      setActiveTab("documents_vault");
                     } else {
                       const matchTask = visibleTaskPages.find((tp) => tp.service === svcId);
                       if (matchTask) openTaskPage(matchTask.id);
@@ -1933,16 +1990,33 @@ export default function UYolErpPlatformApp() {
               {activeTab === "settings" && <TasksSettingsView onNotify={notify} />}
             </>
           ) : activeArea === "tables" ? (
-            <ReadOnlyTablesWorkspace
-              tableId={activeTab}
-              canOpenTaskPage={canOpenTaskPage}
-              onOpenTaskPage={openTaskPage}
-              onNotify={notify}
-              canAddColumns={hasPerm("tables.columns.add")}
-              canDeleteColumns={hasPerm("tables.columns.delete")}
-              canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
-              canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
-            />
+            activeTab === "documents_vault" ? (
+              <DocumentsVaultView
+                onNotify={notify}
+                permissions={{
+                  canRead: isPrivilegedOwner || hasPerm("documents.vault.read"),
+                  canUpload: isPrivilegedOwner || hasPerm("documents.vault.upload"),
+                  canEdit: isPrivilegedOwner || hasPerm("documents.vault.edit"),
+                  canDownload: isPrivilegedOwner || hasPerm("documents.vault.download"),
+                  canDelete: isPrivilegedOwner || hasPerm("documents.vault.delete"),
+                  canManageFolders: isPrivilegedOwner || hasPerm("documents.folders.manage"),
+                  canLinkTables: isPrivilegedOwner || hasPerm("documents.vault.link_tables"),
+                  canShare: isPrivilegedOwner || hasPerm("documents.vault.share"),
+                  canRestore: isPrivilegedOwner || hasPerm("documents.vault.restore"),
+                }}
+              />
+            ) : (
+              <ReadOnlyTablesWorkspace
+                tableId={activeTab}
+                canOpenTaskPage={canOpenTaskPage}
+                onOpenTaskPage={openTaskPage}
+                onNotify={notify}
+                canAddColumns={hasPerm("tables.columns.add")}
+                canDeleteColumns={hasPerm("tables.columns.delete")}
+                canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
+                canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+              />
+            )
           ) : activeArea === "analytics" ? (
             <>
               {activeTab === "dashboard" && (
