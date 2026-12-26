@@ -20,6 +20,8 @@ import {
   Compass,
   CreditCard,
   Download,
+  Eye,
+  EyeOff,
   FileBarChart,
   FileSignature,
   FileText,
@@ -510,6 +512,7 @@ export default function UYolErpPlatformApp() {
   const [tablesOpen, setTablesOpen] = useState<boolean>(true);
   const [navEditMode, setNavEditMode] = useState<boolean>(false);
   const [customTableOrder, setCustomTableOrder] = useState<string[]>([]);
+  const [hiddenTableIds, setHiddenTableIds] = useState<string[]>([]);
   const [draggedTableId, setDraggedTableId] = useState<string | null>(null);
   const [dragOverTableId, setDragOverTableId] = useState<string | null>(null);
 
@@ -829,6 +832,13 @@ export default function UYolErpPlatformApp() {
       } else {
         setCustomTableOrder([]);
       }
+      const savedHiddenTbl = window.localStorage.getItem(`uyol_tables_hidden_v1_${navStorageSuffix}`);
+      if (savedHiddenTbl) {
+        const parsedH = JSON.parse(savedHiddenTbl);
+        setHiddenTableIds(Array.isArray(parsedH) ? parsedH.map(String) : []);
+      } else {
+        setHiddenTableIds([]);
+      }
     } catch {
       // ignore storage errors
     }
@@ -900,10 +910,27 @@ export default function UYolErpPlatformApp() {
     [orderedTables, persistTableOrder]
   );
 
+  const toggleHideTable = useCallback(
+    (tblId: string) => {
+      setHiddenTableIds((prev) => {
+        const next = prev.includes(tblId) ? prev.filter((x) => x !== tblId) : [...prev, tblId];
+        try {
+          window.localStorage.setItem(`uyol_tables_hidden_v1_${navStorageSuffix}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [navStorageSuffix]
+  );
+
   const resetCustomTables = useCallback(() => {
     setCustomTableOrder([]);
+    setHiddenTableIds([]);
     try {
       window.localStorage.removeItem(`uyol_tables_order_v1_${navStorageSuffix}`);
+      window.localStorage.removeItem(`uyol_tables_hidden_v1_${navStorageSuffix}`);
     } catch {
       // ignore
     }
@@ -1452,8 +1479,8 @@ export default function UYolErpPlatformApp() {
               }}
             />
 
-            {/* CƏDVƏLLƏR (Read-Only Database Tables Group — also reorderable in Edit mode) */}
-            {orderedTables.length > 0 && (
+            {/* CƏDVƏLLƏR (Read-Only Database Tables Group — reorderable & hideable in Edit mode) */}
+            {orderedTables.length > 0 && (navEditMode || orderedTables.some((tb) => !hiddenTableIds.includes(tb.id))) && (
               <div className="pt-2 border-t border-white/10">
                 <button
                   type="button"
@@ -1465,13 +1492,19 @@ export default function UYolErpPlatformApp() {
                     <span>Cədvəllər</span>
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] text-[#A8A8B5] font-normal normal-case">
-                    <span>{orderedTables.length}</span>
+                    <span>
+                      {navEditMode
+                        ? orderedTables.length
+                        : orderedTables.filter((tb) => !hiddenTableIds.includes(tb.id)).length}
+                    </span>
                     {tablesOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                   </span>
                 </button>
                 {tablesOpen && (
                   <nav className="space-y-1">
                     {orderedTables.map((tb, idx) => {
+                      const isHidden = hiddenTableIds.includes(tb.id);
+                      if (!navEditMode && isHidden) return null;
                       const isActive = activeArea === "tables" && activeTab === tb.id;
                       const isDropTarget = dragOverTableId === tb.id && draggedTableId !== tb.id;
 
@@ -1498,16 +1531,34 @@ export default function UYolErpPlatformApp() {
                               setDraggedTableId(null);
                               setDragOverTableId(null);
                             }}
-                            className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border ${
+                            className={`w-full flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border ${
                               isDropTarget
                                 ? "border-[#DDF32C] bg-white/15"
-                                : "border-white/10 bg-white/[0.04] hover:bg-white/10"
+                                : isHidden
+                                  ? "border-dashed border-white/15 bg-white/[0.02] opacity-55"
+                                  : "border-white/10 bg-white/[0.04] hover:bg-white/10"
                             }`}
                           >
                             <GripVertical className="w-3.5 h-3.5 text-[#DDF32C] shrink-0 cursor-grab" />
                             <Table2 className="w-3.5 h-3.5 shrink-0 text-[#F2F2F2]/80" />
-                            <span className="truncate flex-1 text-left text-[#F2F2F2]">{tb.label}</span>
+                            <span
+                              className={`truncate flex-1 text-left ${
+                                isHidden ? "line-through text-[#F2F2F2]/60" : "text-[#F2F2F2]"
+                              }`}
+                            >
+                              {tb.label}
+                            </span>
                             <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => toggleHideTable(tb.id)}
+                                className={`p-1 rounded hover:bg-white/20 cursor-pointer ${
+                                  isHidden ? "text-amber-300" : "text-[#F2F2F2]/75"
+                                }`}
+                                title={isHidden ? "Cədvəli göstər" : "Cədvəli gizlət"}
+                              >
+                                {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                              </button>
                               <button
                                 type="button"
                                 disabled={idx === 0}

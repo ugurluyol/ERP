@@ -6,6 +6,8 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronRight,
+  Eye,
+  EyeOff,
   FolderOpen,
   FolderPlus,
   GripVertical,
@@ -121,8 +123,10 @@ export function SidebarNavEditor({
 }) {
   const storageKeyV2 = `uyol_nav_layout_v2_${storageKeySuffix}`;
   const storageKeyV1 = `uyol_nav_order_v1_${storageKeySuffix}`;
+  const hiddenStorageKey = `uyol_nav_hidden_v1_${storageKeySuffix}`;
 
   const [rawLayout, setRawLayout] = useState<NavLayoutNode[]>([]);
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const [loadedKey, setLoadedKey] = useState<string>("");
 
   // Inline create-group form state
@@ -140,6 +144,13 @@ export function SidebarNavEditor({
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
+      const savedHidden = window.localStorage.getItem(hiddenStorageKey);
+      if (savedHidden) {
+        const parsedH = JSON.parse(savedHidden);
+        setHiddenKeys(Array.isArray(parsedH) ? parsedH.map(String) : []);
+      } else {
+        setHiddenKeys([]);
+      }
       const v2 = window.localStorage.getItem(storageKeyV2);
       if (v2) {
         const parsed = JSON.parse(v2);
@@ -163,9 +174,42 @@ export function SidebarNavEditor({
       setLoadedKey(storageKeyV2);
     } catch {
       setRawLayout([]);
+      setHiddenKeys([]);
       setLoadedKey(storageKeyV2);
     }
-  }, [storageKeyV2, storageKeyV1]);
+  }, [storageKeyV2, storageKeyV1, hiddenStorageKey]);
+
+  const hiddenSet = useMemo(() => new Set(hiddenKeys), [hiddenKeys]);
+
+  const toggleHideLink = useCallback(
+    (key: string) => {
+      setHiddenKeys((prev) => {
+        const exists = prev.includes(key);
+        const next = exists ? prev.filter((k) => k !== key) : [...prev, key];
+        try {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem(hiddenStorageKey, JSON.stringify(next));
+          }
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [hiddenStorageKey]
+  );
+
+  const showAllHiddenLinks = useCallback(() => {
+    setHiddenKeys([]);
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(hiddenStorageKey);
+      }
+    } catch {
+      // ignore
+    }
+    onNotify("Bütün gizlədilmiş keçidlər yenidən göstərildi.");
+  }, [hiddenStorageKey, onNotify]);
 
   const itemByKey = useMemo(() => {
     const m = new Map<string, FlatNavItem>();
@@ -396,17 +440,24 @@ export function SidebarNavEditor({
 
   const resetAll = () => {
     setRawLayout([]);
+    setHiddenKeys([]);
     setShowNewGroup(false);
     setColorEditGroupId(null);
     try {
       window.localStorage.removeItem(storageKeyV2);
       window.localStorage.removeItem(storageKeyV1);
+      window.localStorage.removeItem(hiddenStorageKey);
     } catch {
       // ignore
     }
     onResetExtra?.();
-    onNotify("Naviqasiya sırası, xətlər və qruplar standart vəziyyətə qaytarıldı.");
+    onNotify("Naviqasiya sırası, xətlər, qruplar və gizli keçidlər standart vəziyyətə qaytarıldı.");
   };
+
+  const activeHiddenCount = useMemo(
+    () => flatNavItems.filter((it) => hiddenSet.has(it.key)).length,
+    [flatNavItems, hiddenSet]
+  );
 
   if (!loadedKey && flatNavItems.length === 0) return null;
 
@@ -499,8 +550,23 @@ export function SidebarNavEditor({
             </form>
           )}
 
+          {activeHiddenCount > 0 && (
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[8px] bg-amber-400/10 border border-amber-400/30 text-[10.5px]">
+              <span className="text-amber-200 inline-flex items-center gap-1">
+                <EyeOff className="w-3 h-3 shrink-0" /> {activeHiddenCount} keçid gizlədilib
+              </span>
+              <button
+                type="button"
+                onClick={showAllHiddenLinks}
+                className="text-[#DDF32C] hover:underline font-semibold cursor-pointer"
+              >
+                Hamısını göstər
+              </button>
+            </div>
+          )}
+
           <div className="text-[10px] text-[#A8A8B5] leading-snug">
-            Keçidləri sürüşdürərək və ya ↑↓ / qrup seçicisi ilə istədiyiniz yerə və ya qrupa yerləşdirin.
+            Sürüşdürərək sıranı dəyişin, göz ikonu ilə lazımsız keçidləri gizlədin, xətt və rəngli qruplar əlavə edin.
           </div>
         </div>
       )}
@@ -593,11 +659,15 @@ export function SidebarNavEditor({
           if (node.type === "group") {
             const grpTargetId = `grp:${node.id}`;
             const isGrpDrop = dropTargetId === grpTargetId;
-            const hasActiveChild = node.items.some((k) => {
+            const visibleChildKeys = node.items.filter((k) => itemByKey.has(k) && !hiddenSet.has(k));
+            if (!editMode && node.items.length > 0 && visibleChildKeys.length === 0) {
+              return null;
+            }
+            const hasActiveChild = visibleChildKeys.some((k) => {
               const it = itemByKey.get(k);
               return it && activeArea === it.area && activeTab === it.tab;
             });
-            const isExpanded = editMode ? !node.collapsed : !node.collapsed;
+            const isExpanded = !node.collapsed;
 
             return (
               <div
@@ -675,7 +745,7 @@ export function SidebarNavEditor({
                       className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0"
                       style={{ backgroundColor: `${node.color}24`, color: node.color }}
                     >
-                      {node.items.length}
+                      {visibleChildKeys.length}
                     </span>
                   ) : (
                     <div className="flex items-center gap-0.5 shrink-0">
@@ -759,6 +829,8 @@ export function SidebarNavEditor({
                       node.items.map((childKey, cIdx) => {
                         const it = itemByKey.get(childKey);
                         if (!it) return null;
+                        const isHidden = hiddenSet.has(childKey);
+                        if (!editMode && isHidden) return null;
                         const Icon = it.icon;
                         const isActive = activeArea === it.area && activeTab === it.tab;
                         const childTargetId = `glink:${node.id}:${childKey}`;
@@ -790,13 +862,31 @@ export function SidebarNavEditor({
                               className={`px-2 py-1.5 rounded-[8px] border text-[11.5px] space-y-1 select-none ${
                                 isChildDrop
                                   ? "border-[#DDF32C] bg-white/15"
-                                  : "border-white/10 bg-black/25 hover:bg-black/35"
+                                  : isHidden
+                                    ? "border-dashed border-white/15 bg-black/15 opacity-55"
+                                    : "border-white/10 bg-black/25 hover:bg-black/35"
                               }`}
                             >
                               <div className="flex items-center gap-1.5">
                                 <GripVertical className="w-3 h-3 text-[#DDF32C] shrink-0 cursor-grab" />
                                 <Icon className="w-3.5 h-3.5 shrink-0 text-white/80" />
-                                <span className="truncate flex-1 text-white">{it.label}</span>
+                                <span
+                                  className={`truncate flex-1 ${
+                                    isHidden ? "line-through text-white/60" : "text-white"
+                                  }`}
+                                >
+                                  {it.label}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleHideLink(childKey)}
+                                  className={`p-0.5 rounded hover:bg-white/20 cursor-pointer ${
+                                    isHidden ? "text-amber-300" : "text-white/75"
+                                  }`}
+                                  title={isHidden ? "Yenidən göstər" : "Keçidi gizlət"}
+                                >
+                                  {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                </button>
                                 <button
                                   type="button"
                                   disabled={cIdx === 0}
@@ -861,6 +951,8 @@ export function SidebarNavEditor({
           // 3) REGULAR TOP-LEVEL LINK
           const item = itemByKey.get(node.key);
           if (!item) return null;
+          const isHidden = hiddenSet.has(item.key);
+          if (!editMode && isHidden) return null;
           const Icon = item.icon;
           const isActive = activeArea === item.area && activeTab === item.tab;
           const nodeTargetId = `node:${nodeIdx}`;
@@ -890,14 +982,32 @@ export function SidebarNavEditor({
                 className={`w-full px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border space-y-1.5 ${
                   isDropTarget
                     ? "border-[#DDF32C] bg-white/15"
-                    : "border-white/10 bg-white/[0.04] hover:bg-white/10"
+                    : isHidden
+                      ? "border-dashed border-white/15 bg-white/[0.02] opacity-55"
+                      : "border-white/10 bg-white/[0.04] hover:bg-white/10"
                 }`}
               >
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <GripVertical className="w-3.5 h-3.5 text-[#DDF32C] shrink-0 cursor-grab" />
                   <Icon className="w-3.5 h-3.5 shrink-0 text-[#F2F2F2]/80" />
-                  <span className="truncate flex-1 text-left text-[#F2F2F2]">{item.label}</span>
+                  <span
+                    className={`truncate flex-1 text-left ${
+                      isHidden ? "line-through text-[#F2F2F2]/60" : "text-[#F2F2F2]"
+                    }`}
+                  >
+                    {item.label}
+                  </span>
                   <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleHideLink(item.key)}
+                      className={`p-1 rounded hover:bg-white/20 cursor-pointer ${
+                        isHidden ? "text-amber-300" : "text-[#F2F2F2]/75"
+                      }`}
+                      title={isHidden ? "Yenidən göstər" : "Keçidi gizlət"}
+                    >
+                      {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    </button>
                     <button
                       type="button"
                       disabled={nodeIdx === 0}
