@@ -31,6 +31,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { apiFetch, resolveDocumentMediaUrl } from "@/lib/api";
+import { ErpLinkButton, useErpNav } from "@/erp/ErpNavigationContext";
 
 const CATEGORIES = [
   { id: "all", label: "Hamısı" },
@@ -101,6 +102,7 @@ export function DocumentsVaultView({
   onNotify: (msg: string) => void;
   permissions?: DrivePermissions;
 }) {
+  const { navigateTo, canNavigateTo } = useErpNav();
   const canRead = permissions?.canRead ?? true;
   const canUpload = permissions?.canUpload ?? true;
   const canEdit = permissions?.canEdit ?? true;
@@ -482,6 +484,24 @@ export function DocumentsVaultView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ErpLinkButton
+            target={{ area: "tables", tab: "trips" }}
+            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            Reyslər Cədvəli
+          </ErpLinkButton>
+          <ErpLinkButton
+            target={{ area: "work", tab: "legal_contracts" }}
+            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            Müqavilələr
+          </ErpLinkButton>
+          <ErpLinkButton
+            target={{ area: "work", tab: "telegram_drivers_chat" }}
+            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            Telegram Çatı
+          </ErpLinkButton>
           {canManageFolders && viewMode === "drive" && (
             <button
               type="button"
@@ -782,14 +802,29 @@ export function DocumentsVaultView({
                         <td className="px-3.5 py-2.5">
                           {(doc.links || []).length > 0 ? (
                             <div className="flex flex-wrap gap-1">
-                              {doc.links.map((lk: any) => (
-                                <span
-                                  key={lk.id}
-                                  className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold"
-                                >
-                                  {lk.table_id} #{lk.row_id}
-                                </span>
-                              ))}
+                              {doc.links.map((lk: any) =>
+                                canNavigateTo({ area: "tables", tab: lk.table_id }) ? (
+                                  <button
+                                    key={lk.id}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigateTo({ area: "tables", tab: lk.table_id });
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-semibold cursor-pointer"
+                                    title={`«${lk.table_id}» cədvəlinə keç`}
+                                  >
+                                    {lk.table_id} #{lk.row_id}
+                                  </button>
+                                ) : (
+                                  <span
+                                    key={lk.id}
+                                    className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold"
+                                  >
+                                    {lk.table_id} #{lk.row_id}
+                                  </span>
+                                )
+                              )}
                             </div>
                           ) : (
                             <span className="text-[#999999]">—</span>

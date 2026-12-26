@@ -27,6 +27,7 @@ import {
   YAxis,
 } from "recharts";
 import { apiFetch, downloadApiFile } from "@/lib/api";
+import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 import {
   DynamicTargetInputs,
   SchemaManageButton,
@@ -258,6 +259,9 @@ export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void 
           <button onClick={() => downloadApiFile("/api/v1/crm/accounts/export")} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
             <Download className="w-3.5 h-3.5" /> Excel
           </button>
+          <ErpLinkButton target={{ area: "tables", tab: "clients" }}>Müştərilər Cədvəli</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "legal_contracts" }}>Müqavilələr</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "road_new" }}>+ Yeni Reys</ErpLinkButton>
           <SchemaManageButton schema={accSchema} tableTitle="CRM Müştəri Bazası" />
           <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-2 text-[12px] inline-flex items-center gap-1 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /> Yeni Müştəri
@@ -300,7 +304,13 @@ export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void 
                 <SchemaTdCells schema={accSchema} rowId={a.id} className="px-3.5 py-3" />
                 <td className="px-3.5 py-3 text-right">
                   {a.finance_synced ? (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">Sinxron ✓</span>
+                    <ErpLinkButton
+                      target={{ area: "work", tab: "fin_arap" }}
+                      className="px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10.5px] font-semibold cursor-pointer"
+                      title="Debitor / Kreditor balansına keç"
+                    >
+                      Sinxron ✓
+                    </ErpLinkButton>
                   ) : (
                     <button onClick={() => handleSyncFin(a)} className="uyol-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer">
                       Maliyyəyə Göndər

@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 
 const STAGES = [
   { index: 0, label: "1. Sifariş qəbul edildi" },
@@ -299,6 +300,18 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ErpLinkButton
+            target={{ area: "work", tab: "road_trips" }}
+            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            Reyslər
+          </ErpLinkButton>
+          <ErpLinkButton
+            target={{ area: "work", tab: "telegram_drivers_chat" }}
+            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            Telegram Çatı
+          </ErpLinkButton>
           <button
             type="button"
             disabled={importing}

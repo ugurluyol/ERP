@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, downloadApiFile } from "@/lib/api";
+import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 import { HrPayrollExtendedPanel } from "./HrPayrollExtendedPanel";
 import {
   DynamicTargetInputs,
@@ -270,6 +271,18 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
             >
               <Download className="w-3.5 h-3.5" /> Excel
             </button>
+            <ErpLinkButton
+              target={{ area: "tables", tab: "payroll" }}
+              className="px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              Maaşlar Cədvəli
+            </ErpLinkButton>
+            <ErpLinkButton
+              target={{ area: "work", tab: "fin_treasury", slide: "treasury" }}
+              className="px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-[#DDF32C] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              Bank &amp; Kassa →
+            </ErpLinkButton>
           </div>
         </div>
 

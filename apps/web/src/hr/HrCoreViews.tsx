@@ -36,6 +36,7 @@ import {
   useTargetFormDynamicColumns,
 } from "@/components/data-grid/UniversalDynamicColumns";
 import { HrDocumentVaultPanel } from "./HrDocumentsAndContractsViews";
+import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 
 function fmtAzn(v: string | number | undefined) {
   return `${Number(v ?? 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
@@ -347,6 +348,9 @@ export function HrEmployeesView({ onNotify }: { onNotify: (msg: string) => void 
           <button onClick={() => downloadApiFile("/api/v1/hr/employees/export")} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
             <Download className="w-3.5 h-3.5" /> Excel
           </button>
+          <ErpLinkButton target={{ area: "tables", tab: "employees" }}>Əməkdaşlar Cədvəli</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "hr_payroll" }}>Maaşlar</ErpLinkButton>
+          <ErpLinkButton target={{ area: "admin", tab: "accounts" }}>Sistem Hesabları</ErpLinkButton>
           <SchemaManageButton schema={empSchema} tableTitle="HR Əməkdaşlar" />
           <button onClick={() => setShowModal(true)} className="uyol-btn-primary px-4 py-2 text-[12px] inline-flex items-center gap-1.5 cursor-pointer">
             <UserPlus className="w-4 h-4" /> + Yeni Əməkdaş Əlavə Et

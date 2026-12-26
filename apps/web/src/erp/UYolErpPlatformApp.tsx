@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   BarChart3,
   Bell,
@@ -154,6 +155,12 @@ import {
   ReadOnlyTablesWorkspace,
 } from "@/erp/ReadOnlyTablesWorkspace";
 import { SidebarNavEditor } from "@/erp/SidebarNavEditor";
+import {
+  ErpNavigationContext,
+  type ErpNavArea,
+  type ErpNavHistoryEntry,
+  type ErpNavTarget,
+} from "@/erp/ErpNavigationContext";
 
 type AreaId =
   | "admin"
@@ -517,6 +524,8 @@ export default function UYolErpPlatformApp() {
   const [hiddenTableIds, setHiddenTableIds] = useState<string[]>([]);
   const [draggedTableId, setDraggedTableId] = useState<string | null>(null);
   const [dragOverTableId, setDragOverTableId] = useState<string | null>(null);
+  const [navHistory, setNavHistory] = useState<ErpNavHistoryEntry[]>([]);
+  const [requestedSlide, setRequestedSlide] = useState<{ id: string; tick: number } | null>(null);
 
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
   const [deadlineFeeDraft, setDeadlineFeeDraft] = useState("150");
@@ -1029,23 +1038,6 @@ export default function UYolErpPlatformApp() {
   const currencies = fx?.currencies || DEFAULT_CURRENCIES;
   const baseCurrency = adminConfig?.base_currency || fx?.base_currency || "AZN";
 
-  const canOpenTaskPage = useCallback(
-    (taskPageId: string) => visibleTaskPages.some((tp) => tp.id === taskPageId),
-    [visibleTaskPages]
-  );
-
-  const openTaskPage = useCallback((taskPageId: string) => {
-    if (taskPageId === "documents_vault") {
-      setActiveArea("tables");
-      setActiveTab("documents_vault");
-      setMobileMenu(false);
-      return;
-    }
-    setActiveArea("work");
-    setActiveTab(taskPageId);
-    setMobileMenu(false);
-  }, []);
-
   // Build in-page Carousel slides for the currently selected task page ("1 Tapşırıq = 1 Səhifə")
   const activeTaskDef = useMemo(
     () => (activeArea === "work" ? visibleTaskPages.find((t) => t.id === activeTab) || null : null),
@@ -1053,6 +1045,146 @@ export default function UYolErpPlatformApp() {
   );
 
   const isCurrentTaskRoad = Boolean(activeArea === "work" && activeTaskDef?.roadTab);
+
+  const selectedMarketplaceSvc =
+    activeArea === "admin" && activeTab === "services"
+      ? getServiceCatalogItem(selectedMarketplaceServiceId)
+      : undefined;
+
+  const activeTitle = useMemo(() => {
+    if (activeArea === "__profile__") return "Mənim Hesabım & Təhlükəsizlik";
+    if (activeArea === "__notifications__") return "Bildirişlər";
+    if (activeArea === "admin") {
+      if (selectedMarketplaceSvc) return `Admin · Servislər · ${selectedMarketplaceSvc.name}`;
+      return `Admin · ${adminTabs.find((t) => t.id === activeTab)?.label || "İdarəetmə"}`;
+    }
+    if (activeArea === "email") {
+      return `E-poçt · ${emailTabs.find((t) => t.id === activeTab)?.label || "Poçt Qutusu"}`;
+    }
+    if (activeArea === "tasks") {
+      return `Tapşırıqlar · ${tasksTabs.find((t) => t.id === activeTab)?.label || "Kanban"}`;
+    }
+    if (activeArea === "work") {
+      return activeTaskDef ? activeTaskDef.label : "İşlərim";
+    }
+    if (activeArea === "tables") {
+      if (activeTab === "documents_vault") return "Məlumat Bazası · Sənədlər & Fayllar";
+      const tb = visibleTables.find((x) => x.id === activeTab);
+      return tb ? `Məlumat Bazası · ${tb.label}` : "Məlumat Bazası";
+    }
+    if (activeArea === "analytics") {
+      return `Statistika · ${analyticsTabs.find((t) => t.id === activeTab)?.label || "BI Paneli"}`;
+    }
+    return "UYOL ERP";
+  }, [activeArea, activeTab, selectedMarketplaceSvc, adminTabs, emailTabs, tasksTabs, activeTaskDef, visibleTables, analyticsTabs]);
+
+  const canNavigateTo = useCallback(
+    (target: ErpNavTarget): boolean => {
+      if (target.area === "admin") return canShowAdmin && adminTabs.some((t) => t.id === target.tab);
+      if (target.area === "email") return emailTabs.some((t) => t.id === target.tab);
+      if (target.area === "tasks") return tasksTabs.some((t) => t.id === target.tab);
+      if (target.area === "analytics") return analyticsTabs.some((t) => t.id === target.tab);
+      if (target.area === "tables") {
+        if (target.tab === "documents_vault") return canAccessDrive;
+        return visibleTables.some((tb) => tb.id === target.tab);
+      }
+      if (target.area === "work") return visibleTaskPages.some((tp) => tp.id === target.tab);
+      return false;
+    },
+    [canShowAdmin, adminTabs, emailTabs, tasksTabs, analyticsTabs, canAccessDrive, visibleTables, visibleTaskPages]
+  );
+
+  const navigateTo = useCallback(
+    (target: ErpNavTarget) => {
+      if (!canNavigateTo(target)) return;
+      const isStandardArea =
+        activeArea === "admin" ||
+        activeArea === "email" ||
+        activeArea === "tasks" ||
+        activeArea === "work" ||
+        activeArea === "tables" ||
+        activeArea === "analytics";
+      if (isStandardArea && (target.area !== activeArea || target.tab !== activeTab)) {
+        setNavHistory((prev) => [
+          ...prev.slice(-19),
+          { area: activeArea as ErpNavArea, tab: activeTab, title: activeTitle },
+        ]);
+      }
+      setActiveArea(target.area);
+      setActiveTab(target.tab);
+      if (target.slide) {
+        setRequestedSlide({ id: target.slide, tick: Date.now() });
+      } else {
+        setRequestedSlide(null);
+      }
+      if (target.area === "admin" && target.tab === "services") {
+        setSelectedMarketplaceServiceId(null);
+      }
+      setMobileMenu(false);
+    },
+    [canNavigateTo, activeArea, activeTab, activeTitle]
+  );
+
+  const goBack = useCallback(() => {
+    setNavHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setActiveArea(last.area);
+      setActiveTab(last.tab);
+      setRequestedSlide(last.slide ? { id: last.slide, tick: Date.now() } : null);
+      setMobileMenu(false);
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  const previousEntry = navHistory.length > 0 ? navHistory[navHistory.length - 1] : null;
+
+  const navCtxValue = useMemo(
+    () => ({ navigateTo, canNavigateTo, goBack, previousEntry }),
+    [navigateTo, canNavigateTo, goBack, previousEntry]
+  );
+
+  const allowedRoadErpTargets = useMemo(() => {
+    const candidates: Array<[string, ErpNavTarget]> = [
+      ["tables:trips", { area: "tables", tab: "trips" }],
+      ["tables:fleet", { area: "tables", tab: "fleet" }],
+      ["tables:tir", { area: "tables", tab: "tir" }],
+      ["tables:expenses", { area: "tables", tab: "expenses" }],
+      ["tables:clients", { area: "tables", tab: "clients" }],
+      ["tables:invoices", { area: "tables", tab: "invoices" }],
+      ["tables:documents_vault", { area: "tables", tab: "documents_vault" }],
+      ["work:log_expenses", { area: "work", tab: "log_expenses" }],
+      ["work:log_wms", { area: "work", tab: "log_wms" }],
+      ["work:log_consolidation", { area: "work", tab: "log_consolidation" }],
+      ["work:customer_tracking", { area: "work", tab: "customer_tracking" }],
+      ["work:fin_trips", { area: "work", tab: "fin_trips" }],
+      ["work:fin_invoices", { area: "work", tab: "fin_invoices" }],
+      ["work:fin_treasury:fleet", { area: "work", tab: "fin_treasury", slide: "fleet" }],
+      ["work:hr_docs:driver_docs", { area: "work", tab: "hr_docs", slide: "driver_docs" }],
+      ["work:legal_docs", { area: "work", tab: "legal_docs" }],
+      ["work:legal_customs", { area: "work", tab: "legal_customs" }],
+      ["work:crm_sales", { area: "work", tab: "crm_sales" }],
+      ["work:telegram_drivers_chat", { area: "work", tab: "telegram_drivers_chat" }],
+    ];
+    return candidates.filter(([, tgt]) => canNavigateTo(tgt)).map(([k]) => k);
+  }, [canNavigateTo]);
+
+  const canOpenTaskPage = useCallback(
+    (taskPageId: string) =>
+      taskPageId === "documents_vault" ? canAccessDrive : visibleTaskPages.some((tp) => tp.id === taskPageId),
+    [canAccessDrive, visibleTaskPages]
+  );
+
+  const openTaskPage = useCallback(
+    (taskPageId: string) => {
+      if (taskPageId === "documents_vault") {
+        navigateTo({ area: "tables", tab: "documents_vault" });
+        return;
+      }
+      navigateTo({ area: "work", tab: taskPageId });
+    },
+    [navigateTo]
+  );
 
   const renderNonRoadTaskPage = (taskId: string): React.ReactNode => {
     switch (taskId) {
@@ -1098,7 +1230,7 @@ export default function UYolErpPlatformApp() {
             ),
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "fin_overview": {
         const slides: CarouselSlide[] = [];
@@ -1111,10 +1243,13 @@ export default function UYolErpPlatformApp() {
               <FinanceDashboardView
                 role={financeRole}
                 onNavigate={(tb) => {
-                  if (tb === "trips") openTaskPage("fin_trips");
-                  else if (tb === "invoices") openTaskPage("fin_invoices");
-                  else if (tb === "arap") openTaskPage("fin_arap");
-                  else if (tb === "treasury") openTaskPage("fin_treasury");
+                  if (tb === "trips") navigateTo({ area: "work", tab: "fin_trips" });
+                  else if (tb === "invoices") navigateTo({ area: "work", tab: "fin_invoices" });
+                  else if (tb === "arap") navigateTo({ area: "work", tab: "fin_arap" });
+                  else if (tb === "treasury") navigateTo({ area: "work", tab: "fin_treasury", slide: "treasury" });
+                  else if (tb === "fleet") navigateTo({ area: "work", tab: "fin_treasury", slide: "fleet" });
+                  else if (tb === "fx1c") navigateTo({ area: "work", tab: "fin_treasury", slide: "fx1c" });
+                  else if (tb === "company_pnl") navigateTo({ area: "work", tab: "fin_overview", slide: "company_pnl" });
                 }}
               />
             ),
@@ -1128,7 +1263,7 @@ export default function UYolErpPlatformApp() {
             render: () => <FinanceCompanyPnlView role={financeRole} onNotify={notify} />,
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "fin_trips":
         return <FinanceTripPnlView role={financeRole} onNotify={notify} />;
@@ -1162,7 +1297,7 @@ export default function UYolErpPlatformApp() {
             render: () => <FinanceFxAnd1cView role={financeRole} onNotify={notify} />,
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "hr_hiring": {
         const slides: CarouselSlide[] = [];
@@ -1190,15 +1325,20 @@ export default function UYolErpPlatformApp() {
             render: () => (
               <HrDashboardView
                 onNavigate={(tb) => {
-                  if (tb === "payroll") openTaskPage("hr_payroll");
-                  else if (tb === "attendance" || tb === "leaves" || tb === "birthdays") openTaskPage("hr_attendance");
-                  else if (tb === "drivers" || tb === "contracts") openTaskPage("hr_docs");
+                  if (tb === "employees") navigateTo({ area: "work", tab: "hr_hiring", slide: "employees" });
+                  else if (tb === "recruitment") navigateTo({ area: "work", tab: "hr_hiring", slide: "recruitment" });
+                  else if (tb === "payroll") navigateTo({ area: "work", tab: "hr_payroll" });
+                  else if (tb === "attendance") navigateTo({ area: "work", tab: "hr_attendance", slide: "attendance" });
+                  else if (tb === "leaves") navigateTo({ area: "work", tab: "hr_attendance", slide: "leaves" });
+                  else if (tb === "birthdays") navigateTo({ area: "work", tab: "hr_attendance", slide: "birthdays" });
+                  else if (tb === "drivers") navigateTo({ area: "work", tab: "hr_docs", slide: "driver_docs" });
+                  else if (tb === "contracts") navigateTo({ area: "work", tab: "hr_docs", slide: "hr_contracts" });
                 }}
               />
             ),
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "hr_payroll":
         return <SalaryManagementWorkspace onNotify={notify} />;
@@ -1228,7 +1368,7 @@ export default function UYolErpPlatformApp() {
             render: () => <HrBirthdaysView onNotify={notify} />,
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "hr_docs": {
         const slides: CarouselSlide[] = [];
@@ -1248,7 +1388,7 @@ export default function UYolErpPlatformApp() {
             render: () => <HrContractsView onNotify={notify} />,
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "legal_contracts": {
         const slides: CarouselSlide[] = [];
@@ -1268,7 +1408,7 @@ export default function UYolErpPlatformApp() {
             render: () => <LegalTemplatesBuilderView onNotify={notify} />,
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "legal_customs": {
         const slides: CarouselSlide[] = [];
@@ -1288,15 +1428,19 @@ export default function UYolErpPlatformApp() {
             render: () => (
               <LegalDashboardView
                 onNavigate={(tb) => {
-                  if (tb === "contracts" || tb === "templates") openTaskPage("legal_contracts");
-                  else if (tb === "documents" || tb === "permits") openTaskPage("legal_docs");
-                  else if (tb === "claims" || tb === "damage_signing") openTaskPage("legal_claims");
+                  if (tb === "contracts") navigateTo({ area: "work", tab: "legal_contracts", slide: "contracts" });
+                  else if (tb === "templates") navigateTo({ area: "work", tab: "legal_contracts", slide: "templates" });
+                  else if (tb === "customs") navigateTo({ area: "work", tab: "legal_customs", slide: "customs" });
+                  else if (tb === "permits") navigateTo({ area: "work", tab: "legal_docs" });
+                  else if (tb === "documents") navigateTo({ area: "tables", tab: "documents_vault" });
+                  else if (tb === "claims") navigateTo({ area: "work", tab: "legal_claims", slide: "claims" });
+                  else if (tb === "damage_signing") navigateTo({ area: "work", tab: "legal_claims", slide: "damage_act" });
                 }}
               />
             ),
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "legal_docs": {
         return <LegalPermitsView onNotify={notify} />;
@@ -1319,7 +1463,7 @@ export default function UYolErpPlatformApp() {
             render: () => <LegalDamageAndSigningView onNotify={notify} />,
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "crm_sales": {
         const slides: CarouselSlide[] = [];
@@ -1352,10 +1496,21 @@ export default function UYolErpPlatformApp() {
             id: "crm_dash",
             label: "Satış İcmalı",
             description: "Konversiya və satış KPI-ları",
-            render: () => <CrmDashboardView onNavigate={() => {}} />,
+            render: () => (
+              <CrmDashboardView
+                onNavigate={(tb) => {
+                  if (tb === "accounts") navigateTo({ area: "work", tab: "crm_sales", slide: "accounts" });
+                  else if (tb === "deals") navigateTo({ area: "work", tab: "crm_sales", slide: "deals" });
+                  else if (tb === "quotes") navigateTo({ area: "work", tab: "crm_sales", slide: "quotes" });
+                  else if (tb === "inbox") navigateTo({ area: "work", tab: "crm_social", slide: "inbox" });
+                  else if (tb === "campaigns") navigateTo({ area: "work", tab: "crm_social", slide: "campaigns" });
+                  else if (tb === "activities") navigateTo({ area: "work", tab: "crm_social", slide: "activities" });
+                }}
+              />
+            ),
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "crm_social": {
         const slides: CarouselSlide[] = [];
@@ -1383,42 +1538,59 @@ export default function UYolErpPlatformApp() {
             render: () => <CrmActivitiesView onNotify={notify} />,
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "web_studio": {
+        const handleWebTab = (nextTab: string) => {
+          if (nextTab === "leads") {
+            navigateTo({ area: "work", tab: "web_leads" });
+          } else {
+            navigateTo({ area: "work", tab: "web_studio", slide: nextTab });
+          }
+        };
         const slides: CarouselSlide[] = [];
         if (hasPerm("webpage.dashboard.view")) {
           slides.push({
             id: "dashboard",
             label: "Dashboard",
-            render: () => <WebPageWorkspace activeTab="dashboard" onSelectTab={() => {}} onNotify={notify} />,
+            render: () => <WebPageWorkspace activeTab="dashboard" onSelectTab={handleWebTab} onNotify={notify} />,
           });
         }
         if (hasPerm("webpage.site.create")) {
           slides.push({
             id: "sites",
             label: "Şablonlar & Səhifələrim",
-            render: () => <WebPageWorkspace activeTab="sites" onSelectTab={() => {}} onNotify={notify} />,
+            render: () => <WebPageWorkspace activeTab="sites" onSelectTab={handleWebTab} onNotify={notify} />,
           });
         }
         if (hasPerm("webpage.site.design")) {
           slides.push({
             id: "builder",
             label: "Dizayn Studiyası",
-            render: () => <WebPageWorkspace activeTab="builder" onSelectTab={() => {}} onNotify={notify} />,
+            render: () => <WebPageWorkspace activeTab="builder" onSelectTab={handleWebTab} onNotify={notify} />,
           });
         }
         if (hasPerm("webpage.site.ai_import")) {
           slides.push({
             id: "ai_import",
             label: "Şəkil / Figma → Sayt",
-            render: () => <WebPageWorkspace activeTab="ai_import" onSelectTab={() => {}} onNotify={notify} />,
+            render: () => <WebPageWorkspace activeTab="ai_import" onSelectTab={handleWebTab} onNotify={notify} />,
           });
         }
-        return <TaskPageCarousel slides={slides} />;
+        return <TaskPageCarousel slides={slides} requestedSlide={requestedSlide} />;
       }
       case "web_leads":
-        return <WebPageWorkspace activeTab="leads" onSelectTab={() => {}} onNotify={notify} />;
+        return (
+          <WebPageWorkspace
+            activeTab="leads"
+            onSelectTab={(nextTab) => {
+              if (nextTab !== "leads") {
+                navigateTo({ area: "work", tab: "web_studio", slide: nextTab });
+              }
+            }}
+            onNotify={notify}
+          />
+        );
       case "telegram_drivers_chat":
         return <TelegramDriverChatPanel onNotify={notify} />;
       case "customer_tracking":
@@ -1427,38 +1599,6 @@ export default function UYolErpPlatformApp() {
         return null;
     }
   };
-
-  const selectedMarketplaceSvc =
-    activeArea === "admin" && activeTab === "services"
-      ? getServiceCatalogItem(selectedMarketplaceServiceId)
-      : undefined;
-
-  const activeTitle = useMemo(() => {
-    if (activeArea === "__profile__") return "Mənim Hesabım & Təhlükəsizlik";
-    if (activeArea === "__notifications__") return "Bildirişlər";
-    if (activeArea === "admin") {
-      if (selectedMarketplaceSvc) return `Admin · Servislər · ${selectedMarketplaceSvc.name}`;
-      return `Admin · ${adminTabs.find((t) => t.id === activeTab)?.label || "İdarəetmə"}`;
-    }
-    if (activeArea === "email") {
-      return `E-poçt · ${emailTabs.find((t) => t.id === activeTab)?.label || "Poçt Qutusu"}`;
-    }
-    if (activeArea === "tasks") {
-      return `Tapşırıqlar · ${tasksTabs.find((t) => t.id === activeTab)?.label || "Kanban"}`;
-    }
-    if (activeArea === "work") {
-      return activeTaskDef ? activeTaskDef.label : "İşlərim";
-    }
-    if (activeArea === "tables") {
-      if (activeTab === "documents_vault") return "Məlumat Bazası · Sənədlər & Fayllar";
-      const tb = visibleTables.find((x) => x.id === activeTab);
-      return tb ? `Məlumat Bazası · ${tb.label}` : "Məlumat Bazası";
-    }
-    if (activeArea === "analytics") {
-      return `Statistika · ${analyticsTabs.find((t) => t.id === activeTab)?.label || "BI Paneli"}`;
-    }
-    return "UYOL ERP";
-  }, [activeArea, activeTab, selectedMarketplaceSvc, adminTabs, emailTabs, tasksTabs, activeTaskDef, visibleTables, analyticsTabs]);
 
   const ActiveHeaderIcon: React.ComponentType<{ className?: string }> =
     activeArea === "__profile__"
@@ -1488,6 +1628,7 @@ export default function UYolErpPlatformApp() {
   }
 
   return (
+    <ErpNavigationContext.Provider value={navCtxValue}>
     <div className="min-h-screen flex bg-[#F2F2F7] text-[#333333]">
       {/* UYOL Dark Sidebar (#1E1E1E) — STRICTLY 6 CLEAN GROUPS */}
       <aside
@@ -1744,6 +1885,17 @@ export default function UYolErpPlatformApp() {
             <button onClick={() => setMobileMenu(true)} className="lg:hidden p-2 rounded-[8px] bg-[#F2F2F7] cursor-pointer">
               <Menu className="w-5 h-5" />
             </button>
+            {previousEntry && (
+              <button
+                type="button"
+                onClick={goBack}
+                className="px-2.5 py-1.5 rounded-[9px] bg-[#F2F2F7] hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[#1E1E1E] text-[12px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                title={`Əvvəlki səhifəyə qayıt: ${previousEntry.title}`}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Geri</span>
+              </button>
+            )}
             <div className="w-9 h-9 rounded-[10px] bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center shrink-0">
               <ActiveHeaderIcon className="w-4.5 h-4.5" />
             </div>
@@ -2040,6 +2192,10 @@ export default function UYolErpPlatformApp() {
                   setActiveTab(targetTask);
                 }
               }}
+              allowedErpTargets={allowedRoadErpTargets}
+              onErpNavigate={(area, tab, slide) =>
+                navigateTo({ area: area as ErpNavArea, tab, slide })
+              }
               userName={currentUser?.full_name || "Dispetçer"}
               userEmail={currentUser?.email || ""}
               userRole={currentUser?.role_code || "owner"}
@@ -2116,5 +2272,6 @@ export default function UYolErpPlatformApp() {
         </div>
       )}
     </div>
+    </ErpNavigationContext.Provider>
   );
 }

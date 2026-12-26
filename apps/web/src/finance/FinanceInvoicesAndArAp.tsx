@@ -23,6 +23,7 @@ import {
   useTargetFormDynamicColumns,
 } from "@/components/data-grid/UniversalDynamicColumns";
 import { fmtMoney } from "./FinanceDashboardAndTrips";
+import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 
 const EQAIME_LABELS: Record<string, string> = {
   draft: "Qaralama",
@@ -222,6 +223,9 @@ export function FinanceInvoicesView({
           >
             <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
           </button>
+          <ErpLinkButton target={{ area: "tables", tab: "invoices" }}>Fakturalar Cədvəli</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "fin_arap" }}>Debitor / Kreditor</ErpLinkButton>
+          <ErpLinkButton target={{ area: "tables", tab: "documents_vault" }}>Sənədlər (Drive)</ErpLinkButton>
           <SchemaManageButton schema={invSchema} tableTitle="Fakturalar & e-Qaimə" />
           {role !== "operations_manager" && (
             <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
@@ -585,7 +589,10 @@ export function FinanceArApView({
           </button>
         ))}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ErpLinkButton target={{ area: "work", tab: "fin_invoices" }}>Fakturalar</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "fin_treasury", slide: "treasury" }}>Bank &amp; Kassa</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "crm_sales" }}>Müştərilər (CRM)</ErpLinkButton>
           <SchemaManageButton schema={cpSchema} tableTitle="Kontragentlər & AR/AP" />
           {role !== "operations_manager" && (
             <button onClick={() => setShowNewCp(true)} className="uyol-btn-primary px-3.5 py-2 text-[12px] inline-flex items-center gap-1 cursor-pointer">

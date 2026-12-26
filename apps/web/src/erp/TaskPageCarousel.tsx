@@ -19,13 +19,22 @@ export interface CarouselSlide {
 export function TaskPageCarousel({
   slides,
   initialSlideId,
+  requestedSlide,
 }: {
   slides: CarouselSlide[];
   initialSlideId?: string;
+  requestedSlide?: { id: string; tick: number } | null;
 }) {
   const [activeIdx, setActiveIdx] = useState(0);
 
   useEffect(() => {
+    if (requestedSlide?.id) {
+      const idx = slides.findIndex((s) => s.id === requestedSlide.id);
+      if (idx >= 0) {
+        setActiveIdx(idx);
+        return;
+      }
+    }
     if (initialSlideId) {
       const idx = slides.findIndex((s) => s.id === initialSlideId);
       if (idx >= 0) {
@@ -34,7 +43,7 @@ export function TaskPageCarousel({
       }
     }
     setActiveIdx((prev) => (prev < slides.length ? prev : 0));
-  }, [initialSlideId, slides.length]);
+  }, [initialSlideId, requestedSlide?.id, requestedSlide?.tick, slides.length]);
 
   if (slides.length === 0) return null;
   const safeIdx = activeIdx < slides.length ? activeIdx : 0;

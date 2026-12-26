@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { HR_API_BASE, LEGAL_API_BASE, apiFetch, downloadApiFile } from "@/lib/api";
 import { LegalTemplatesBuilderView } from "./LegalDocsAndTemplatesViews";
+import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 import {
   DynamicTargetInputs,
   SchemaManageButton,
@@ -299,6 +300,18 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <ErpLinkButton
+            target={{ area: "tables", tab: "contracts" }}
+            className="px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            Müqavilələr Cədvəli
+          </ErpLinkButton>
+          <ErpLinkButton
+            target={{ area: "tables", tab: "documents_vault" }}
+            className="px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            Sənədlər (Drive)
+          </ErpLinkButton>
           <button
             type="button"
             onClick={() => setSubTab("templates")}

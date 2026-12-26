@@ -26,6 +26,7 @@ import {
 } from "recharts";
 import { financeFetch } from "@/lib/api";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 
 export function fmtMoney(val: string | number | null | undefined, curr = "AZN") {
   const n = Number(val ?? 0);
@@ -466,6 +467,9 @@ export function FinanceTripPnlView({
           <button onClick={handleSyncLogistics} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5 cursor-pointer">
             <RefreshCw className="w-3.5 h-3.5" /> Lojistikadan Sinxronizasiya
           </button>
+          <ErpLinkButton target={{ area: "work", tab: "road_trips" }}>Reyslər</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "log_expenses" }}>Əlavə Xərclər</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "fin_invoices" }}>Faktura Yaz</ErpLinkButton>
           <SchemaManageButton schema={tripSchema} tableTitle="Reys Rentabelliyi (Trip P&L)" />
           <button onClick={() => setShowNewTrip(true)} className="uyol-btn-primary px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /> Yeni Reys Kartı

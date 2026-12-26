@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Layers, Plus, Trash2, Truck, Warehouse, X } from "lucide-react";
+import { ArrowRight, Layers, Plus, Trash2, Truck, Warehouse, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { StatusBadge } from "@/design-system/StatusBadge";
 import { DynamicDataTable } from "@/components/data-grid/DynamicDataTable";
 import { DynamicTargetInputs, useTargetFormDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
 import { CurrencyMeta, CurrencySelect, currencySymbol } from "@/components/CurrencySelect";
+import { ErpLinkButton, useErpNav } from "@/erp/ErpNavigationContext";
 
 const EXPENSE_CATEGORIES = [
   "Yol rüsumu (Toll)",
@@ -58,26 +59,67 @@ export function GlobalExpensesWorkspace({
 
   const totalBase = expenses.reduce((s, e) => s + Number(e.amount_base || 0), 0);
   const billableBase = expenses.filter((e) => e.billable_to_customer).reduce((s, e) => s + Number(e.amount_base || 0), 0);
+  const { navigateTo, canNavigateTo } = useErpNav();
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="uyol-card p-4 bg-[#1E1E1E] text-[#F2F2F2]">
-          <div className="text-[11px] text-[#B8B8B8]">Cəmi Əlavə Xərclər ({expenses.length} sətir)</div>
-          <div className="text-[24px] font-semibold text-[#DDF32C] mt-1">
-            {totalBase.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currencySymbol(baseCurrency)}
+        <div className="uyol-card p-4 bg-[#1E1E1E] text-[#F2F2F2] flex flex-col justify-between gap-2">
+          <div>
+            <div className="text-[11px] text-[#B8B8B8]">Cəmi Əlavə Xərclər ({expenses.length} sətir)</div>
+            <div className="text-[24px] font-semibold text-[#DDF32C] mt-1">
+              {totalBase.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currencySymbol(baseCurrency)}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <ErpLinkButton
+              target={{ area: "tables", tab: "expenses" }}
+              className="px-2.5 py-1 rounded-[8px] bg-white/10 hover:bg-white/20 text-[11px] text-[#F2F2F2] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Xərclər cədvəli</span>
+              <ArrowRight className="w-3 h-3" />
+            </ErpLinkButton>
+            <ErpLinkButton
+              target={{ area: "work", tab: "fin_trips" }}
+              className="px-2.5 py-1 rounded-[8px] bg-[#DDF32C] text-[#1E1E1E] font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Reys P&amp;L</span>
+              <ArrowRight className="w-3 h-3" />
+            </ErpLinkButton>
           </div>
         </div>
-        <div className="uyol-card p-4">
-          <div className="text-[11px] text-[#3A3A3A]">Müştəriyə Əks Olunan (Billable)</div>
-          <div className="text-[22px] font-semibold text-[#14532D] mt-1">
-            {billableBase.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currencySymbol(baseCurrency)}
+        <div className="uyol-card p-4 flex flex-col justify-between gap-2">
+          <div>
+            <div className="text-[11px] text-[#3A3A3A]">Müştəriyə Əks Olunan (Billable)</div>
+            <div className="text-[22px] font-semibold text-[#14532D] mt-1">
+              {billableBase.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currencySymbol(baseCurrency)}
+            </div>
+          </div>
+          <div>
+            <ErpLinkButton
+              target={{ area: "work", tab: "fin_invoices" }}
+              className="text-[11.5px] font-semibold text-[#1E1E1E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Faktura &amp; e-Qaimə yaz</span>
+              <ArrowRight className="w-3 h-3" />
+            </ErpLinkButton>
           </div>
         </div>
-        <div className="uyol-card p-4">
-          <div className="text-[11px] text-[#3A3A3A]">Şirkətin Daxili Xərcləri</div>
-          <div className="text-[22px] font-semibold text-[#1E1E1E] mt-1">
-            {(totalBase - billableBase).toLocaleString(undefined, { maximumFractionDigits: 2 })} {currencySymbol(baseCurrency)}
+        <div className="uyol-card p-4 flex flex-col justify-between gap-2">
+          <div>
+            <div className="text-[11px] text-[#3A3A3A]">Şirkətin Daxili Xərcləri</div>
+            <div className="text-[22px] font-semibold text-[#1E1E1E] mt-1">
+              {(totalBase - billableBase).toLocaleString(undefined, { maximumFractionDigits: 2 })} {currencySymbol(baseCurrency)}
+            </div>
+          </div>
+          <div>
+            <ErpLinkButton
+              target={{ area: "work", tab: "road_trips" }}
+              className="text-[11.5px] font-semibold text-[#1E1E1E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Reyslərə keç</span>
+              <ArrowRight className="w-3 h-3" />
+            </ErpLinkButton>
           </div>
         </div>
       </div>
@@ -96,7 +138,23 @@ export function GlobalExpensesWorkspace({
         }}
         addButtonLabel="Yeni əlavə xərc"
         builtinColumns={[
-          { key: "shipment_code", label: "Daşıma №", render: (r) => <span className="font-semibold">{r.shipment_code}</span> },
+          {
+            key: "shipment_code",
+            label: "Daşıma №",
+            render: (r) =>
+              canNavigateTo({ area: "work", tab: "road_trips" }) ? (
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ area: "work", tab: "road_trips" })}
+                  className="font-semibold text-[#1E1E1E] hover:underline cursor-pointer"
+                  title="Reyslər səhifəsinə keç"
+                >
+                  {r.shipment_code}
+                </button>
+              ) : (
+                <span className="font-semibold">{r.shipment_code}</span>
+              ),
+          },
           { key: "vehicle_plate", label: "Nəqliyyat" },
           { key: "category", label: "Kateqoriya", render: (r) => <span className="px-2 py-0.5 rounded bg-[#F2F2F7] text-[11px] font-medium">{r.category}</span> },
           { key: "reason", label: "Nə üçün ödənilib" },
@@ -206,9 +264,24 @@ export function ConsolidationAndDispatchWorkspace() {
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-[16px] font-semibold text-[#333333] mb-3 inline-flex items-center gap-2">
-          <Layers className="w-4 h-4" /> Yük Birləşdirmə (Konsolidasiya &amp; Həcm Planlaması)
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 className="text-[16px] font-semibold text-[#333333] inline-flex items-center gap-2">
+            <Layers className="w-4 h-4" /> Yük Birləşdirmə (Konsolidasiya &amp; Həcm Planlaması)
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <ErpLinkButton target={{ area: "work", tab: "log_wms" }}>
+              <span>Anbar (WMS)</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </ErpLinkButton>
+            <ErpLinkButton
+              target={{ area: "work", tab: "road_new" }}
+              className="uyol-btn-primary px-3 py-1.5 text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Yeni Reys</span>
+            </ErpLinkButton>
+          </div>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {consolidations.map((g) => (
             <div key={g.group_code} className="uyol-card p-4 space-y-3">
@@ -242,9 +315,18 @@ export function ConsolidationAndDispatchWorkspace() {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <div className="xl:col-span-5 uyol-card p-4 space-y-3">
-          <h4 className="text-[14px] font-semibold text-[#1E1E1E] inline-flex items-center gap-2">
-            <Truck className="w-4 h-4" /> Boş və Hazır Nəqliyyat Vasitələri ({dispatch.available_vehicles.length})
-          </h4>
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-[14px] font-semibold text-[#1E1E1E] inline-flex items-center gap-2">
+              <Truck className="w-4 h-4" /> Boş və Hazır Nəqliyyat Vasitələri ({dispatch.available_vehicles.length})
+            </h4>
+            <ErpLinkButton
+              target={{ area: "work", tab: "road_fleet" }}
+              className="text-[11.5px] font-semibold text-[#1E1E1E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Avtopark</span>
+              <ArrowRight className="w-3 h-3" />
+            </ErpLinkButton>
+          </div>
           {dispatch.available_vehicles.map((v) => (
             <div key={v.id} className="p-3 rounded-[10px] bg-[#F2F2F7] flex items-center justify-between text-[12px]">
               <div>
@@ -260,7 +342,25 @@ export function ConsolidationAndDispatchWorkspace() {
         </div>
 
         <div className="xl:col-span-7 uyol-card p-4 space-y-3">
-          <h4 className="text-[14px] font-semibold text-[#1E1E1E]">Aktiv Dispetçer Axını</h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-[14px] font-semibold text-[#1E1E1E]">Aktiv Dispetçer Axını</h4>
+            <div className="flex items-center gap-2">
+              <ErpLinkButton
+                target={{ area: "work", tab: "road_trips" }}
+                className="text-[11.5px] font-semibold text-[#1E1E1E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Reyslər</span>
+                <ArrowRight className="w-3 h-3" />
+              </ErpLinkButton>
+              <ErpLinkButton
+                target={{ area: "work", tab: "customer_tracking" }}
+                className="text-[11.5px] font-semibold text-[#1E1E1E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Yük İzləmə</span>
+                <ArrowRight className="w-3 h-3" />
+              </ErpLinkButton>
+            </div>
+          </div>
           <div className="space-y-2">
             {dispatch.active_dispatches.map((d) => (
               <div key={d.id} className="p-3 rounded-[10px] border border-[#E6E6E6] bg-white flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -318,6 +418,23 @@ export function WmsAndRatesWorkspace({
   if (mode === "wms") {
     return (
       <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[13px] font-semibold text-[#333333]">Anbar Zonaları &amp; Doluluq</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <ErpLinkButton target={{ area: "tables", tab: "wms" }}>
+              <span>Anbar Cədvəli</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </ErpLinkButton>
+            <ErpLinkButton target={{ area: "work", tab: "log_consolidation" }}>
+              <span>Yük Birləşdirmə</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </ErpLinkButton>
+            <ErpLinkButton target={{ area: "tables", tab: "documents_vault" }}>
+              <span>Sənədlər</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </ErpLinkButton>
+          </div>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {zones.map((z) => (
             <div key={z.zone} className="uyol-card p-4">

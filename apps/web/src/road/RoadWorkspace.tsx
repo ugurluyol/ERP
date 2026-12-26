@@ -6,6 +6,8 @@ import { ROAD_API_BASE, getAuthToken } from "@/lib/api";
 interface RoadWorkspaceProps {
   activeTab: string;
   onSelectTab: (tab: string) => void;
+  allowedErpTargets?: string[];
+  onErpNavigate?: (area: string, tab: string, slide?: string) => void;
   userName: string;
   userEmail?: string;
   userRole?: string;
@@ -21,6 +23,8 @@ const VALID_ROAD_TABS = new Set(["home", "yeni", "reysler", "tir", "avtopark", "
 export function RoadWorkspace({
   activeTab,
   onSelectTab,
+  allowedErpTargets,
+  onErpNavigate,
   userName,
   userEmail = "",
   userRole = "owner",
@@ -70,6 +74,7 @@ export function RoadWorkspace({
       authToken: getAuthToken(),
       ro: readOnly,
       perms: effectivePerms,
+      erpTargets: allowedErpTargets || [],
     });
     if (activeTab && VALID_ROAD_TABS.has(activeTab)) {
       postToRoad({ type: "ROAD_NAVIGATE", hash: activeTab });
@@ -88,9 +93,10 @@ export function RoadWorkspace({
       authToken: getAuthToken(),
       ro: readOnly,
       perms: effectivePerms,
+      erpTargets: allowedErpTargets || [],
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userName, userEmail, userRole, tenantId, readOnly, effectivePerms.join(",")]);
+  }, [userName, userEmail, userRole, tenantId, readOnly, effectivePerms.join(","), (allowedErpTargets || []).join(",")]);
 
   useEffect(() => {
     if (!loadedRef.current || !activeTab || !VALID_ROAD_TABS.has(activeTab)) return;
@@ -104,13 +110,17 @@ export function RoadWorkspace({
         if (typeof ev.data.navTab === "string" && VALID_ROAD_TABS.has(ev.data.navTab)) {
           onSelectTab(ev.data.navTab);
         }
+      } else if (ev.data.type === "ROAD_ERP_NAVIGATE" && onErpNavigate) {
+        if (typeof ev.data.area === "string" && typeof ev.data.tab === "string") {
+          onErpNavigate(ev.data.area, ev.data.tab, typeof ev.data.slide === "string" ? ev.data.slide : undefined);
+        }
       } else if (ev.data.type === "ROAD_SYNC_STATUS") {
         setSyncBadge({ text: String(ev.data.text || ""), status: String(ev.data.status || "mut") });
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onSelectTab]);
+  }, [onSelectTab, onErpNavigate]);
 
   return (
     <div className="relative w-full h-[calc(100vh-66px)] bg-[#F2F2F7]">

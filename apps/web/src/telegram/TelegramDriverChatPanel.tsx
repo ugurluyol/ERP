@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, resolveDocumentMediaUrl } from "@/lib/api";
+import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 
 const LINKABLE_TABLES = [
   { id: "trips", label: "Reyslər Cədvəli" },
@@ -449,6 +450,9 @@ export function TelegramDriverChatPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ErpLinkButton target={{ area: "work", tab: "road_trips" }}>Reyslər</ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "road_fleet" }}>Avtopark</ErpLinkButton>
+          <ErpLinkButton target={{ area: "tables", tab: "documents_vault" }}>Sənədlər (Drive)</ErpLinkButton>
           {statusInfo?.bot_configured && (
             <button
               type="button"

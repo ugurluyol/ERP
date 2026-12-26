@@ -9,6 +9,7 @@ import {
   useDynamicColumns,
 } from "@/components/data-grid/UniversalDynamicColumns";
 import { getTargetLabelById } from "@/components/data-grid/DynamicFormTargets";
+import { ErpLinkButton, type ErpNavTarget } from "@/erp/ErpNavigationContext";
 
 export interface ReadOnlyTableDef {
   id: string;
@@ -23,6 +24,7 @@ export interface ReadOnlyTableDef {
   taskPageId?: string;
   taskPageLabel?: string;
   writePermissions?: string[];
+  extraLinks?: Array<{ label: string; target: ErpNavTarget }>;
 }
 
 export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
@@ -50,6 +52,12 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     taskPageId: "road_trips",
     taskPageLabel: "Reysləri İdarə Etmək",
     writePermissions: ["logistics.trip.manage", "logistics.trip.create"],
+    extraLinks: [
+      { label: "+ Yeni Reys", target: { area: "work", tab: "road_new" } },
+      { label: "Reys P&L", target: { area: "work", tab: "fin_trips" } },
+      { label: "Əlavə Xərclər", target: { area: "work", tab: "log_expenses" } },
+      { label: "Sənədlər", target: { area: "tables", tab: "documents_vault" } },
+    ],
   },
   {
     id: "fleet",
@@ -71,6 +79,10 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     taskPageId: "road_fleet",
     taskPageLabel: "Avtoparkı İdarə Etmək",
     writePermissions: ["logistics.fleet.manage"],
+    extraLinks: [
+      { label: "Sürücü Sənədləri (HR)", target: { area: "work", tab: "hr_docs", slide: "driver_docs" } },
+      { label: "Telegram Çatı", target: { area: "work", tab: "telegram_drivers_chat" } },
+    ],
   },
   {
     id: "tir",
@@ -92,6 +104,10 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     taskPageId: "road_tir",
     taskPageLabel: "TIR Carnet İdarəetməsi",
     writePermissions: ["logistics.tir.manage"],
+    extraLinks: [
+      { label: "DOZVOL & İcazələr", target: { area: "work", tab: "legal_docs" } },
+      { label: "Gömrük (DGK)", target: { area: "work", tab: "legal_customs" } },
+    ],
   },
   {
     id: "wms",
@@ -156,6 +172,10 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     taskPageId: "fin_invoices",
     taskPageLabel: "Faktura & e-Qaimə Yazmaq",
     writePermissions: ["finance.invoice.create", "finance.invoice.mark_paid"],
+    extraLinks: [
+      { label: "Debitor / Kreditor", target: { area: "work", tab: "fin_arap" } },
+      { label: "Reys P&L", target: { area: "work", tab: "fin_trips" } },
+    ],
   },
   {
     id: "employees",
@@ -177,6 +197,10 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     taskPageId: "hr_hiring",
     taskPageLabel: "İşə Qəbul & Kadr İdarəetməsi",
     writePermissions: ["hr.employee.hire", "hr.employee.edit", "hr.employee.terminate"],
+    extraLinks: [
+      { label: "Maaş Hesablama", target: { area: "work", tab: "hr_payroll" } },
+      { label: "Sistem Hesabları", target: { area: "admin", tab: "accounts" } },
+    ],
   },
   {
     id: "payroll",
@@ -199,6 +223,9 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     taskPageId: "hr_payroll",
     taskPageLabel: "Maaş Hesablama & Köçürmə",
     writePermissions: ["hr.payroll.calculate", "hr.payroll.transfer"],
+    extraLinks: [
+      { label: "Bank & Kassa", target: { area: "work", tab: "fin_treasury", slide: "treasury" } },
+    ],
   },
   {
     id: "clients",
@@ -220,6 +247,10 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     taskPageId: "crm_sales",
     taskPageLabel: "Müştərilər & Satış",
     writePermissions: ["crm.client.create", "crm.client.manage"],
+    extraLinks: [
+      { label: "Müqavilələr", target: { area: "work", tab: "legal_contracts" } },
+      { label: "Fakturalar", target: { area: "work", tab: "fin_invoices" } },
+    ],
   },
   {
     id: "deals",
@@ -473,6 +504,15 @@ export function ReadOnlyTablesWorkspace({
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
+          {(tableDef.extraLinks || []).map((lk) => (
+            <ErpLinkButton
+              key={lk.label}
+              target={lk.target}
+              className="uyol-btn-secondary px-3 py-2 text-[12px] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>{lk.label}</span>
+            </ErpLinkButton>
+          ))}
           <button
             type="button"
             onClick={handleExportCsv}
