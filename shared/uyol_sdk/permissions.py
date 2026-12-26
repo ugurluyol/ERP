@@ -67,14 +67,14 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "admin.audit_logs.export", "category": "admin", "service": "admin", "label": "Audit loglarını ixrac etmək", "description": "Audit jurnalını Excel / CSV / JSON formatında yükləmək"},
     {"key": "admin.notifications.view", "category": "admin", "service": "admin", "label": "Admin bildiriş mərkəzini görmək", "description": "Platforma bildirişlərini və təsdiq tələblərini izləmək"},
 
-    # --- 2. LOJİSTİKA, REYSLƏR (ROAD CORE) & ANBAR/TARİFLƏR (LOGISTICS) (14) ---
-    {"key": "logistics.home.view", "category": "logistics", "service": "road", "label": "Lojistika əməliyyat ana səhifəsi", "description": "Günlük prioritet reyslər, təcili bildirişlər və sürətli əməliyyatlar"},
-    {"key": "logistics.trip.create", "category": "logistics", "service": "road", "label": "Yeni reys açmaq", "description": "Yeni tək və ya çox-maşınlı reys sifarişi yaratmaq"},
-    {"key": "logistics.trip.manage", "category": "logistics", "service": "road", "label": "Reysləri idarə etmək (9 mərhələ)", "description": "Reys mərhələlərini irəlilətmək, sənəd, sərhəd, xərc və sürücü yeniləmək"},
-    {"key": "logistics.trip.view_readonly", "category": "logistics", "service": "road", "label": "Reyslərə yalnız baxış", "description": "Reysləri və detallarını redaktə etmədən izləmək"},
-    {"key": "logistics.tir.manage", "category": "logistics", "service": "road", "label": "TIR Carnet rəsmiləşdirmə və izləmə", "description": "TIR kitabçalarının anbar, sürücü, reys və ABADA təhvil dövriyyəsi"},
-    {"key": "logistics.fleet.manage", "category": "logistics", "service": "road", "label": "Avtoparkı idarə etmək", "description": "Dartıcı, qoşqu və sürücü kartlarını, texniki/sığorta tarixlərini idarə etmək"},
-    {"key": "logistics.refs.manage", "category": "logistics", "service": "road", "label": "Lojistika soraqçalarını idarə etmək", "description": "Marşrutlar, sərhəd keçidləri, müştəri/daşıyıcı və yük şablonları"},
+    # --- 2. LOGİSTİKA — VAHİD SİSTEM (13) ---
+    {"key": "logistics.home.view", "category": "logistics", "service": "logistics", "label": "Logistika əməliyyat ana səhifəsi", "description": "Günlük prioritet reyslər, təcili bildirişlər və sürətli əməliyyatlar"},
+    {"key": "logistics.trip.create", "category": "logistics", "service": "logistics", "label": "Yeni reys açmaq", "description": "Yeni tək və ya çox-maşınlı reys sifarişi yaratmaq"},
+    {"key": "logistics.trip.manage", "category": "logistics", "service": "logistics", "label": "Reysləri idarə etmək (9 mərhələ)", "description": "Reys mərhələlərini irəlilətmək, sənəd, sərhəd, xərc və sürücü yeniləmək"},
+    {"key": "logistics.trip.view_readonly", "category": "logistics", "service": "logistics", "label": "Reyslərə yalnız baxış", "description": "Reysləri və detallarını redaktə etmədən izləmək"},
+    {"key": "logistics.tir.manage", "category": "logistics", "service": "logistics", "label": "TIR Carnet rəsmiləşdirmə və izləmə", "description": "TIR kitabçalarının anbar, sürücü, reys və ABADA təhvil dövriyyəsi"},
+    {"key": "logistics.fleet.manage", "category": "logistics", "service": "logistics", "label": "Avtoparkı idarə etmək", "description": "Dartıcı, qoşqu və sürücü kartlarını, texniki/sığorta tarixlərini idarə etmək"},
+    {"key": "logistics.refs.manage", "category": "logistics", "service": "logistics", "label": "Logistika soraqçalarını idarə etmək", "description": "Marşrutlar, sərhəd keçidləri, müştəri/daşıyıcı və yük şablonları"},
     {"key": "logistics.consolidation.manage", "category": "logistics", "service": "logistics", "label": "Yük birləşdirmə & Dispetçer (LTL)", "description": "Qrupaj yükləri birləşdirmək və dispetçer yükləmə planı qurmaq"},
     {"key": "logistics.wms.receive", "category": "logistics", "service": "logistics", "label": "Anbara (WMS) yük qəbul etmək", "description": "Anbara daxil olan yükləri qeydiyyata almaq və yerləşdirmək"},
     {"key": "logistics.wms.dispatch", "category": "logistics", "service": "logistics", "label": "Anbardan (WMS) yük çıxarmaq & stok", "description": "Anbar qalığını, saxlama haqqını və çıxış əməliyyatlarını idarə etmək"},
@@ -160,10 +160,12 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "analytics.export.use", "category": "analytics", "service": "analytics", "label": "Excel & PDF ixrac studiyası", "description": "Seçilmiş sütunlarla xüsusi Excel və PDF hesabatlar yükləmək"},
     {"key": "analytics.explorer.view", "category": "analytics", "service": "analytics", "label": "Analitik məlumat araşdırıcısı", "description": "Bütün modulların birləşdirilmiş analitik datalarına baxmaq"},
 
-    # --- 11. CƏDVƏLLƏR (YALNIZ BAXIŞ / READ-ONLY) (13) ---
-    {"key": "tables.trips.view", "category": "tables", "service": "road", "label": "Reyslər cədvəli (Yalnız baxış)", "description": "Bütün reyslərin oxuma/axtarış/ixrac cədvəli"},
-    {"key": "tables.fleet.view", "category": "tables", "service": "road", "label": "Avtopark & sürücülər cədvəli (Yalnız baxış)", "description": "Dartıcı, qoşqu və sürücülərin ümumi cədvəli"},
-    {"key": "tables.tir.view", "category": "tables", "service": "road", "label": "TIR Carnet cədvəli (Yalnız baxış)", "description": "TIR kitabçalarının status və tarixçə cədvəli"},
+    # --- 11. MƏLUMAT BAZASI — CƏDVƏLLƏR (YALNIZ BAXIŞ / READ-ONLY) (19) ---
+    {"key": "tables.trips.view", "category": "tables", "service": "logistics", "label": "Reyslər cədvəli (Yalnız baxış)", "description": "Bütün reyslərin oxuma/axtarış/ixrac cədvəli"},
+    {"key": "tables.fleet.view", "category": "tables", "service": "logistics", "label": "Avtopark & sürücülər cədvəli (Yalnız baxış)", "description": "Dartıcı, qoşqu və sürücülərin ümumi cədvəli"},
+    {"key": "tables.tir.view", "category": "tables", "service": "logistics", "label": "TIR Carnet cədvəli (Yalnız baxış)", "description": "TIR kitabçalarının status və tarixçə cədvəli"},
+    {"key": "tables.permits.view", "category": "tables", "service": "logistics", "label": "DOZVOL & İcazə blankları cədvəli (Yalnız baxış)", "description": "Ölkələr üzrə DOZVOL / icazə blanklarının bazası"},
+    {"key": "tables.routes.view", "category": "tables", "service": "logistics", "label": "Marşrutlar & Tariflər cədvəli (Yalnız baxış)", "description": "Marşrut məsafələri, günləri və daşıyıcı tarifləri bazası"},
     {"key": "tables.wms.view", "category": "tables", "service": "logistics", "label": "Anbar (WMS) cədvəli (Yalnız baxış)", "description": "Anbardakı yüklərin və saxlama qalıqlarının cədvəli"},
     {"key": "tables.expenses.view", "category": "tables", "service": "logistics", "label": "Əlavə xərclər cədvəli (Yalnız baxış)", "description": "Daşıma üzrə əlavə xərclərin cədvəli"},
     {"key": "tables.invoices.view", "category": "tables", "service": "finance", "label": "Fakturalar cədvəli (Yalnız baxış)", "description": "Bütün faktura və e-Qaimələrin cədvəli"},

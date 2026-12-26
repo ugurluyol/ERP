@@ -678,14 +678,14 @@ async def import_from_road_trips(
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            r = await client.get(f"{config.road_service_url.rstrip('/')}/api/v1/road/tables/trips", headers=headers)
+            r = await client.get(f"{config.logistics_service_url.rstrip('/')}/api/v1/road/tables/trips", headers=headers)
         if r.status_code >= 400:
-            raise HTTPException(status_code=502, detail=f"Road servisindən reyslər oxunmadı (HTTP {r.status_code}).")
+            raise HTTPException(status_code=502, detail=f"Logistika servisindən reyslər oxunmadı (HTTP {r.status_code}).")
         rows = r.json().get("rows") or []
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Road servisinə qoşulmaq olmadı: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Logistika servisinə qoşulmaq olmadı: {exc}") from exc
 
     created = 0
     updated = 0

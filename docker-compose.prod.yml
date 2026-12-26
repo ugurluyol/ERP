@@ -298,31 +298,6 @@ services:
       postgres:
         condition: service_healthy
 
-  # Servis 9: Road — Situasiya Əsaslı Reys, TIR Carnet & Avtopark (:8009)
-  road-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-road:${ROAD_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or ROAD_IMAGE_TAG must be set}}
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile.service
-      args:
-        SERVICE_DIR: 09-road
-        SERVICE_PORT: 8009
-    restart: unless-stopped
-    environment:
-      APP_ENV: ${APP_ENV:-prod}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_road
-      CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
-      ADMIN_SERVICE_URL: http://admin-service:8000
-      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
-      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
-      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
-      LOGISTICS_SERVICE_URL: http://logistics-service:8001
-    volumes:
-      - road_storage:/app/service/storage
-    depends_on:
-      postgres:
-        condition: service_healthy
-
   # Servis 10: Web Page — Sürətli Landing Page Dizayn Studiyası (:8010)
   webpage-service:
     image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-webpage:${WEBPAGE_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or WEBPAGE_IMAGE_TAG must be set}}
@@ -419,7 +394,6 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_tracking
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}","https://${TRACK_HOST:-track.uyol.app}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
-      ROAD_SERVICE_URL: http://road-service:8009
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
       PUBLIC_BASE_URL: https://${APP_HOST:?APP_HOST must be set in .env.prod}
       PUBLIC_TRACK_BASE_URL: https://${TRACK_HOST:-track.uyol.app}
@@ -489,7 +463,6 @@ volumes:
   legal_storage:
   analytics_storage:
   email_storage:
-  road_storage:
   webpage_storage:
   documents_storage:
   telegram_storage:

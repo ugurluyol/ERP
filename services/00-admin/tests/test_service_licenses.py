@@ -273,10 +273,11 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             r_login = await client.post("/api/v1/auth/login", json={"identifier": "owner@azlog.az", "password": "x"})
             assert r_login.status_code == 200, r_login.text
             d = r_login.json()
-            assert d["allowed_services"] == ["admin", "logistics", "analytics", "email"]
+            assert d["allowed_services"] == ["admin", "logistics", "analytics", "email", "documents"]
             assert d["service_licenses"]["admin"]["mandatory"] is True
             assert d["service_licenses"]["analytics"]["mandatory"] is True
             assert d["service_licenses"]["email"]["mandatory"] is True
+            assert d["service_licenses"]["documents"]["mandatory"] is True
             assert d["service_licenses"]["finance"]["expired"] is True
             assert d["service_licenses"]["hr"]["enabled"] is False
             owner_tok = d["access_token"]
@@ -286,7 +287,7 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
 
             r_me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {owner_tok}"})
             assert r_me.status_code == 200
-            assert r_me.json()["allowed_services"] == ["admin", "logistics", "analytics", "email"]
+            assert r_me.json()["allowed_services"] == ["admin", "logistics", "analytics", "email", "documents"]
             assert len(r_me.json()["service_licenses"]) == len(LICENSED_ERP_SERVICES)
             assert "telegram" in r_me.json()["service_licenses"]
             assert "documents" in r_me.json()["service_licenses"]
@@ -296,7 +297,7 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             r_accs = await client.get("/api/v1/auth/accounts", headers={"Authorization": f"Bearer {owner_tok}"})
             assert r_accs.status_code == 200, r_accs.text
             assignable_ids = [s["id"] for s in r_accs.json()["assignable_services"]]
-            assert assignable_ids == ["logistics", "analytics", "email"]
+            assert assignable_ids == ["logistics", "analytics", "email", "documents"]
             assert "admin" not in assignable_ids
             assert "finance" not in assignable_ids
             assert "hr" not in assignable_ids
@@ -338,7 +339,7 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             assert emp_d["invite_sent"] is False  # Must NOT send password link before OTP verification!
             assert "invite_url" not in emp_d  # Never expose password link to owner!
             assert emp_d["account"]["status"] == "pending_otp"
-            assert emp_d["account"]["custom_allowed_services"] == ["logistics", "email"]
+            assert emp_d["account"]["custom_allowed_services"] == ["logistics", "email", "documents"]
             assert "admin" not in emp_d["account"]["allowed_services"]
             emp_id = emp_d["account"]["id"]
 
@@ -430,7 +431,8 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             assert r_sup.status_code == 200
             assert "finance" in r_sup.json()["allowed_services"]
             assert "hr" in r_sup.json()["allowed_services"]
-            assert "road" in r_sup.json()["allowed_services"]
+            assert "logistics" in r_sup.json()["allowed_services"]
+            assert "road" not in r_sup.json()["allowed_services"]
             assert "telegram" in r_sup.json()["allowed_services"]
             assert "documents" in r_sup.json()["allowed_services"]
     finally:

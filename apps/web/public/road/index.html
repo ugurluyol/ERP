@@ -537,7 +537,7 @@ const maruErpInit=()=>{
   const email=qp.get('email')||'';
   const role=qp.get('role')||'owner';
   const tenant=qp.get('tenant')||'uyol-tenant-01';
-  const apiBase=qp.get('apiBase')||'/svc/road';
+  const apiBase=qp.get('apiBase')||'/svc/logistics';
   const ro=qp.get('ro')==='1';
   const rawPerms=qp.get('perms');
   const basePerms=rawPerms?rawPerms.split(',').filter(Boolean):['trips_all','trip_new','tir','avtopark','soraqca'];
@@ -554,6 +554,7 @@ const maruErpInit=()=>{
       const et=Array.isArray(d.erpTargets)?d.erpTargets.slice():(window.__ROAD_CTX__&&window.__ROAD_CTX__.erpTargets)||[];
       window.__ROAD_CTX__={name:d.name||name,email:d.email||email,role:mr,erpRole:d.role||role,tenant:d.tenant||tenant,apiBase:d.apiBase||apiBase,authToken:d.authToken||'',ro:!!d.ro,perms:p,embed,erpTargets:et};
       try{renderWho();route()}catch(e){}
+      if(!window.__ROAD_DB_SYNCED__){try{syInit()}catch(e){}}
     }else if(d.type==='ROAD_NAVIGATE'&&d.hash){
       const nextHash='#'+String(d.hash).replace(/^#/,'');
       if(location.hash!==nextHash){location.hash=nextHash}else{try{route()}catch(e){}}
@@ -1042,7 +1043,7 @@ V.tir=()=>{const L=(db.tir||[]),drv=db.staff.filter(s=>s.pos==='Sürücü'&&!s.o
   ${O.map(k=>{const G=L.filter(c=>c.status===k);return G.length?`<h2 style="margin:8px 0 0">${TIRST[k][0]} <span style="color:var(--mut);font-weight:400">(${G.length})</span></h2>${G.map(card).join('')}`:''}).join('')}
   ${permSec()}`};
 function permSec(){const P=db.perm||[],C=[...new Set(P.map(p=>p.c))],PST={anbar:['Anbarda','ok'],reys:['Reysdə','w'],'istifadə':['İstifadə olunub','n'],itib:['İtib','b']};
-  return`<h1 style="margin-top:28px">İcazə blankları (dozvol)</h1><p class="sub" style="margin-top:-8px">Hər ölkə üçün ikitərəfli / tranzit blanklar. Reysin “Sənədlər” mərhələsində marşruta görə lazım olan blank buradan verilir. Reys boşalanda blank “İstifadə olunub” olur.</p>
+  return`<div class="row sp" style="margin-top:28px;flex-wrap:wrap;gap:8px"><h1 style="margin:0">İcazə blankları (dozvol)</h1><div class="row" style="gap:8px">${erpBtn('tables:permits','DOZVOL cədvəli')}${erpBtn('work:legal_docs','Hüquq DOZVOL')}</div></div><p class="sub" style="margin-top:4px">Hər ölkə üçün ikitərəfli / tranzit blanklar. Reysin “Sənədlər” mərhələsində marşruta görə lazım olan blank buradan verilir. Reys boşalanda blank “İstifadə olunub” olur.</p>
   <div class="row" style="gap:8px;flex-wrap:wrap">${C.length?C.map(c=>{const n=P.filter(p=>p.c===c&&p.status==='anbar').length;return`<span class="pill ${n>2?'ok':n?'w':'b'}">${esc(cnm(c))}: ${n} boş blank</span>`}).join(''):'<span style="color:var(--mut)">Hələ blank yazılmayıb.</span>'}</div>
   <details class="card"><summary style="cursor:pointer;font-weight:700">+ Blank əlavə et</summary><div class="dfg" style="margin-top:10px"><div class="fld"><label for="pa_c">Ölkə</label><select id="pa_c" class="in">${opt(Object.entries(CNM).filter(([k])=>k!=='AZ'))}</select></div><div class="fld"><label for="pa_t">Növ</label><select id="pa_t" class="in">${opt(PTYPE)}</select></div><div class="fld"><label for="pa_no">Nömrə (ilki)</label><input id="pa_no" class="in" placeholder="RU-0012345"></div><div class="fld"><label for="pa_n">Neçə ədəd (ardıcıl)</label><input id="pa_n" class="in" type="number" min="1" value="1"></div><div class="fld"><label for="pa_v">Etibarlıdır (son tarix)</label><input id="pa_v" class="in" type="date"></div></div><button class="btn p" type="button" data-act="permadd" style="margin-top:10px">Əlavə et</button></details>
   ${P.length?`<div class="scroll"><table><thead><tr><th>Ölkə</th><th>Növ</th><th>№</th><th>Etibarlıdır</th><th>Status</th><th>Reys / maşın</th><th></th></tr></thead><tbody>${P.slice().sort((a,b)=>(a.c+a.no).localeCompare(b.c+b.no)).map(p=>`<tr><td>${esc(cnm(p.c))}</td><td>${esc(p.type)}</td><td><strong>${esc(p.no)}</strong></td><td>${p.valid?`<span style="color:${p.valid<today()?'var(--bad)':'inherit'}">${dmy(p.valid)}</span>`:'—'}</td><td><span class="pill ${PST[p.status][1]}">${PST[p.status][0]}</span></td><td>${p.trip?`<a href="#reys-${esc(p.trip)}">${esc(p.trip)}</a>${p.truck?' · '+esc(p.truck):''}`:'—'}</td><td>${p.status==='anbar'?`<button class="btn s x" type="button" data-act="permdel" data-v="${p.id}">Sil</button>`:p.status==='reys'?`<button class="btn s x" type="button" data-act="permlost" data-v="${p.id}">İtib</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:''}`}
@@ -2453,7 +2454,7 @@ V.soraqca=()=>{
    <h3 style="margin:8px 0 0;font-size:16px">Məzənnə</h3><div class="grid"><div class="fld"><label for="r1">1 USD = ? AZN</label><input id="r1" class="in" type="number" step="0.0001" data-rate="USD" value="${db.rates.USD}"></div><div class="fld"><label for="r2">1 EUR = ? AZN</label><input id="r2" class="in" type="number" step="0.0001" data-rate="EUR" value="${db.rates.EUR}"></div><div class="fld"><label for="r3">Hesabat valyutası</label><select id="r3" class="in" data-rate="rep">${opt(CURS,db.rep)}</select></div></div>`}
   if(sq==='c')b=`<div style="font-size:14px;color:var(--mut)">Rekvizitlər sizin şablonlarınızdan götürülüb. Sənədlərdə avtomatik yazılır. Bank invoice valyutasına görə özü seçilir. Müştərilərə gündəlik məktub reysin şirkətinin göndərən e-poçtundan gedir; parol burada yazılmır, həmin e-poçt Zapier-də bir dəfə qoşulmalıdır.</div>${['E','S'].map(k=>{const C=db.comp[k],F=(f,l)=>`<div class="fld"><label for="cp${k}${f}">${l}</label><input id="cp${k}${f}" class="in" data-cmp="${k}" data-k="${f}" value="${esc(C[f]||'')}"></div>`;return`<h3 style="margin:8px 0 0;font-size:16px">${esc(C.name)}</h3><div class="grid">${F('name','Ad (AZ)')}${F('nameEn','Ad (EN)')}${F('voen','VÖEN')}${F('dir','Direktor (qısa)')}${F('dirFull','Direktor (tam)')}${F('dirEn','Direktor (EN)')}${F('mail','Göndərən e-poçt (müştəriyə gündəlik məktub)')}</div>${F('addr','Ünvan')}<div class="scroll"><table class="stack"><thead><tr><th>Bank hesabı</th><th>Valyuta</th><th>IBAN</th><th>Müxbir bank</th></tr></thead><tbody>${C.banks.map(b=>`<tr><td>${esc(b.name)}</td><td>${esc(b.cur)}</td><td>${esc(b.iban)}</td><td>${esc(b.corr||'—')}</td></tr>`).join('')}</tbody></table></div>`}).join('')}`;
   if(sq==='r')b=`<div class="grid"><div class="fld"><label for="r1">1 USD = ? AZN</label><input id="r1" class="in" type="number" step="0.0001" data-rate="USD" value="${db.rates.USD}"></div><div class="fld"><label for="r2">1 EUR = ? AZN</label><input id="r2" class="in" type="number" step="0.0001" data-rate="EUR" value="${db.rates.EUR}"></div><div class="fld"><label for="r3">Hesabat valyutası</label><select id="r3" class="in" data-rate="rep">${opt(CURS,db.rep)}</select></div></div><div style="font-size:13px;color:var(--mut)">Real sistemdə məzənnə hər gün Mərkəzi Bankdan avtomatik götürüləcək.</div>`;
-  return`<div class="row sp" style="flex-wrap:wrap;gap:10px"><div><h1>Soraqçalar</h1><p class="sub">Bir dəfə yaz, sonra hər yerdə siyahıdan seç.</p></div><div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn s" href="#reysler">Reyslər</a><a class="btn s" href="#avtopark">Avtopark</a>${erpBtn('work:crm_sales','CRM Müştərilər')}${erpBtn('tables:clients','Müştərilər cədvəli')}${erpBtn('work:hr_docs:driver_docs','HR Sürücü Sənədləri')}</div></div>${sqAlert()}${['s'].includes(sq)?'<div class="alert" style="margin:0">Maşın, qoşqu və sürücülərin tam kartı (marka, sığorta, sənədlər, fayllar, tarixçə, hesabat) <a href="#avtopark">Avtopark</a> bölməsindədir. Burada yeni əlavə etmək və cədvəldə tez dəyişmək olar.</div>':''}${['m','s'].includes(sq)?gmNote():''}<div class="card"><div class="tabs">${T('t','Maşınlar <small>'+db.trucks.length+'</small>')}${T('q','Qoşqular <small>'+db.trailers.length+'</small>')}${T('s','Əməkdaşlar <small>'+db.staff.length+'</small>')}${T('d','Daşıyıcılar <small>'+db.carriers.length+'</small>')}${T('m','Müştərilər <small>'+db.clients.length+'</small>')}${me().all?T('mr','Marşrutlar <small>'+db.routes.length+'</small>')+T('n','Normativlər və məzənnə')+T('c','Şirkət rekvizitləri'):''}</div>${b}</div>`;
+  return`<div class="row sp" style="flex-wrap:wrap;gap:10px"><div><h1>Soraqçalar</h1><p class="sub">Bir dəfə yaz, sonra hər yerdə siyahıdan seç.</p></div><div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn s" href="#reysler">Reyslər</a><a class="btn s" href="#avtopark">Avtopark</a>${erpBtn('tables:routes','Marşrutlar cədvəli')}${erpBtn('tables:clients','Müştərilər cədvəli')}${erpBtn('work:crm_sales','CRM Müştərilər')}${erpBtn('work:hr_docs:driver_docs','HR Sürücü Sənədləri')}</div></div>${sqAlert()}${['s'].includes(sq)?'<div class="alert" style="margin:0">Maşın, qoşqu və sürücülərin tam kartı (marka, sığorta, sənədlər, fayllar, tarixçə, hesabat) <a href="#avtopark">Avtopark</a> bölməsindədir. Burada yeni əlavə etmək və cədvəldə tez dəyişmək olar.</div>':''}${['m','s'].includes(sq)?gmNote():''}<div class="card"><div class="tabs">${T('t','Maşınlar <small>'+db.trucks.length+'</small>')}${T('q','Qoşqular <small>'+db.trailers.length+'</small>')}${T('s','Əməkdaşlar <small>'+db.staff.length+'</small>')}${T('d','Daşıyıcılar <small>'+db.carriers.length+'</small>')}${T('m','Müştərilər <small>'+db.clients.length+'</small>')}${me().all?T('mr','Marşrutlar <small>'+db.routes.length+'</small>')+T('n','Normativlər və məzənnə')+T('c','Şirkət rekvizitləri'):''}</div>${b}</div>`;
 };
 
 let per='all';
@@ -3578,14 +3579,14 @@ const syOk=p=>{const c=syCol(p);return c==='rauth'?!!SY.ready.rauth&&(SY.auth||c
 function syState(s){SY.st=s;const e=document.getElementById('syncSt');if(!e)return;e.textContent={off:'Ortaq baza qoşulmayıb — məlumat yalnız bu brauzerdədir',wait:'☁ Ortaq bazaya qoşulur…',ok:'☁ Ortaq baza: hamı eyni məlumatı görür',w:'☁ Yazılır…',err:'⚠ Ortaq bazaya yazmaq alınmadı — dəyişiklik bu brauzerdə saxlanıb',full:'⚠ Ortaq baza dolub — rəhbərə xəbər verin',slow:'⚠ Ortaq baza cavab vermir — dəyişiklik bu brauzerdə saxlanır'}[s]||'';e.style.color=/err|full|slow/.test(s)?'var(--bad)':'var(--mut)'}
 function _maruHeaders(){
   const c=window.__ROAD_CTX__||{};
-  let tok='';
-  try{tok=localStorage.getItem('uyol_auth_token')||''}catch(e){}
+  let tok=c.authToken||'';
+  if(!tok){try{tok=localStorage.getItem('uyol_auth_token')||''}catch(e){}}
   const h={'Content-Type':'application/json'};
   if(tok)h['Authorization']='Bearer '+tok;
   if(c.tenant)h['X-Tenant-Id']=c.tenant;
   return h;
 }
-function _maruApiUrl(){return ((window.__ROAD_CTX__&&window.__ROAD_CTX__.apiBase)||'/svc/road').replace(/\/$/,'')+'/api/v1/road/state'}
+function _maruApiUrl(){return ((window.__ROAD_CTX__&&window.__ROAD_CTX__.apiBase)||'/svc/logistics').replace(/\/$/,'')+'/api/v1/road/state'}
 function _maruPostSync(text,status){
   const e=document.getElementById('syncSt');
   if(e){e.textContent=text;e.style.color=status==='ok'?'var(--ok)':status==='warn'?'var(--warn)':'var(--mut)'}
@@ -3673,9 +3674,11 @@ async function syInit(){
       XSEEN=null;try{xStamp()}catch(err){}
       auSnap=null;try{auSnap=auTake()}catch(err){}
       route();
-      _maruPostSync('Ortaq baza: sinxronlaşdırıldı ✓','ok');
+      window.__ROAD_DB_SYNCED__=true;
+      _maruPostSync('PostgreSQL bazası: sinxronlaşdırıldı ✓','ok');
     }else{
       await maruPushState();
+      window.__ROAD_DB_SYNCED__=true;
     }
   }catch(err){
     _maruPostSync('Lokal keş rejimi','mut');

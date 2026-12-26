@@ -476,6 +476,26 @@ export function WmsAndRatesWorkspace({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[13px] font-semibold text-[#333333]">Daşıyıcı Tarifləri &amp; Marşrutlar</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <ErpLinkButton target={{ area: "tables", tab: "routes" }}>
+            <span>Marşrutlar &amp; Tariflər Cədvəli</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </ErpLinkButton>
+          <ErpLinkButton target={{ area: "work", tab: "road_refs" }}>
+            <span>Logistika Soraqçaları</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </ErpLinkButton>
+          <ErpLinkButton
+            target={{ area: "work", tab: "road_new" }}
+            className="uyol-btn-primary px-3 py-1.5 text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Yeni Reys</span>
+          </ErpLinkButton>
+        </div>
+      </div>
       <DynamicDataTable
         entityType="logistics_rates"
         title="Daşıyıcı Tərəfdaşlar və Alış Tarifləri Bazası"

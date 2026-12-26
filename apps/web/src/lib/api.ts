@@ -11,7 +11,8 @@ export const CRM_API_BASE = process.env.NEXT_PUBLIC_CRM_API_URL || (USE_GATEWAY 
 export const LEGAL_API_BASE = process.env.NEXT_PUBLIC_LEGAL_API_URL || (USE_GATEWAY ? "/svc/legal" : "http://127.0.0.1:8006");
 export const ANALYTICS_API_BASE = process.env.NEXT_PUBLIC_ANALYTICS_API_URL || (USE_GATEWAY ? "/svc/analytics" : "http://127.0.0.1:8007");
 export const EMAIL_API_BASE = process.env.NEXT_PUBLIC_EMAIL_API_URL || (USE_GATEWAY ? "/svc/email" : "http://127.0.0.1:8008");
-export const ROAD_API_BASE = process.env.NEXT_PUBLIC_ROAD_API_URL || (USE_GATEWAY ? "/svc/road" : "http://127.0.0.1:8009");
+// Unified Logistika microservice (01-logistics :8001) serves both /api/v1/logistics/* and /api/v1/road/*
+export const ROAD_API_BASE = API_BASE;
 export const WEBPAGE_API_BASE = process.env.NEXT_PUBLIC_WEBPAGE_API_URL || (USE_GATEWAY ? "/svc/webpage" : "http://127.0.0.1:8010");
 export const DOCUMENTS_API_BASE = process.env.NEXT_PUBLIC_DOCUMENTS_API_URL || (USE_GATEWAY ? "/svc/documents" : "http://127.0.0.1:8012");
 export const TELEGRAM_API_BASE = process.env.NEXT_PUBLIC_TELEGRAM_API_URL || (USE_GATEWAY ? "/svc/telegram" : "http://127.0.0.1:8013");

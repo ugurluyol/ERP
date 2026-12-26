@@ -27,7 +27,6 @@ class TrackingSettings(BaseSettings):
     ]
 
     admin_service_url: str = os.getenv("ADMIN_SERVICE_URL", "http://127.0.0.1:8000")
-    road_service_url: str = os.getenv("ROAD_SERVICE_URL", "http://127.0.0.1:8009")
     logistics_service_url: str = os.getenv("LOGISTICS_SERVICE_URL", "http://127.0.0.1:8001")
     public_base_url: str = os.getenv("PUBLIC_BASE_URL", "https://logistics.uyol.app")
     public_track_base_url: str = os.getenv("PUBLIC_TRACK_BASE_URL", "https://track.uyol.app")

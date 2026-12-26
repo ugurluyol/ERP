@@ -42,7 +42,7 @@ Usage:
 
 Valid database names:
   uyol_admin, uyol_logistics, uyol_tasks, uyol_finance,
-  uyol_hr, uyol_crm, uyol_legal, uyol_analytics, uyol_email, uyol_road, uyol_webpage, uyol_documents, uyol_telegram, uyol_tracking, all
+  uyol_hr, uyol_crm, uyol_legal, uyol_analytics, uyol_email, uyol_webpage, uyol_documents, uyol_telegram, uyol_tracking, all
 
 Options:
   --yes               Skip interactive confirmation prompt
@@ -67,7 +67,6 @@ db_to_service() {
     uyol_legal)     printf 'legal-service' ;;
     uyol_analytics) printf 'analytics-service' ;;
     uyol_email)     printf 'email-service' ;;
-    uyol_road)      printf 'road-service' ;;
     uyol_webpage)   printf 'webpage-service' ;;
     uyol_documents) printf 'documents-service' ;;
     uyol_telegram)  printf 'telegram-service' ;;
@@ -86,7 +85,6 @@ ALL_DATABASES=(
   "uyol_legal"
   "uyol_analytics"
   "uyol_email"
-  "uyol_road"
   "uyol_webpage"
   "uyol_documents"
   "uyol_telegram"

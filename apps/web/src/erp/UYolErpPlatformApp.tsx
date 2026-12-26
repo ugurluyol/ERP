@@ -202,13 +202,13 @@ const ROAD_TAB_TO_TASK: Record<string, string> = {
 };
 
 const TASK_PAGES: TaskPageDef[] = [
-  // Lojistika & Reyslər (Upgraded 6-page Road core + Logistics-only WMS/Consolidation/Rates)
+  // Vahid Logistika Sistemi (6 əsas Road ekranı + Yük Birləşdirmə, Anbar WMS, Tariflər & Əlavə Xərclər)
   {
     id: "road_home",
     label: "Əməliyyat Ana Səhifəsi",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
-    service: "road",
+    groupLabel: "Logistika",
+    service: "logistics",
     anyPermissions: ["logistics.home.view"],
     icon: Compass,
     roadTab: "home",
@@ -217,8 +217,8 @@ const TASK_PAGES: TaskPageDef[] = [
     id: "road_new",
     label: "Yeni Reys Açmaq",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
-    service: "road",
+    groupLabel: "Logistika",
+    service: "logistics",
     anyPermissions: ["logistics.trip.create"],
     icon: PlusCircle,
     roadTab: "yeni",
@@ -227,8 +227,8 @@ const TASK_PAGES: TaskPageDef[] = [
     id: "road_trips",
     label: "Reysləri İdarə Etmək",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
-    service: "road",
+    groupLabel: "Logistika",
+    service: "logistics",
     anyPermissions: ["logistics.trip.manage", "logistics.trip.view_readonly"],
     icon: Route,
     roadTab: "reysler",
@@ -237,8 +237,8 @@ const TASK_PAGES: TaskPageDef[] = [
     id: "road_tir",
     label: "TIR Carnet",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
-    service: "road",
+    groupLabel: "Logistika",
+    service: "logistics",
     anyPermissions: ["logistics.tir.manage"],
     icon: BookOpen,
     roadTab: "tir",
@@ -247,18 +247,18 @@ const TASK_PAGES: TaskPageDef[] = [
     id: "road_fleet",
     label: "Avtopark & Sürücülər",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
-    service: "road",
+    groupLabel: "Logistika",
+    service: "logistics",
     anyPermissions: ["logistics.fleet.manage"],
     icon: Truck,
     roadTab: "avtopark",
   },
   {
     id: "road_refs",
-    label: "Lojistika Soraqçaları",
+    label: "Logistika Soraqçaları",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
-    service: "road",
+    groupLabel: "Logistika",
+    service: "logistics",
     anyPermissions: ["logistics.refs.manage"],
     icon: Settings2,
     roadTab: "soraqca",
@@ -267,7 +267,7 @@ const TASK_PAGES: TaskPageDef[] = [
     id: "log_consolidation",
     label: "Yük Birləşdirmə & Dispetçer",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
+    groupLabel: "Logistika",
     service: "logistics",
     anyPermissions: ["logistics.consolidation.manage"],
     icon: Layers,
@@ -276,7 +276,7 @@ const TASK_PAGES: TaskPageDef[] = [
     id: "log_wms",
     label: "Anbar (WMS)",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
+    groupLabel: "Logistika",
     service: "logistics",
     anyPermissions: ["logistics.wms.receive", "logistics.wms.dispatch"],
     icon: Warehouse,
@@ -285,7 +285,7 @@ const TASK_PAGES: TaskPageDef[] = [
     id: "log_expenses",
     label: "Tariflər & Əlavə Xərclər",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
+    groupLabel: "Logistika",
     service: "logistics",
     anyPermissions: ["logistics.rates.manage", "logistics.expenses.manage"],
     icon: Receipt,
@@ -490,7 +490,7 @@ const TASK_PAGES: TaskPageDef[] = [
     id: "customer_tracking",
     label: "Müştəri Yük İzləmə (track.uyol.app)",
     group: "logistics",
-    groupLabel: "Lojistika & Reyslər",
+    groupLabel: "Logistika",
     service: "tracking",
     anyPermissions: [
       "tracking.cargos.view",
@@ -668,7 +668,11 @@ export default function UYolErpPlatformApp() {
   const isPrivilegedOwner = isSuperAdmin || isOwner;
 
   const canAccessService = useCallback(
-    (svcId: string) => isSuperAdmin || allowedServices.includes(svcId),
+    (svcId: string) =>
+      isSuperAdmin ||
+      svcId === "documents" ||
+      allowedServices.includes(svcId) ||
+      (svcId === "logistics" && allowedServices.includes("road")),
     [isSuperAdmin, allowedServices]
   );
 
@@ -813,7 +817,7 @@ export default function UYolErpPlatformApp() {
 
   const canAccessDrive = useMemo(
     () =>
-      canAccessService("documents") &&
+      isPrivilegedOwner ||
       hasAnyPerm([
         "documents.vault.view",
         "documents.vault.read",
@@ -826,7 +830,7 @@ export default function UYolErpPlatformApp() {
         "documents.vault.share",
         "documents.vault.restore",
       ]),
-    [canAccessService, hasAnyPerm]
+    [isPrivilegedOwner, hasAnyPerm]
   );
 
   // 6. STATİSTİKA TABS
@@ -890,6 +894,8 @@ export default function UYolErpPlatformApp() {
       tab: string;
       label: string;
       icon: React.ComponentType<{ className?: string }>;
+      iconColorClass?: string;
+      dividerBefore?: boolean;
       defaultGroup: { id: string; name: string; color: string };
     }> = [];
 
@@ -949,8 +955,32 @@ export default function UYolErpPlatformApp() {
         defaultGroup: { id: "def_analytics", name: "Statistika", color: "#A78BFA" },
       });
     }
+    // Məlumat Bazası (Collapsible Sidebar Group: Blue-icon DB Tables + Divider + Sənədlər & Fayllar)
+    for (const tb of visibleTables) {
+      items.push({
+        key: `tables:${tb.id}`,
+        area: "tables",
+        tab: tb.id,
+        label: tb.label,
+        icon: Table2,
+        iconColorClass: "text-[#38BDF8]",
+        defaultGroup: { id: "def_database", name: "Məlumat Bazası", color: "#38BDF8" },
+      });
+    }
+    if (canAccessDrive) {
+      items.push({
+        key: "tables:documents_vault",
+        area: "tables",
+        tab: "documents_vault",
+        label: "Sənədlər & Fayllar",
+        icon: FolderArchive,
+        iconColorClass: "text-[#34D399]",
+        dividerBefore: visibleTables.length > 0,
+        defaultGroup: { id: "def_database", name: "Məlumat Bazası", color: "#38BDF8" },
+      });
+    }
     return items;
-  }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, analyticsTabs]);
+  }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, analyticsTabs, visibleTables, canAccessDrive]);
 
   const orderedTables = useMemo(() => {
     if (!customTableOrder.length) return visibleTables;
@@ -1149,6 +1179,8 @@ export default function UYolErpPlatformApp() {
       ["tables:trips", { area: "tables", tab: "trips" }],
       ["tables:fleet", { area: "tables", tab: "fleet" }],
       ["tables:tir", { area: "tables", tab: "tir" }],
+      ["tables:permits", { area: "tables", tab: "permits" }],
+      ["tables:routes", { area: "tables", tab: "routes" }],
       ["tables:expenses", { area: "tables", tab: "expenses" }],
       ["tables:clients", { area: "tables", tab: "clients" }],
       ["tables:invoices", { area: "tables", tab: "invoices" }],
@@ -1682,198 +1714,6 @@ export default function UYolErpPlatformApp() {
                 }
               }}
             />
-
-            {/* MƏLUMAT BAZASI (Database Tables + Divider + UYOL Drive "Sənədlər & Fayllar") */}
-            {(orderedTables.length > 0 || canAccessDrive) &&
-              (navEditMode ||
-                orderedTables.some((tb) => !hiddenTableIds.includes(tb.id)) ||
-                (canAccessDrive && !hiddenTableIds.includes("documents_vault"))) && (
-              <div className="pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setTablesOpen((v) => !v)}
-                  className="w-full px-3 mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wider text-[#DDF32C] uppercase cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <Database className="w-3.5 h-3.5 shrink-0" />
-                    <span>Məlumat Bazası</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] text-[#A8A8B5] font-normal normal-case">
-                    <span>
-                      {(navEditMode
-                        ? orderedTables.length
-                        : orderedTables.filter((tb) => !hiddenTableIds.includes(tb.id)).length) +
-                        (canAccessDrive && (navEditMode || !hiddenTableIds.includes("documents_vault")) ? 1 : 0)}
-                    </span>
-                    {tablesOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-                  </span>
-                </button>
-                {tablesOpen && (
-                  <nav className="space-y-1">
-                    {orderedTables.map((tb, idx) => {
-                      const isHidden = hiddenTableIds.includes(tb.id);
-                      if (!navEditMode && isHidden) return null;
-                      const isActive = activeArea === "tables" && activeTab === tb.id;
-                      const isDropTarget = dragOverTableId === tb.id && draggedTableId !== tb.id;
-
-                      if (navEditMode) {
-                        return (
-                          <div
-                            key={tb.id}
-                            draggable
-                            onDragStart={() => setDraggedTableId(tb.id)}
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              if (dragOverTableId !== tb.id) setDragOverTableId(tb.id);
-                            }}
-                            onDragLeave={() => {
-                              if (dragOverTableId === tb.id) setDragOverTableId(null);
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              if (draggedTableId) moveTableItem(draggedTableId, tb.id);
-                              setDraggedTableId(null);
-                              setDragOverTableId(null);
-                            }}
-                            onDragEnd={() => {
-                              setDraggedTableId(null);
-                              setDragOverTableId(null);
-                            }}
-                            className={`w-full flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border ${
-                              isDropTarget
-                                ? "border-[#DDF32C] bg-white/15"
-                                : isHidden
-                                  ? "border-dashed border-white/15 bg-white/[0.02] opacity-55"
-                                  : "border-white/10 bg-white/[0.04] hover:bg-white/10"
-                            }`}
-                          >
-                            <GripVertical className="w-3.5 h-3.5 text-[#DDF32C] shrink-0 cursor-grab" />
-                            <Table2 className="w-3.5 h-3.5 shrink-0 text-[#F2F2F2]/80" />
-                            <span
-                              className={`truncate flex-1 text-left ${
-                                isHidden ? "line-through text-[#F2F2F2]/60" : "text-[#F2F2F2]"
-                              }`}
-                            >
-                              {tb.label}
-                            </span>
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => toggleHideTable(tb.id)}
-                                className={`p-1 rounded hover:bg-white/20 cursor-pointer ${
-                                  isHidden ? "text-amber-300" : "text-[#F2F2F2]/75"
-                                }`}
-                                title={isHidden ? "Cədvəli göstər" : "Cədvəli gizlət"}
-                              >
-                                {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => moveTableItem(tb.id, -1)}
-                                className="p-1 rounded hover:bg-white/20 disabled:opacity-25 cursor-pointer"
-                                title="Yuxarı qaldır"
-                              >
-                                <ArrowUp className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === orderedTables.length - 1}
-                                onClick={() => moveTableItem(tb.id, 1)}
-                                className="p-1 rounded hover:bg-white/20 disabled:opacity-25 cursor-pointer"
-                                title="Aşağı endir"
-                              >
-                                <ArrowDown className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <button
-                          key={tb.id}
-                          onClick={() => {
-                            setActiveArea("tables");
-                            setActiveTab(tb.id);
-                            setMobileMenu(false);
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12px] transition-colors cursor-pointer ${
-                            isActive
-                              ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                              : "text-[#F2F2F2]/80 hover:bg-white/10 hover:text-white"
-                          }`}
-                        >
-                          <Table2 className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate text-left">{tb.label}</span>
-                        </button>
-                      );
-                    })}
-
-                    {/* Separator line between Database Tables and UYOL Drive ("Sənədlər & Fayllar") */}
-                    {canAccessDrive && (navEditMode || !hiddenTableIds.includes("documents_vault")) && (
-                      <>
-                        {(navEditMode
-                          ? orderedTables.length > 0
-                          : orderedTables.some((tb) => !hiddenTableIds.includes(tb.id))) && (
-                          <div className="my-2 border-t border-white/20" />
-                        )}
-                        {navEditMode ? (
-                          <div
-                            className={`w-full flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[12px] select-none transition-colors border ${
-                              hiddenTableIds.includes("documents_vault")
-                                ? "border-dashed border-white/15 bg-white/[0.02] opacity-55"
-                                : "border-white/10 bg-white/[0.04] hover:bg-white/10"
-                            }`}
-                          >
-                            <FolderArchive className="w-3.5 h-3.5 shrink-0 text-[#34D399]" />
-                            <span
-                              className={`truncate flex-1 text-left ${
-                                hiddenTableIds.includes("documents_vault")
-                                  ? "line-through text-[#F2F2F2]/60"
-                                  : "text-[#F2F2F2]"
-                              }`}
-                            >
-                              Sənədlər &amp; Fayllar
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => toggleHideTable("documents_vault")}
-                              className={`p-1 rounded hover:bg-white/20 cursor-pointer ${
-                                hiddenTableIds.includes("documents_vault") ? "text-amber-300" : "text-[#F2F2F2]/75"
-                              }`}
-                              title={hiddenTableIds.includes("documents_vault") ? "Göstər" : "Gizlət"}
-                            >
-                              {hiddenTableIds.includes("documents_vault") ? (
-                                <EyeOff className="w-3 h-3" />
-                              ) : (
-                                <Eye className="w-3 h-3" />
-                              )}
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              setActiveArea("tables");
-                              setActiveTab("documents_vault");
-                              setMobileMenu(false);
-                            }}
-                            className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-[10px] text-[12px] transition-colors cursor-pointer ${
-                              activeArea === "tables" && activeTab === "documents_vault"
-                                ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                                : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                            }`}
-                          >
-                            <FolderArchive className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate text-left">Sənədlər &amp; Fayllar</span>
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </nav>
-                )}
-              </div>
-            )}
           </div>
         </div>
       </aside>

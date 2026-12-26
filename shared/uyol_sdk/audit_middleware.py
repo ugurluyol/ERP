@@ -31,7 +31,7 @@ SERVICE_CODE_MAP: dict[str, str] = {
     "legal": "06-legal",
     "analytics": "07-analytics",
     "email": "08-email",
-    "road": "09-road",
+    "road": "01-logistics",
     "webpage": "10-webpage",
     "documents": "12-documents",
     "telegram": "13-telegram",

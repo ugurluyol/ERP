@@ -341,3 +341,261 @@ class LogisticsTirCarnet(Base):
     custom_fields: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+# ============================================================================
+# UNIFIED LOGISTICS (ROAD ENGINE) — NORMALIZED RELATIONAL POSTGRESQL TABLES
+# Every entity created/edited in the Logistics workspace is persisted directly
+# into its dedicated PostgreSQL table (not only a JSON blob).
+# ============================================================================
+class LogisticsRoadTenantState(Base):
+    """Per-tenant versioned workspace snapshot (kept strictly in sync with normalized tables below)."""
+
+    __tablename__ = "logistics_road_tenant_states"
+    __table_args__ = schema_args()
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    state_json: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by: Mapped[str] = mapped_column(String(180), default="UYOL İstifadəçisi")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadTrip(Base):
+    """Normalized PostgreSQL table for all Logistics/Road trips (Reyslər Cədvəli)."""
+
+    __tablename__ = "logistics_road_trips"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "trip_code", name="uq_log_road_tenant_trip"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    trip_code: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    order_group_code: Mapped[str] = mapped_column(String(64), default="")
+    company_code: Mapped[str] = mapped_column(String(24), default="E")
+    client_name: Mapped[str] = mapped_column(String(180), index=True, default="")
+    origin: Mapped[str] = mapped_column(String(160), default="")
+    destination: Mapped[str] = mapped_column(String(160), default="")
+    via_route: Mapped[str] = mapped_column(String(160), default="")
+    load_date: Mapped[str] = mapped_column(String(32), default="")
+    transport_mode: Mapped[str] = mapped_column(String(32), default="avto")
+    truck_plate: Mapped[str] = mapped_column(String(120), default="")
+    trailer_plate: Mapped[str] = mapped_column(String(120), default="")
+    driver_name: Mapped[str] = mapped_column(String(160), default="")
+    carrier_name: Mapped[str] = mapped_column(String(160), default="")
+    cargo_name: Mapped[str] = mapped_column(String(180), default="")
+    cargo_kg: Mapped[float] = mapped_column(Float, default=0.0)
+    cargo_m3: Mapped[float] = mapped_column(Float, default=0.0)
+    stage_index: Mapped[int] = mapped_column(Integer, default=0)
+    stage_label: Mapped[str] = mapped_column(String(64), default="1. Sifariş")
+    price: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(12), default="USD")
+    costs_total: Mapped[float] = mapped_column(Float, default=0.0)
+    net_profit: Mapped[float] = mapped_column(Float, default=0.0)
+    paid_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    debt_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    tir_no: Mapped[str] = mapped_column(String(64), default="")
+    manager_name: Mapped[str] = mapped_column(String(120), default="")
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadVehicle(Base):
+    """Normalized PostgreSQL table for tractors / trucks (Avtopark — Dartıcılar)."""
+
+    __tablename__ = "logistics_road_vehicles"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "plate_number", name="uq_log_road_tenant_veh"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    plate_number: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    ownership_kind: Mapped[str] = mapped_column(String(24), default="oz")
+    brand_model: Mapped[str] = mapped_column(String(140), default="")
+    carrier_name: Mapped[str] = mapped_column(String(160), default="")
+    attached_trailer: Mapped[str] = mapped_column(String(64), default="")
+    default_driver: Mapped[str] = mapped_column(String(140), default="")
+    insurance_expiry: Mapped[str] = mapped_column(String(32), default="")
+    tech_inspection_expiry: Mapped[str] = mapped_column(String(32), default="")
+    green_card_expiry: Mapped[str] = mapped_column(String(32), default="")
+    tare_kg: Mapped[float] = mapped_column(Float, default=0.0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadTrailer(Base):
+    """Normalized PostgreSQL table for trailers (Avtopark — Qoşqular)."""
+
+    __tablename__ = "logistics_road_trailers"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "plate_number", name="uq_log_road_tenant_trl"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    plate_number: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    trailer_type: Mapped[str] = mapped_column(String(64), default="Tent")
+    capacity_tons: Mapped[float] = mapped_column(Float, default=20.0)
+    volume_cbm: Mapped[float] = mapped_column(Float, default=86.0)
+    tech_inspection_expiry: Mapped[str] = mapped_column(String(32), default="")
+    assigned_truck: Mapped[str] = mapped_column(String(64), default="")
+    tare_kg: Mapped[float] = mapped_column(Float, default=0.0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadDriver(Base):
+    """Normalized PostgreSQL table for drivers & operational staff (Avtopark — Sürücülər)."""
+
+    __tablename__ = "logistics_road_drivers"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    full_name: Mapped[str] = mapped_column(String(160), index=True, nullable=False)
+    position: Mapped[str] = mapped_column(String(80), default="Sürücü")
+    employer_label: Mapped[str] = mapped_column(String(140), default="")
+    phone: Mapped[str] = mapped_column(String(64), default="")
+    telegram_handle: Mapped[str] = mapped_column(String(80), default="")
+    license_no: Mapped[str] = mapped_column(String(64), default="")
+    license_cat: Mapped[str] = mapped_column(String(32), default="CE")
+    license_expiry: Mapped[str] = mapped_column(String(32), default="")
+    passport_expiry: Mapped[str] = mapped_column(String(32), default="")
+    salary_azn: Mapped[float] = mapped_column(Float, default=0.0)
+    commission_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadTirCarnet(Base):
+    """Normalized PostgreSQL table for TIR Carnets (TIR Carnet Cədvəli)."""
+
+    __tablename__ = "logistics_road_tir_carnets"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "carnet_no", name="uq_log_road_tenant_tir"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    carnet_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    pages_count: Mapped[int] = mapped_column(Integer, default=14)
+    pages_used: Mapped[int] = mapped_column(Integer, default=0)
+    company_code: Mapped[str] = mapped_column(String(24), default="E")
+    valid_until: Mapped[str] = mapped_column(String(32), default="")
+    bought_date: Mapped[str] = mapped_column(String(32), default="")
+    cost: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(12), default="EUR")
+    status: Mapped[str] = mapped_column(String(32), default="anbar")
+    driver_name: Mapped[str] = mapped_column(String(140), default="")
+    truck_plate: Mapped[str] = mapped_column(String(64), default="")
+    trip_code: Mapped[str] = mapped_column(String(64), default="")
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadPermit(Base):
+    """Normalized PostgreSQL table for DOZVOL / international permits (DOZVOL & İcazə Blankları)."""
+
+    __tablename__ = "logistics_road_permits"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    country_code: Mapped[str] = mapped_column(String(24), index=True, default="")
+    permit_type: Mapped[str] = mapped_column(String(64), default="")
+    permit_no: Mapped[str] = mapped_column(String(80), index=True, default="")
+    valid_until: Mapped[str] = mapped_column(String(32), default="")
+    status: Mapped[str] = mapped_column(String(32), default="anbar")
+    trip_code: Mapped[str] = mapped_column(String(64), default="")
+    truck_plate: Mapped[str] = mapped_column(String(64), default="")
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadClient(Base):
+    """Normalized PostgreSQL table for logistics clients (Soraqçalar — Müştərilər)."""
+
+    __tablename__ = "logistics_road_clients"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+    client_type: Mapped[str] = mapped_column(String(24), default="sirket")
+    voen: Mapped[str] = mapped_column(String(48), default="")
+    payment_days: Mapped[int] = mapped_column(Integer, default=0)
+    credit_limit: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(12), default="USD")
+    billing_rule: Mapped[str] = mapped_column(String(32), default="adv")
+    vat_mode: Mapped[str] = mapped_column(String(32), default="")
+    contact_phone: Mapped[str] = mapped_column(String(64), default="")
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadCarrier(Base):
+    """Normalized PostgreSQL table for partner carriers (Soraqçalar — Daşıyıcılar)."""
+
+    __tablename__ = "logistics_road_carriers"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+    license_no: Mapped[str] = mapped_column(String(64), default="")
+    license_until: Mapped[str] = mapped_column(String(32), default="")
+    insurance_until: Mapped[str] = mapped_column(String(32), default="")
+    rating: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadRoute(Base):
+    """Normalized PostgreSQL table for routes & cost norms (Soraqçalar — Marşrutlar)."""
+
+    __tablename__ = "logistics_road_routes"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    origin: Mapped[str] = mapped_column(String(140), default="")
+    destination: Mapped[str] = mapped_column(String(140), default="")
+    distance_km: Mapped[float] = mapped_column(Float, default=0.0)
+    est_days: Mapped[float] = mapped_column(Float, default=0.0)
+    border_crossings: Mapped[int] = mapped_column(Integer, default=0)
+    ferry_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    tolls_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    driver_pay_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class LogisticsRoadExpense(Base):
+    """Normalized PostgreSQL table for per-trip operational expenses (Reys Xərcləri)."""
+
+    __tablename__ = "logistics_road_expenses"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    trip_code: Mapped[str] = mapped_column(String(64), index=True, default="")
+    expense_date: Mapped[str] = mapped_column(String(32), default="")
+    category: Mapped[str] = mapped_column(String(80), default="")
+    description: Mapped[str] = mapped_column(String(260), default="")
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(12), default="USD")
+    truck_plate: Mapped[str] = mapped_column(String(64), default="")
+    driver_name: Mapped[str] = mapped_column(String(140), default="")
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

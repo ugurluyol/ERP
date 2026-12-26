@@ -19,6 +19,7 @@ from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.routers.core import router as core_router
 from app.routers.governance import router as governance_router
 from app.routers.operations import router as ops_router
+from app.routers.road_state import router as road_state_router
 from app.routers.shipments import router as shipments_router
 from app.routers.tir_carnets import router as tir_router
 from app.routers.vehicles import router as vehicles_router
@@ -28,6 +29,11 @@ from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic
 from uyol_sdk.service_licenses import attach_service_license_guard
 
 LOGISTICS_ENTITY_TABLES = {
+    "road_trips": "logistics_road_trips",
+    "road_fleet": "logistics_road_vehicles",
+    "road_tir": "logistics_road_tir_carnets",
+    "road_permits": "logistics_road_permits",
+    "road_routes": "logistics_road_routes",
     "shipments": "logistics_shipments",
     "vehicles": "logistics_vehicles",
     "expenses": "logistics_shipment_expenses",
@@ -87,6 +93,7 @@ app.include_router(vehicles_router)
 app.include_router(shipments_router)
 app.include_router(ops_router)
 app.include_router(tir_router)
+app.include_router(road_state_router)
 app.include_router(
     create_dynamic_columns_router(
         service_name="01-logistics",

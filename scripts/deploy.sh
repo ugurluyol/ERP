@@ -52,7 +52,6 @@ APP_SERVICES=(
   "legal-service"
   "analytics-service"
   "email-service"
-  "road-service"
   "webpage-service"
   "documents-service"
   "telegram-service"
@@ -75,9 +74,8 @@ Services (short or full names):
   admin (admin-service), logistics (logistics-service), tasks (tasks-service),
   finance (finance-service), hr (hr-service), crm (crm-service),
   legal (legal-service), analytics (analytics-service), email (email-service),
-  road (road-service), webpage (webpage-service),
-  documents (documents-service), telegram (telegram-service),
-  tracking (tracking-service), web, caddy, all
+  webpage (webpage-service), documents (documents-service),
+  telegram (telegram-service), tracking (tracking-service), web, caddy, all
 
 Options:
   --dry-run      Print every action without changing containers, DB, or release history
@@ -108,7 +106,6 @@ normalize_service() {
     legal|legal-service)         printf 'legal-service' ;;
     analytics|analytics-service) printf 'analytics-service' ;;
     email|email-service)         printf 'email-service' ;;
-    road|road-service)           printf 'road-service' ;;
     webpage|webpage-service)     printf 'webpage-service' ;;
     documents|documents-service) printf 'documents-service' ;;
     telegram|telegram-service)   printf 'telegram-service' ;;
@@ -136,7 +133,6 @@ service_tag_var() {
     legal-service)     printf 'LEGAL_IMAGE_TAG' ;;
     analytics-service) printf 'ANALYTICS_IMAGE_TAG' ;;
     email-service)     printf 'EMAIL_IMAGE_TAG' ;;
-    road-service)      printf 'ROAD_IMAGE_TAG' ;;
     webpage-service)   printf 'WEBPAGE_IMAGE_TAG' ;;
     documents-service) printf 'DOCUMENTS_IMAGE_TAG' ;;
     telegram-service)  printf 'TELEGRAM_IMAGE_TAG' ;;
@@ -157,7 +153,6 @@ service_image_suffix() {
     legal-service)     printf 'legal' ;;
     analytics-service) printf 'analytics' ;;
     email-service)     printf 'email' ;;
-    road-service)      printf 'road' ;;
     webpage-service)   printf 'webpage' ;;
     documents-service) printf 'documents' ;;
     telegram-service)  printf 'telegram' ;;
@@ -179,7 +174,6 @@ service_ci_paths() {
     legal-service)     printf 'services/06-legal shared deploy/Dockerfile.service' ;;
     analytics-service) printf 'services/07-analytics shared deploy/Dockerfile.service' ;;
     email-service)     printf 'services/08-email shared deploy/Dockerfile.service' ;;
-    road-service)      printf 'services/09-road shared deploy/Dockerfile.service' ;;
     webpage-service)   printf 'services/10-webpage shared deploy/Dockerfile.service' ;;
     documents-service) printf 'services/12-documents shared deploy/Dockerfile.service' ;;
     telegram-service)  printf 'services/13-telegram shared deploy/Dockerfile.service' ;;

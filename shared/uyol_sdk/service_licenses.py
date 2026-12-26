@@ -56,10 +56,10 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "code": "01-logistics",
         "order": 1,
         "port": 8001,
-        "name": "Lojistika & Daşımalar",
-        "shortName": "Lojistika",
+        "name": "Logistika",
+        "shortName": "Logistika",
         "category": "Əməliyyat",
-        "description": "Ucdan-uca TMS, Anbar (WMS), TIR Carnet, Avtopark, yük birləşdirmə, canlı xəritə və deadline idarəetməsi.",
+        "description": "Vahid Logistika sistemi: Situasiya əsaslı reys planlaması, Yeni reys ustası, TIR Carnet, Avtopark & Sürücülər, Soraqçalar, Yük Birləşdirmə, Anbar (WMS) və Tariflər & Əlavə Xərclər.",
         "defaultDurationMonths": 1,
         "licensable": True,
         "sellable": True,
@@ -180,22 +180,6 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "status": "active",
     },
     {
-        "id": "road",
-        "code": "09-road",
-        "order": 9,
-        "port": 8009,
-        "name": "Road (Situasiya Əsaslı Reys)",
-        "shortName": "Road",
-        "category": "Əməliyyat",
-        "description": "Situasiya əsaslı operativ reys planlaması, yeni reys ustası, TIR Carnet, avtopark və soraqçalar.",
-        "defaultDurationMonths": 1,
-        "licensable": True,
-        "sellable": True,
-        "ownerOnly": False,
-        "mandatoryFor": [],
-        "status": "active",
-    },
-    {
         "id": "webpage",
         "code": "10-webpage",
         "order": 10,
@@ -282,23 +266,15 @@ SERVICE_SECTIONS_CATALOG: dict[str, list[dict[str, str]]] = {
         {"id": "domains", "label": "Domenlər & Poçt Qutuları"},
     ],
     "logistics": [
-        {"id": "overview", "label": "İcmal & Deadline"},
-        {"id": "shipments", "label": "Daşımalar & Deadline"},
-        {"id": "expenses", "label": "Əlavə Xərclər"},
-        {"id": "vehicles", "label": "Nəqliyyat Vasitələri (TIR)"},
+        {"id": "home", "label": "Əməliyyat Ana Səhifəsi"},
+        {"id": "yeni", "label": "Yeni Reys Açmaq"},
+        {"id": "reysler", "label": "Reysləri İdarə Etmək"},
         {"id": "tir", "label": "TIR Carnet"},
-        {"id": "drivers", "label": "Sürücülər"},
+        {"id": "avtopark", "label": "Avtopark & Sürücülər"},
+        {"id": "soraqca", "label": "Lojistika Soraqçaları"},
         {"id": "consolidation", "label": "Yük Birləşdirmə & Dispetçer"},
         {"id": "wms", "label": "Anbar (WMS)"},
-        {"id": "rates", "label": "Daşıyıcı Tarifləri"},
-    ],
-    "road": [
-        {"id": "home", "label": "Ana səhifə"},
-        {"id": "yeni", "label": "Yeni reys"},
-        {"id": "reysler", "label": "Reyslər"},
-        {"id": "tir", "label": "TIR Carnet"},
-        {"id": "avtopark", "label": "Avtopark"},
-        {"id": "soraqca", "label": "Soraqçalar"},
+        {"id": "expenses", "label": "Tariflər & Əlavə Xərclər"},
     ],
     "documents": [
         {"id": "vault", "label": "UYOL Drive (Qovluqlar & Sənədlər)"},
@@ -450,11 +426,12 @@ def resolve_allowed_sections(
 # Business policy constants:
 # - admin: owner-only (ERP_BUSINESS_ADMIN / SUPER_ADMIN), never employees, not sellable
 # - email: mandatory for EVERYONE, not sellable
+# - documents (UYOL Drive): mandatory for EVERYONE, not sellable (RBAC controls what each employee can do)
 # - analytics: mandatory for owners (ERP_BUSINESS_ADMIN), assignable to employees
 OWNER_ONLY_SERVICES: set[str] = {"admin"}
-MANDATORY_FOR_ALL_SERVICES: set[str] = {"email"}
-MANDATORY_FOR_OWNER_SERVICES: set[str] = {"admin", "email", "analytics"}
-NON_SELLABLE_SERVICES: set[str] = {"admin", "email"}
+MANDATORY_FOR_ALL_SERVICES: set[str] = {"email", "documents"}
+MANDATORY_FOR_OWNER_SERVICES: set[str] = {"admin", "email", "analytics", "documents"}
+NON_SELLABLE_SERVICES: set[str] = {"admin", "email", "documents"}
 
 UNLIMITED_CENTRAL_ROLES: set[str] = {"SUPER_ADMIN", "ERP_ADMIN"}
 EMPLOYEE_CENTRAL_ROLES: set[str] = {"ERP_USER", "ERP_DRIVER"}
@@ -778,6 +755,11 @@ def evaluate_service_licenses(
 
         if effective_lics is not None:
             entry = effective_lics.get(sid)
+            if sid == "logistics":
+                road_entry = effective_lics.get("road")
+                if isinstance(road_entry, dict) and road_entry.get("enabled"):
+                    if not (isinstance(entry, dict) and entry.get("enabled")):
+                        entry = road_entry
             if isinstance(entry, dict):
                 enabled = bool(entry.get("enabled", False))
                 granted_at = entry.get("grantedAt")

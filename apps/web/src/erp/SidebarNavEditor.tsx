@@ -23,6 +23,10 @@ export interface FlatNavItem {
   tab: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  /** Optional custom Tailwind color class for the icon when inactive (e.g. "text-[#38BDF8]" for DB tables) */
+  iconColorClass?: string;
+  /** Optional separator line rendered immediately above this item inside its group */
+  dividerBefore?: boolean;
   defaultGroup?: {
     id: string;
     name: string;
@@ -145,12 +149,24 @@ export function reconcileNavLayout(
     }
   }
 
-  // Append any newly granted links into their matching default group (if still present) or at the end
+  // Append any newly granted links into their matching default group (creating the group if new!) or at the end
   for (const it of items) {
     if (!seen.has(it.key)) {
       seen.add(it.key);
-      const targetGrp = it.defaultGroup ? existingGroups.get(it.defaultGroup.id) : undefined;
-      if (targetGrp) {
+      if (it.defaultGroup) {
+        let targetGrp = existingGroups.get(it.defaultGroup.id);
+        if (!targetGrp) {
+          targetGrp = {
+            type: "group",
+            id: it.defaultGroup.id,
+            name: it.defaultGroup.name,
+            color: it.defaultGroup.color,
+            collapsed: false,
+            items: [],
+          };
+          existingGroups.set(targetGrp.id, targetGrp);
+          out.push(targetGrp);
+        }
         targetGrp.items.push(it.key);
       } else {
         out.push({ type: "link", key: it.key });
@@ -938,7 +954,7 @@ export function SidebarNavEditor({
                             >
                               <div className="flex items-center gap-1.5">
                                 <GripVertical className="w-3 h-3 text-[#DDF32C] shrink-0 cursor-grab" />
-                                <Icon className="w-3.5 h-3.5 shrink-0 text-white/80" />
+                                <Icon className={`w-3.5 h-3.5 shrink-0 ${it.iconColorClass || "text-white/80"}`} />
                                 <span
                                   className={`truncate flex-1 ${
                                     isHidden ? "line-through text-white/60" : "text-white"
@@ -995,19 +1011,27 @@ export function SidebarNavEditor({
                         }
 
                         return (
-                          <button
-                            key={childKey}
-                            type="button"
-                            onClick={() => onSelectItem(it)}
-                            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[9px] text-[12px] transition-colors cursor-pointer ${
-                              isActive
-                                ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
-                                : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate text-left">{it.label}</span>
-                          </button>
+                          <React.Fragment key={childKey}>
+                            {it.dividerBefore && cIdx > 0 && (
+                              <div className="my-1.5 border-t border-white/20" />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onSelectItem(it)}
+                              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[9px] text-[12px] transition-colors cursor-pointer ${
+                                isActive
+                                  ? "bg-[#DDF32C] text-[#1E1E1E] font-semibold"
+                                  : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
+                              }`}
+                            >
+                              <Icon
+                                className={`w-3.5 h-3.5 shrink-0 ${
+                                  isActive ? "text-[#1E1E1E]" : it.iconColorClass || ""
+                                }`}
+                              />
+                              <span className="truncate text-left">{it.label}</span>
+                            </button>
+                          </React.Fragment>
                         );
                       })
                     )}
@@ -1058,7 +1082,7 @@ export function SidebarNavEditor({
               >
                 <div className="flex items-center gap-1.5">
                   <GripVertical className="w-3.5 h-3.5 text-[#DDF32C] shrink-0 cursor-grab" />
-                  <Icon className="w-3.5 h-3.5 shrink-0 text-[#F2F2F2]/80" />
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${item.iconColorClass || "text-[#F2F2F2]/80"}`} />
                   <span
                     className={`truncate flex-1 text-left ${
                       isHidden ? "line-through text-[#F2F2F2]/60" : "text-[#F2F2F2]"
@@ -1131,7 +1155,11 @@ export function SidebarNavEditor({
                   : "text-[#F2F2F2]/85 hover:bg-white/10 hover:text-white"
               }`}
             >
-              <Icon className="w-4 h-4 shrink-0" />
+              <Icon
+                className={`w-4 h-4 shrink-0 ${
+                  isActive ? "text-[#1E1E1E]" : item.iconColorClass || ""
+                }`}
+              />
               <span className="truncate text-left">{item.label}</span>
             </button>
           );

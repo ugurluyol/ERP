@@ -197,158 +197,94 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
   {
     id: "logistics",
     code: "01-logistics",
-    name: "Lojistika & Daşımalar",
-    shortName: "Lojistika",
-    tagline: "Ucdan-uca TMS, Anbar (WMS), TIR Carnet və Deadline idarəetməsi",
+    name: "Logistika",
+    shortName: "Logistika",
+    tagline: "Vahid Logistika sistemi: Reyslər, Yeni Reys, TIR Carnet, Avtopark, WMS və Tariflər",
     category: "Əməliyyat",
-    defaultTab: "overview",
+    defaultTab: "home",
     summary:
-      "Beynəlxalq və daxili yükdaşımaları, avtoparkı, TIR Carnet sənədlərini, anbar əməliyyatlarını, yük birləşdirməni (FTL/LTL) və gecikmə cərimələrini (deadline) canlı xəritə üzərində idarə edin.",
+      "Situasiya əsaslı operativ reys planlaması, 2 dəqiqəlik Yeni Reys ustası, TIR Carnet, Avtopark & Sürücülər, Soraqçalar, Yük Birləşdirmə, Anbar (WMS) və Tariflər & Əlavə Xərclər — hamısı tək PostgreSQL bazalı vahid Logistika servisində.",
     fullDescription:
-      "Lojistika servisi daşıma şirkətlərinin gündəlik əməliyyatlarını tam əhatə edən əsas TMS və WMS sistemidir. Hər sifariş üçün marşrut, yükləmə/boşaltma deadline-ları, günlük gecikmə tarifi, müştəri üçün canlı izləmə linki (/track/[code]) və müştəri portalı (/portal) avtomatik formalaşır. Yük birləşdirmə (consolidation), anbar qalıqları, daşıyıcı tarifləri və TIR Carnet uçotu vahid axında işləyir.",
+      "Vahid Logistika servisi daşıma şirkətlərinin bütün əməliyyatlarını bir sistemdə birləşdirir. Əməliyyat Ana Səhifəsi, Yeni Reys Ustası, 9 mərhələli Reyslər, TIR Carnet & DOZVOL, Avtopark & Sürücülər, Soraqçalar, Yük Birləşdirmə (Konsolidasiya), Anbar (WMS) və Tariflər & Əlavə Xərclər tam PostgreSQL cədvəllərinə bağlı şəkildə işləyir və Maliyyə (Reys P&L), Hüquq (Gömrük/CMR) və Müştəri Yük İzləmə (track.uyol.app) servisləri ilə canlı sinxronlaşır.",
     highlights: [
-      "Canlı xəritə, Deadline monitorinqi və gecikmə tarifi",
-      "Müştəri üçün birbaşa izləmə linki (/track) və Portal",
-      "TIR Carnet, Avtopark (TIR), Yük Birləşdirmə və Anbar (WMS)",
-      "Daşıyıcı tarif bazası və əlavə xərclərin uçotu",
+      "Situasiya əsaslı Ana Səhifə, Yeni Reys ustası və 9 mərhələli Reyslər",
+      "TIR Carnet, DOZVOL blankları, Avtopark & Sürücü sənəd nəzarəti",
+      "Yük Birləşdirmə (LTL), Anbar (WMS) və Tariflər & Əlavə Xərclər",
+      "Tam PostgreSQL cədvəlləri (Məlumat Bazası) və dinamik sütun dəstəyi",
     ],
     modules: [
       {
-        title: "İcmal & Deadline Monitorinqi",
-        tabId: "overview",
-        badge: "Canlı Xəritə",
+        title: "Əməliyyat Ana Səhifəsi",
+        tabId: "home",
+        badge: "Situasiya",
         description:
-          "Aktiv daşımaların interaktiv dünya xəritəsində izlənməsi, yaxınlaşan və gecikən deadline xəbərdarlıqları, gündəlik əməliyyat KPI-ları və canlı məzənnə paneli.",
+          "Aktiv reyslər, təcili bildirişlər, gecikən sənədlər və 1 kliklik sürətli əməliyyatlar.",
       },
       {
-        title: "Daşımalar & Sifarişlər",
-        tabId: "shipments",
+        title: "Yeni Reys Açmaq (Wizard)",
+        tabId: "yeni",
+        badge: "2 dəqiqə",
+        description:
+          "Addım-addım reys ustası: müştəri, marşrut, qoşqu/dartıcı, sürücü, avtomatik qiymət/marja hesablama və çox-maşınlı sifarişlər.",
+      },
+      {
+        title: "Reysləri İdarə Etmək (9 Mərhələ)",
+        tabId: "reysler",
         badge: "TMS",
         description:
-          "FTL/LTL sifarişlərinin yaradılması, mərhələ statusları, yükləmə/boşaltma tarixləri, gecikmə ödənişinin avtomatik hesablanması və müştəri izləmə kodu.",
+          "Sifarişdən bağlanışa qədər 9 mərhələ, yol nöqtələri, CMR/sənəd yoxlaması, yanacaq/xərc və ödəniş nəzarəti.",
       },
       {
-        title: "Əlavə Xərclər",
-        tabId: "expenses",
-        description:
-          "Boşdayanma (demurrage/detention), sərhəd keçid, eskort, terminal və digər gözlənilməz daşıma xərclərinin çoxvalyutalı qeydiyyatı.",
-      },
-      {
-        title: "Nəqliyyat Vasitələri (TIR)",
-        tabId: "vehicles",
-        description:
-          "Şəxsi və muzdlu qoşqu/dartıcıların texniki göstəriciləri, dövlət qeydiyyat nişanları, yükgötürmə tutumu, cari statusu və texniki baxış nəzarəti.",
-      },
-      {
-        title: "TIR Carnet Uçotu",
+        title: "TIR Carnet & DOZVOL",
         tabId: "tir",
         badge: "Beynəlxalq",
         description:
-          "Beynəlxalq gömrük tranzit kitabçalarının (TIR Carnet) seriya nömrələri, vərəq sayı, verilmə/bitmə tarixləri, reysə təhkim olunması və qaytarılma nəzarəti.",
+          "TIR kitabçalarının anbar → sürücü → reys → ABADA dövriyyəsi və ölkələr üzrə DOZVOL blank qalıqları.",
+      },
+      {
+        title: "Avtopark & Sürücülər",
+        tabId: "avtopark",
+        description:
+          "Öz, partnyor və kənar dartıcılar, qoşqular, sürücü kartları, sığorta/texniki baxış/viza tarixləri və avtomatik xəbərdarlıqlar.",
+      },
+      {
+        title: "Logistika Soraqçaları",
+        tabId: "soraqca",
+        description:
+          "Marşrut məsafələri, sərhəd keçid rüsumları, normativlər, müştəri və daşıyıcı rekvizit bazası.",
       },
       {
         title: "Yük Birləşdirmə & Dispetçer",
         tabId: "consolidation",
         description:
-          "Qismən yüklərin (LTL/groupage) eyni istiqamət üzrə bir nəqliyyat vasitəsində optimal birləşdirilməsi və dispetçer bölgüsü.",
+          "Qrupaj yüklərin (LTL) optimal birləşdirilməsi, boş nəqliyyatların və aktiv dispetçer axınının izlənməsi.",
       },
       {
         title: "Anbar İdarəetməsi (WMS)",
         tabId: "wms",
         badge: "WMS",
         description:
-          "Anbara qəbul, saxlama zonaları, palet/çəki uçotu, yükləmə hazırlığı və terminal saxlama müddətlərinin izlənməsi.",
+          "Anbara qəbul, zona/rəf doluluğu, palet/çəki uçotu, FEFO və saxlama haqqı hesablanması.",
       },
       {
-        title: "Daşıyıcı Tarifləri",
-        tabId: "rates",
+        title: "Tariflər & Əlavə Xərclər",
+        tabId: "expenses",
         description:
-          "İstiqamətlər və nəqliyyat növləri üzrə tərəfdaş daşıyıcıların müqayisəli qiymət cədvəli və sürətli qiymət seçimi.",
+          "Daşıyıcı alış tarifləri və boşdayanma, sərhəd, gömrük, təmir kimi əlavə yol xərclərinin çoxvalyutalı uçotu.",
       },
     ],
     benefits: [
-      "Deadline və boşdayanma nəzarəti sayəsində gecikmələrdən yaranan maliyyə itkiləri vaxtında kompensasiya edilir.",
-      "Müştərilər zəng etmədən izləmə linki ilə yükün statusunu real vaxtda görə bilirlər.",
-      "Daşıma məlumatları birbaşa Maliyyə (Reys P&L) və Hüquq (Gömrük/CMR) servislərinə ötürülür.",
-      "Hər cədvələ şirkətin öz işinə uyğun dinamik sütunlar (fayl daxil olmaqla) əlavə etmək mümkündür.",
+      "Bütün logistika əməliyyatları iki ayrı servis əvəzinə tək vahid sistemdə və tək PostgreSQL bazasında işləyir.",
+      "Hər reys, maşın, TIR, DOZVOL, marşrut və xərc avtomatik Məlumat Bazası cədvəllərinə düşür.",
+      "Maliyyə (Reys P&L), Hüquq (Gömrük/CMR) və Müştəri Yük İzləmə ilə canlı inteqrasiya olunur.",
+      "İstənilən cədvələ əlavə dinamik sütunlar artırmaq mümkündür.",
     ],
-    integrations: ["road", "finance", "hr", "legal", "crm", "analytics"],
-    targetRoles: ["Dispetçer", "Lojistika Meneceri", "Əməliyyat Direktoru", "Anbar Müdiri"],
+    integrations: ["finance", "hr", "legal", "crm", "tracking", "documents", "analytics"],
+    targetRoles: ["Dispetçer", "Logistika Meneceri", "Əməliyyat Direktoru", "Avtopark Meneceri", "Anbar Müdiri"],
     specs: {
       dynamicColumns: true,
-      exportFormats: ["Excel (.xlsx)", "PDF", "Müştəri İzləmə Linki"],
+      exportFormats: ["Excel (.xlsx)", "CSV", "PDF"],
       multiCurrency: true,
-      realtimeAlerts: true,
-    },
-  },
-  {
-    id: "road",
-    code: "09-road",
-    name: "Road (Situasiya Əsaslı Reys)",
-    shortName: "Road",
-    tagline: "Situasiya yönümlü sürətli reys planlaması, TIR və avtopark nəzarəti",
-    category: "Əməliyyat",
-    defaultTab: "home",
-    summary:
-      "Klassik cədvəllərdən fərqli olaraq cari vəziyyətə (situasiyaya) fokuslanan operativ reys idarəetməsi: addım-addım yeni reys ustası, aktiv reyslər, TIR Carnet, avtopark və soraqçalar.",
-    fullDescription:
-      "Road servisi dispetçerlərin sürətli qərar qəbul etməsi üçün situasiya əsaslı məntiqlə qurulmuşdur. Ana ekranda dərhal diqqət tələb edən reyslər və vəziyyətlər önə çıxarılır, Yeni Reys Ustası (Wizard) ilə marşrut, nəqliyyat, sürücü və sənədlər bir neçə addımda tam yığılır. Avtopark, TIR Carnet və soraqçalar tək axında idarə olunur.",
-    highlights: [
-      "Situasiya əsaslı operativ Ana Səhifə",
-      "Addım-addım Yeni Reys yaratma ustası (Wizard)",
-      "Reyslər, TIR Carnet və Avtoparkın vahid izlənməsi",
-      "Çevik marşrut, gömrük və avtopark soraqçaları",
-    ],
-    modules: [
-      {
-        title: "Situasiya Ana Səhifəsi",
-        tabId: "home",
-        badge: "Situasiya",
-        description:
-          "Cari anda yolda olan, gecikmə riski daşıyan, yükləmə/boşaltma gözləyən və sənəd çatışmazlığı olan reyslərin prioritetli görünüşü.",
-      },
-      {
-        title: "Yeni Reys Ustası (Wizard)",
-        tabId: "yeni",
-        badge: "Sürətli",
-        description:
-          "Sifarişçi, marşrut nöqtələri, dartıcı/qoşqu, sürücü, yük parametrləri və daşıma şərtlərini mərhələli yoxlama ilə yaratmaq.",
-      },
-      {
-        title: "Reyslər Reyestri",
-        tabId: "reysler",
-        description:
-          "Bütün aktiv, planlanan və tamamlanmış reyslərin status filtrləri, yol mərhələləri və ətraflı reys kartı.",
-      },
-      {
-        title: "TIR Carnet İzləmə",
-        tabId: "tir",
-        description:
-          "Reysə bağlanan TIR Carnet kitabçalarının statusu, sərhəd keçid qeydləri və etibarlılıq nəzarəti.",
-      },
-      {
-        title: "Avtopark Vəziyyəti",
-        tabId: "avtopark",
-        description:
-          "Boş, reysdə və təmirdə olan nəqliyyat vasitələrinin anlıq görünüşü və sürətli təyinatı.",
-      },
-      {
-        title: "Soraqçalar",
-        tabId: "soraqca",
-        description:
-          "Marşrut, ölkə, gömrük məntəqəsi, yük növləri və nəqliyyat soraqçalarının mərkəzi idarəetməsi.",
-      },
-    ],
-    benefits: [
-      "Dispetçer kritik situasiyaları uzun cədvəllərdə axtarmadan bir baxışda görür.",
-      "Addım-addım reys ustası məlumat buraxılmasının və səhv təyinatların qarşısını alır.",
-      "Yalnız oxuma (read-only) icazəsi olan əməkdaşlar reysləri təhlükəsiz şəkildə izləyə bilir.",
-    ],
-    integrations: ["logistics", "finance", "hr", "legal"],
-    targetRoles: ["Dispetçer", "Reys Koordinatoru", "Avtopark Meneceri"],
-    specs: {
-      dynamicColumns: true,
-      exportFormats: ["Excel (.xlsx)", "PDF"],
       realtimeAlerts: true,
     },
   },

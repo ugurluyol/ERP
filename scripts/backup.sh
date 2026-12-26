@@ -28,7 +28,6 @@ DATABASES=(
   "uyol_legal"
   "uyol_analytics"
   "uyol_email"
-  "uyol_road"
   "uyol_webpage"
   "uyol_documents"
   "uyol_telegram"
