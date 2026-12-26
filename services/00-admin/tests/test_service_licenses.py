@@ -288,7 +288,8 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             assert r_me.status_code == 200
             assert r_me.json()["allowed_services"] == ["admin", "logistics", "analytics", "email"]
             assert len(r_me.json()["service_licenses"]) == len(LICENSED_ERP_SERVICES)
-            assert "maru" in r_me.json()["service_licenses"]
+            assert "telegram" in r_me.json()["service_licenses"]
+            assert "documents" in r_me.json()["service_licenses"]
             assert "webpage" in r_me.json()["service_licenses"]
 
             # 2a. GET /api/v1/auth/accounts exposes ONLY owner's active non-admin services in `assignable_services`
@@ -430,7 +431,8 @@ async def test_admin_auth_me_service_licenses_and_webhook_invalidation(monkeypat
             assert "finance" in r_sup.json()["allowed_services"]
             assert "hr" in r_sup.json()["allowed_services"]
             assert "road" in r_sup.json()["allowed_services"]
-            assert "maru" in r_sup.json()["allowed_services"]
+            assert "telegram" in r_sup.json()["allowed_services"]
+            assert "documents" in r_sup.json()["allowed_services"]
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()

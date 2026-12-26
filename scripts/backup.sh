@@ -30,7 +30,6 @@ DATABASES=(
   "uyol_email"
   "uyol_road"
   "uyol_webpage"
-  "uyol_maru"
   "uyol_documents"
   "uyol_telegram"
 )

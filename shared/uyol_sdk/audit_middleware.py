@@ -33,7 +33,6 @@ SERVICE_CODE_MAP: dict[str, str] = {
     "email": "08-email",
     "road": "09-road",
     "webpage": "10-webpage",
-    "maru": "11-maru",
     "documents": "12-documents",
     "telegram": "13-telegram",
 }
@@ -197,7 +196,6 @@ def _describe_entity(service_id: str, path: str) -> tuple[str, bool]:
         ("/api/v1/analytics", "Statistika & BI Analitika", False),
         ("/api/v1/email", "Korporativ E-poçt", False),
         ("/api/v1/webpage", "Web Page (Landing Studio)", False),
-        ("/api/v1/maru", "Maru Reys Platforması", True),
         ("/api/v1/documents", "Sənədlər Bazası (File Vault)", True),
         ("/api/v1/telegram", "Telegram Sürücü Çatı", False),
         ("/api/v1/admin/global-roles", "Qlobal Rollar (Əsas Admin Panel)", True),

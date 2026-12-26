@@ -54,7 +54,6 @@ APP_SERVICES=(
   "email-service"
   "road-service"
   "webpage-service"
-  "maru-service"
   "documents-service"
   "telegram-service"
   "web"
@@ -75,7 +74,7 @@ Services (short or full names):
   admin (admin-service), logistics (logistics-service), tasks (tasks-service),
   finance (finance-service), hr (hr-service), crm (crm-service),
   legal (legal-service), analytics (analytics-service), email (email-service),
-  road (road-service), webpage (webpage-service), maru (maru-service),
+  road (road-service), webpage (webpage-service),
   documents (documents-service), telegram (telegram-service), web, caddy, all
 
 Options:
@@ -109,7 +108,6 @@ normalize_service() {
     email|email-service)         printf 'email-service' ;;
     road|road-service)           printf 'road-service' ;;
     webpage|webpage-service)     printf 'webpage-service' ;;
-    maru|maru-service)           printf 'maru-service' ;;
     documents|documents-service) printf 'documents-service' ;;
     telegram|telegram-service)   printf 'telegram-service' ;;
     web)                         printf 'web' ;;
@@ -137,7 +135,6 @@ service_tag_var() {
     email-service)     printf 'EMAIL_IMAGE_TAG' ;;
     road-service)      printf 'ROAD_IMAGE_TAG' ;;
     webpage-service)   printf 'WEBPAGE_IMAGE_TAG' ;;
-    maru-service)      printf 'MARU_IMAGE_TAG' ;;
     documents-service) printf 'DOCUMENTS_IMAGE_TAG' ;;
     telegram-service)  printf 'TELEGRAM_IMAGE_TAG' ;;
     web)               printf 'WEB_IMAGE_TAG' ;;
@@ -158,7 +155,6 @@ service_image_suffix() {
     email-service)     printf 'email' ;;
     road-service)      printf 'road' ;;
     webpage-service)   printf 'webpage' ;;
-    maru-service)      printf 'maru' ;;
     documents-service) printf 'documents' ;;
     telegram-service)  printf 'telegram' ;;
     web)               printf 'web' ;;
@@ -180,7 +176,6 @@ service_ci_paths() {
     email-service)     printf 'services/08-email shared deploy/Dockerfile.service' ;;
     road-service)      printf 'services/09-road shared deploy/Dockerfile.service' ;;
     webpage-service)   printf 'services/10-webpage shared deploy/Dockerfile.service' ;;
-    maru-service)      printf 'services/11-maru shared deploy/Dockerfile.service' ;;
     documents-service) printf 'services/12-documents shared deploy/Dockerfile.service' ;;
     telegram-service)  printf 'services/13-telegram shared deploy/Dockerfile.service' ;;
     web)               printf 'apps/web deploy/Dockerfile.web' ;;

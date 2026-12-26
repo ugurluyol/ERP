@@ -10,6 +10,5 @@ CREATE DATABASE uyol_analytics;
 CREATE DATABASE uyol_email;
 CREATE DATABASE uyol_road;
 CREATE DATABASE uyol_webpage;
-CREATE DATABASE uyol_maru;
 CREATE DATABASE uyol_documents;
 CREATE DATABASE uyol_telegram;

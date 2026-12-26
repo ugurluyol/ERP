@@ -76,10 +76,6 @@ jobs:
               - 'services/10-webpage/**'
               - 'shared/**'
               - 'deploy/Dockerfile.service'
-            maru:
-              - 'services/11-maru/**'
-              - 'shared/**'
-              - 'deploy/Dockerfile.service'
             documents:
               - 'services/12-documents/**'
               - 'shared/**'
@@ -108,7 +104,6 @@ jobs:
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.email }}" == "true" ]] && SERVICES+=('{"name":"email","dir":"08-email","port":"8008"}')
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.road }}" == "true" ]] && SERVICES+=('{"name":"road","dir":"09-road","port":"8009"}')
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.webpage }}" == "true" ]] && SERVICES+=('{"name":"webpage","dir":"10-webpage","port":"8010"}')
-          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.maru }}" == "true" ]] && SERVICES+=('{"name":"maru","dir":"11-maru","port":"8011"}')
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.documents }}" == "true" ]] && SERVICES+=('{"name":"documents","dir":"12-documents","port":"8012"}')
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.telegram }}" == "true" ]] && SERVICES+=('{"name":"telegram","dir":"13-telegram","port":"8013"}')
 

@@ -12,7 +12,6 @@ export const ANALYTICS_API_BASE = process.env.NEXT_PUBLIC_ANALYTICS_API_URL || (
 export const EMAIL_API_BASE = process.env.NEXT_PUBLIC_EMAIL_API_URL || (USE_GATEWAY ? "/svc/email" : "http://127.0.0.1:8008");
 export const ROAD_API_BASE = process.env.NEXT_PUBLIC_ROAD_API_URL || (USE_GATEWAY ? "/svc/road" : "http://127.0.0.1:8009");
 export const WEBPAGE_API_BASE = process.env.NEXT_PUBLIC_WEBPAGE_API_URL || (USE_GATEWAY ? "/svc/webpage" : "http://127.0.0.1:8010");
-export const MARU_API_BASE = process.env.NEXT_PUBLIC_MARU_API_URL || (USE_GATEWAY ? "/svc/maru" : "http://127.0.0.1:8011");
 export const DOCUMENTS_API_BASE = process.env.NEXT_PUBLIC_DOCUMENTS_API_URL || (USE_GATEWAY ? "/svc/documents" : "http://127.0.0.1:8012");
 export const TELEGRAM_API_BASE = process.env.NEXT_PUBLIC_TELEGRAM_API_URL || (USE_GATEWAY ? "/svc/telegram" : "http://127.0.0.1:8013");
 
@@ -51,7 +50,6 @@ function resolveApiUrl(path: string): string {
   if (path.startsWith("/api/v1/email")) return `${EMAIL_API_BASE}${path}`;
   if (path.startsWith("/api/v1/road")) return `${ROAD_API_BASE}${path}`;
   if (path.startsWith("/api/v1/webpage")) return `${WEBPAGE_API_BASE}${path}`;
-  if (path.startsWith("/api/v1/maru")) return `${MARU_API_BASE}${path}`;
   if (path.startsWith("/api/v1/documents")) return `${DOCUMENTS_API_BASE}${path}`;
   if (path.startsWith("/api/v1/telegram")) return `${TELEGRAM_API_BASE}${path}`;
   return `${API_BASE}${path}`;

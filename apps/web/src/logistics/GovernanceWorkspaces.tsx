@@ -591,7 +591,7 @@ export function AuditLogsWorkspace() {
               className="uyol-input px-2.5 py-1.5 text-[11.5px]"
               title="Servisə görə filtr"
             >
-              <option value="ALL">Bütün Servislər (12)</option>
+              <option value="ALL">Bütün Servislər (13)</option>
               <option value="00-admin">00-admin (Admin)</option>
               <option value="01-logistics">01-logistics (Lojistika)</option>
               <option value="02-tasks">02-tasks (Tapşırıqlar)</option>
@@ -603,7 +603,8 @@ export function AuditLogsWorkspace() {
               <option value="08-email">08-email (E-poçt)</option>
               <option value="09-road">09-road (Road)</option>
               <option value="10-webpage">10-webpage (Web Page)</option>
-              <option value="11-maru">11-maru (Maru)</option>
+              <option value="12-documents">12-documents (Sənədlər Bazası)</option>
+              <option value="13-telegram">13-telegram (Telegram Çatı)</option>
             </select>
             <div className="relative">
               <Search className="w-4 h-4 text-[#3A3A3A] absolute left-3 top-1/2 -translate-y-1/2" />

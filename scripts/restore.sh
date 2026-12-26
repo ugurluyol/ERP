@@ -42,7 +42,7 @@ Usage:
 
 Valid database names:
   uyol_admin, uyol_logistics, uyol_tasks, uyol_finance,
-  uyol_hr, uyol_crm, uyol_legal, uyol_analytics, uyol_email, uyol_road, uyol_webpage, uyol_maru, all
+  uyol_hr, uyol_crm, uyol_legal, uyol_analytics, uyol_email, uyol_road, uyol_webpage, uyol_documents, uyol_telegram, all
 
 Options:
   --yes               Skip interactive confirmation prompt
@@ -69,7 +69,8 @@ db_to_service() {
     uyol_email)     printf 'email-service' ;;
     uyol_road)      printf 'road-service' ;;
     uyol_webpage)   printf 'webpage-service' ;;
-    uyol_maru)      printf 'maru-service' ;;
+    uyol_documents) printf 'documents-service' ;;
+    uyol_telegram)  printf 'telegram-service' ;;
     *)              die "Unknown database name: '$1'" ;;
   esac
 }
@@ -86,7 +87,8 @@ ALL_DATABASES=(
   "uyol_email"
   "uyol_road"
   "uyol_webpage"
-  "uyol_maru"
+  "uyol_documents"
+  "uyol_telegram"
 )
 
 run_compose() {

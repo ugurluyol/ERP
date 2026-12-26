@@ -348,30 +348,6 @@ services:
       postgres:
         condition: service_healthy
 
-  # Servis 11: Maru — Tam Funksional Reys & Lojistika Sistemi (:8011)
-  maru-service:
-    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-maru:${MARU_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or MARU_IMAGE_TAG must be set}}
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile.service
-      args:
-        SERVICE_DIR: 11-maru
-        SERVICE_PORT: 8011
-    restart: unless-stopped
-    environment:
-      APP_ENV: ${APP_ENV:-prod}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_maru
-      CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
-      ADMIN_SERVICE_URL: http://admin-service:8000
-      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
-      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
-      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
-    volumes:
-      - maru_storage:/app/service/storage
-    depends_on:
-      postgres:
-        condition: service_healthy
-
   # Servis 12: Sənədlər Bazası — Vahid Fayl & Sənəd Anbarı (File Vault) (:8012)
   documents-service:
     image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-documents:${DOCUMENTS_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or DOCUMENTS_IMAGE_TAG must be set}}
@@ -485,6 +461,5 @@ volumes:
   email_storage:
   road_storage:
   webpage_storage:
-  maru_storage:
   documents_storage:
   telegram_storage:
