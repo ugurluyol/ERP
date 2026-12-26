@@ -26,7 +26,7 @@ PERMISSION_CATEGORIES: list[dict[str, str]] = [
     {"id": "email", "label": "Korporativ E-poçt"},
     {"id": "analytics", "label": "Statistika & Hesabatlar"},
     {"id": "tables", "label": "Cədvəllər (Yalnız Baxış)"},
-    {"id": "documents", "label": "Sənədlər Bazası (File Vault)"},
+    {"id": "documents", "label": "UYOL Drive (Sənədlər & Fayllar)"},
     {"id": "telegram", "label": "Telegram Sürücü Çatı"},
     {"id": "tracking", "label": "Müştəri Yük İzləmə (track.uyol.app)"},
 ]
@@ -179,11 +179,17 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "tables.columns.bind_inputs", "category": "tables", "service": "admin", "label": "Yeni sütunun input yerini (formunu) seçmək", "description": "Əlavə olunan sütun üçün məlumatın hansı tapşırıq formlarında daxil ediləcəyini seçmək"},
     {"key": "tables.columns.edit_placement", "category": "tables", "service": "admin", "label": "Xüsusi sütun parametrlərini və input yerlərini dəyişmək", "description": "Mövcud xüsusi sütunun adını, məcburiliyini və bağlı formlarını yeniləmək"},
 
-    # --- 12. SƏNƏDLƏR BAZASI (FILE VAULT) (4) ---
-    {"key": "documents.vault.view", "category": "documents", "service": "documents", "label": "Sənədlər bazasına baxmaq və yükləmək", "description": "Şirkətin bütün saxlanılan sənəd, şəkil, PDF və səsli fayllarını görmək"},
-    {"key": "documents.vault.upload", "category": "documents", "service": "documents", "label": "Sənədlər bazasına yeni fayl əlavə etmək", "description": "Sənəd anbarına birbaşa yeni fayl yükləmək"},
-    {"key": "documents.vault.link_tables", "category": "documents", "service": "documents", "label": "Sənədi database cədvəlinə (link olaraq) bağlamaq", "description": "Sənədin linkini Reyslər, Fakturalar, Müqavilələr və s. cədvəllərə əlavə etmək"},
-    {"key": "documents.vault.delete", "category": "documents", "service": "documents", "label": "Sənədlər bazasından fayl silmək", "description": "Sənəd anbarındakı faylları və bağlantıları silmək"},
+    # --- 12. UYOL DRIVE — SƏNƏDLƏR & FAYLLAR (10) ---
+    {"key": "documents.vault.view", "category": "documents", "service": "documents", "label": "Sənədləri görmək (UYOL Drive siyahısı)", "description": "UYOL Drive qovluqlarını və fayl siyahısını görmək"},
+    {"key": "documents.vault.read", "category": "documents", "service": "documents", "label": "Sənədi daxildə açıb oxumaq (endirmədən)", "description": "PDF, şəkil, Word, Excel, mətn və səsli faylları endirmədən birbaşa Drive içində oxumaq"},
+    {"key": "documents.vault.upload", "category": "documents", "service": "documents", "label": "Yeni sənəd əlavə etmək / yükləmək", "description": "UYOL Drive-a yeni fayl yükləmək və ya daxildə yeni sənəd yazmaq"},
+    {"key": "documents.vault.edit", "category": "documents", "service": "documents", "label": "Sənədi dəyişmək / redaktə etmək", "description": "Sənədin adını, qovluğunu, təsvirini, məzmununu dəyişmək və ya yeni versiyasını yükləmək"},
+    {"key": "documents.vault.download", "category": "documents", "service": "documents", "label": "Sənədi kompüterə endirmək (Download)", "description": "Sənəd faylının orijinalını kompüterə/telefona endirmək"},
+    {"key": "documents.vault.delete", "category": "documents", "service": "documents", "label": "Sənədi silmək (Zibil qutusuna atmaq)", "description": "UYOL Drive-dakı faylları silmək"},
+    {"key": "documents.folders.manage", "category": "documents", "service": "documents", "label": "Qovluq yaratmaq, adını dəyişmək və silmək", "description": "UYOL Drive daxilində qovluq strukturu qurmaq və idarə etmək"},
+    {"key": "documents.vault.link_tables", "category": "documents", "service": "documents", "label": "Sənədi ERP cədvəlinə (link olaraq) bağlamaq", "description": "Sənədin linkini Reyslər, Fakturalar, Müqavilələr və s. cədvəllərə əlavə etmək"},
+    {"key": "documents.vault.share", "category": "documents", "service": "documents", "label": "Sənəd linkini paylaşmaq / kopyalamaq", "description": "Sənədin daxili keçid linkini əməkdaşlarla paylaşmaq"},
+    {"key": "documents.vault.restore", "category": "documents", "service": "documents", "label": "Silinmiş sənədləri bərpa etmək (Zibil qutusu)", "description": "Zibil qutusuna atılmış sənədləri geri bərpa etmək və ya birdəfəlik silmək"},
 
     # --- 13. TELEGRAM SÜRÜCÜ ÇATI (6) ---
     {"key": "telegram.chat.view", "category": "telegram", "service": "telegram", "label": "Telegram sürücü çatına baxmaq", "description": "Sürücülərlə Telegram yazışmalarını və gələn faylları izləmək"},
@@ -251,8 +257,13 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "email.inbox.use",
         "email.templates.manage",
         "documents.vault.view",
+        "documents.vault.read",
         "documents.vault.upload",
+        "documents.vault.edit",
+        "documents.vault.download",
         "documents.vault.link_tables",
+        "documents.vault.share",
+        "documents.folders.manage",
         "telegram.chat.view",
         "telegram.chat.reply",
         "telegram.chat.voice",

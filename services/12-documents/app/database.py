@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -35,6 +35,33 @@ def schema_args() -> dict:
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Safe idempotent column upgrades for existing production uyol_documents tables
+        if config.is_postgres:
+            stmts = [
+                "ALTER TABLE stored_documents ADD COLUMN IF NOT EXISTS folder_id VARCHAR(64) DEFAULT ''",
+                "ALTER TABLE stored_documents ADD COLUMN IF NOT EXISTS is_starred BOOLEAN DEFAULT FALSE",
+                "ALTER TABLE stored_documents ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1",
+                "ALTER TABLE stored_documents ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()",
+            ]
+            for s in stmts:
+                try:
+                    await conn.execute(text(s))
+                except Exception:
+                    pass
+        else:
+            existing = {
+                row[1]
+                for row in (await conn.execute(text("PRAGMA table_info(stored_documents)"))).fetchall()
+            }
+            adds = [
+                ("folder_id", "VARCHAR(64) DEFAULT ''"),
+                ("is_starred", "BOOLEAN DEFAULT 0"),
+                ("version", "INTEGER DEFAULT 1"),
+                ("updated_at", "DATETIME"),
+            ]
+            for col, col_def in adds:
+                if col not in existing:
+                    await conn.execute(text(f"ALTER TABLE stored_documents ADD COLUMN {col} {col_def}"))
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

@@ -130,7 +130,6 @@ import {
 } from "@/crm/CrmSocialAndActivitiesViews";
 import {
   LegalDashboardView,
-  LegalDocumentVaultView,
   LegalTemplatesBuilderView,
 } from "@/legal/LegalDocsAndTemplatesViews";
 import {
@@ -404,12 +403,12 @@ const TASK_PAGES: TaskPageDef[] = [
   },
   {
     id: "legal_docs",
-    label: "Sənəd Arxivi, E-İmza & DOZVOL",
+    label: "DOZVOL & Beynəlxalq İcazələr",
     group: "legal",
     groupLabel: "Hüquq & Gömrük",
     service: "legal",
-    anyPermissions: ["legal.documents.vault", "legal.permits.manage"],
-    icon: FolderArchive,
+    anyPermissions: ["legal.permits.manage"],
+    icon: Globe2,
   },
   {
     id: "legal_claims",
@@ -461,12 +460,12 @@ const TASK_PAGES: TaskPageDef[] = [
     icon: Inbox,
   },
 
-  // Sənədlər Bazası & Telegram Sürücü Çatı
+  // Sürücü Telegram Çatı
   {
     id: "telegram_drivers_chat",
     label: "Sürücülərlə Telegram Çatı",
-    group: "comms_docs",
-    groupLabel: "Sürücü Çatı & Sənədlər",
+    group: "telegram_chat",
+    groupLabel: "Telegram Sürücü Çatı",
     service: "telegram",
     anyPermissions: [
       "telegram.chat.view",
@@ -478,17 +477,25 @@ const TASK_PAGES: TaskPageDef[] = [
     ],
     icon: Send,
   },
+
+  // Müstəqil UYOL Drive (Sənədlər & Fayllar — Hüquqdan ayrı, hər icazəli əməkdaş üçün!)
   {
     id: "documents_vault",
-    label: "Sənədlər Bazası (File Vault)",
-    group: "comms_docs",
-    groupLabel: "Sürücü Çatı & Sənədlər",
+    label: "UYOL Drive (Sənədlər)",
+    group: "drive",
+    groupLabel: "UYOL Drive",
     service: "documents",
     anyPermissions: [
       "documents.vault.view",
+      "documents.vault.read",
       "documents.vault.upload",
-      "documents.vault.link_tables",
+      "documents.vault.edit",
+      "documents.vault.download",
       "documents.vault.delete",
+      "documents.folders.manage",
+      "documents.vault.link_tables",
+      "documents.vault.share",
+      "documents.vault.restore",
     ],
     icon: FolderArchive,
   },
@@ -867,7 +874,8 @@ export default function UYolErpPlatformApp() {
       legal: "#FB7185",
       crm: "#FB923C",
       webpage: "#22D3EE",
-      comms_docs: "#38BDF8",
+      telegram_chat: "#38BDF8",
+      drive: "#34D399",
     };
 
     const items: Array<{
@@ -1288,24 +1296,7 @@ export default function UYolErpPlatformApp() {
         return <TaskPageCarousel slides={slides} />;
       }
       case "legal_docs": {
-        const slides: CarouselSlide[] = [];
-        if (hasPerm("legal.documents.vault")) {
-          slides.push({
-            id: "vault",
-            label: "Sənəd Arxivi & E-İmza",
-            description: "Sənəd saxlanması və elektron imza",
-            render: () => <LegalDocumentVaultView onNotify={notify} />,
-          });
-        }
-        if (hasPerm("legal.permits.manage")) {
-          slides.push({
-            id: "permits",
-            label: "DOZVOL & Beynəlxalq İcazələr",
-            description: "Ölkələr üzrə icazə blankları",
-            render: () => <LegalPermitsView onNotify={notify} />,
-          });
-        }
-        return <TaskPageCarousel slides={slides} />;
+        return <LegalPermitsView onNotify={notify} />;
       }
       case "legal_claims": {
         const slides: CarouselSlide[] = [];
@@ -1428,7 +1419,22 @@ export default function UYolErpPlatformApp() {
       case "telegram_drivers_chat":
         return <TelegramDriverChatPanel onNotify={notify} />;
       case "documents_vault":
-        return <DocumentsVaultView onNotify={notify} />;
+        return (
+          <DocumentsVaultView
+            onNotify={notify}
+            permissions={{
+              canRead: isPrivilegedOwner || hasPerm("documents.vault.read"),
+              canUpload: isPrivilegedOwner || hasPerm("documents.vault.upload"),
+              canEdit: isPrivilegedOwner || hasPerm("documents.vault.edit"),
+              canDownload: isPrivilegedOwner || hasPerm("documents.vault.download"),
+              canDelete: isPrivilegedOwner || hasPerm("documents.vault.delete"),
+              canManageFolders: isPrivilegedOwner || hasPerm("documents.folders.manage"),
+              canLinkTables: isPrivilegedOwner || hasPerm("documents.vault.link_tables"),
+              canShare: isPrivilegedOwner || hasPerm("documents.vault.share"),
+              canRestore: isPrivilegedOwner || hasPerm("documents.vault.restore"),
+            }}
+          />
+        );
       case "customer_tracking":
         return <TrackingAdminWorkspace onNotify={notify} />;
       default:

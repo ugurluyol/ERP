@@ -889,21 +889,21 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
   {
     id: "documents",
     code: "12-documents",
-    name: "Sənədlər Bazası (File Vault)",
-    shortName: "Sənədlər",
+    name: "UYOL Drive (Sənədlər & Fayllar)",
+    shortName: "UYOL Drive",
     sellable: false,
-    tagline: "Bütün fayllar, CMR, TIR, qəbzlər və səsli mesajlar üçün mərkəzi sənəd saxlancı",
+    tagline: "Google Drive üslublu mərkəzi sənəd saxlancı: qovluqlar, daxildə oxuma/redaktə və zibil qutusu",
     category: "Əməliyyat",
     defaultTab: "vault",
     summary:
-      "ERP-dəki bütün sənədləri, şəkilləri, PDF-ləri və Telegram-dan gələn sürücü fayllarını ayrıca təhlükəsiz servisdə saxlayın; verilənlər bazası cədvəllərində isə yalnız daimi yükləmə linkləri qeyd olunur.",
+      "Hüquqdan ayrı müstəqil sənəd servisi: şirkətdə icazəsi olan hər əməkdaş qovluqlar yarada, PDF/Word/Excel/şəkil/mətn fayllarını endirmədən daxildə açıb oxuya və redaktə edə bilər.",
     fullDescription:
-      "Sənədlər Bazası (12-documents) ERP platformasının mərkəzi fayl saxlanc mikroservisidir. Telegram-dan sürücülərin göndərdiyi CMR, TIR Carnet, yanacaq qəbzi, səsli mesaj və fotoşəkillər avtomatik olaraq burada toplanır. Bütün 13 ERP cədvəlinə (Reyslər, Avtopark, TIR, Fakturalar, Gömrük və s.) bir kliklə daimi link bağlamaq mümkündür — beləliklə verilənlər bazası yüklənmir və bütün fayllar tenant izolyasiyası ilə qorunur.",
+      "UYOL Drive (12-documents) şirkətin bütün sənədləri, şəkilləri, PDF-ləri, Word/Excel faylları və Telegram sürücü faylları üçün Google Drive üslubunda ayrıca mikroservisdir. 10 incə RBAC icazəsi (görmək, oxumaq, yükləmək, dəyişmək, kompüterə endirmək, silmək, qovluq idarəsi, cədvələ bağlamaq, paylaşmaq, zibil qutusundan bərpa) ilə tam təhlükəsizdir.",
     highlights: [
-      "Mərkəzi File Vault — foto, PDF, CMR, TIR, qəbz və səsli mesajlar",
-      "Database cədvəllərində yalnız təhlükəsiz daimi linklərin saxlanması",
-      "Telegram Sürücü Çatından gələn media və sənədlərin avtomatik arxivlənməsi",
-      "Kateqoriya, mənbə və tam mətn üzrə sürətli axtarış + SHA-256 bütövlük",
+      "Faylları endirmədən birbaşa daxildə açmaq (PDF, Şəkil, Word .docx, Excel .xlsx, CSV, Mətn, Səs, Video)",
+      "Qovluqlar, Ulduzlu sənədlər, Daxildə yeni sənəd yazma, Versiyalama (v1→v2) və Zibil Qutusu",
+      "10 incə icazə: məsələn, əməkdaş sənədi daxildə oxuya bilsin, amma kompüterə endirə bilməsin",
+      "Telegram Sürücü Çatı və bütün 13 ERP cədvəli ilə daimi link inteqrasiyası",
     ],
     modules: [
       {

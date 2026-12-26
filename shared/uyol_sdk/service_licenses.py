@@ -216,10 +216,10 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "code": "12-documents",
         "order": 12,
         "port": 8012,
-        "name": "Sənədlər Bazası (File Vault)",
-        "shortName": "Sənədlər",
+        "name": "UYOL Drive (Sənədlər & Fayllar)",
+        "shortName": "Drive",
         "category": "Sənəd & Anbar",
-        "description": "Bütün ERP üzrə mərkəzləşdirilmiş sənəd, foto, PDF və səsli fayl bazası — database cədvəllərinə təhlükəsiz linklə bağlanma.",
+        "description": "Google Drive üslublu mərkəzi sənəd saxlancı: qovluqlar, faylı endirmədən daxildə oxumaq/redaktə etmək, zibil qutusu və incə icazə nəzarəti.",
         "defaultDurationMonths": 1,
         "licensable": False,
         "sellable": False,
@@ -301,7 +301,7 @@ SERVICE_SECTIONS_CATALOG: dict[str, list[dict[str, str]]] = {
         {"id": "soraqca", "label": "Soraqçalar"},
     ],
     "documents": [
-        {"id": "vault", "label": "Sənədlər Bazası"},
+        {"id": "vault", "label": "UYOL Drive (Qovluqlar & Sənədlər)"},
         {"id": "links", "label": "Cədvəl Bağlantıları"},
     ],
     "telegram": [

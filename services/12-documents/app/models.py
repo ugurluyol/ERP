@@ -17,28 +17,47 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class DocumentFolder(Base):
+    """Google Drive-style hierarchical folders per company tenant."""
+
+    __tablename__ = "document_folders"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    parent_id: Mapped[str] = mapped_column(String(64), index=True, default="")
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    color: Mapped[str] = mapped_column(String(24), default="#DDF32C")
+    created_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
 class StoredDocument(Base):
-    """Centralized ERP document / media file metadata (actual bytes persisted on storage volume)."""
+    """Centralized UYOL Drive document / media file metadata (bytes persisted on storage volume)."""
 
     __tablename__ = "stored_documents"
     __table_args__ = schema_args()
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    folder_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     original_filename: Mapped[str] = mapped_column(String(240), nullable=False)
     stored_filename: Mapped[str] = mapped_column(String(300), nullable=False)
     content_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
     size_bytes: Mapped[int] = mapped_column(Integer, default=0)
     sha256: Mapped[str] = mapped_column(String(64), index=True, default="")
     category: Mapped[str] = mapped_column(String(40), index=True, default="general")
-    source: Mapped[str] = mapped_column(String(32), index=True, default="upload")  # upload | telegram | chat | erp
+    source: Mapped[str] = mapped_column(String(32), index=True, default="upload")  # upload | telegram | chat | erp | drive
     source_ref: Mapped[str] = mapped_column(String(180), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     tags_json: Mapped[list] = mapped_column(JSON, default=list)
+    is_starred: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
     uploaded_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
     uploaded_by_email: Mapped[str] = mapped_column(String(180), default="")
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
 class DocumentTableLink(Base):

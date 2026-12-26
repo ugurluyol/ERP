@@ -6,6 +6,7 @@ import re
 import secrets
 import sys
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 from uuid import uuid4
@@ -24,11 +25,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import STORAGE_ROOT, config
 from app.database import engine, get_db, init_db
-from app.models import DocumentTableLink, StoredDocument
+from app.models import DocumentFolder, DocumentTableLink, StoredDocument
+from app.viewer_parser import render_document_preview_payload
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import _verify_token_identity, attach_service_license_guard
 
 DOCUMENTS_ENTITY_TABLES = {
+    "document_folders": "document_folders",
     "stored_documents": "stored_documents",
     "document_table_links": "document_table_links",
 }
@@ -47,6 +50,10 @@ VALID_CATEGORIES = {
 }
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _safe_filename(name: str) -> str:
     base = Path(name or "sened.bin").name
     clean = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
@@ -59,6 +66,18 @@ def _doc_download_path(doc_id: str) -> str:
 
 def _doc_preview_path(doc_id: str) -> str:
     return f"/svc/documents/api/v1/documents/{doc_id}/preview"
+
+
+def _serialize_folder(f: DocumentFolder) -> dict[str, Any]:
+    return {
+        "id": f.id,
+        "tenant_id": f.tenant_id,
+        "parent_id": f.parent_id or "",
+        "name": f.name,
+        "color": f.color or "#DDF32C",
+        "created_by_name": f.created_by_name,
+        "created_at": f.created_at.isoformat() if f.created_at else "",
+    }
 
 
 def _serialize_link(lk: DocumentTableLink, doc: StoredDocument | None = None) -> dict[str, Any]:
@@ -90,6 +109,7 @@ def _serialize_doc(doc: StoredDocument, links: list[DocumentTableLink] | None = 
     return {
         "id": doc.id,
         "tenant_id": doc.tenant_id,
+        "folder_id": doc.folder_id or "",
         "filename": doc.original_filename,
         "original_filename": doc.original_filename,
         "content_type": doc.content_type,
@@ -100,6 +120,9 @@ def _serialize_doc(doc: StoredDocument, links: list[DocumentTableLink] | None = 
         "source_ref": doc.source_ref,
         "description": doc.description,
         "tags": doc.tags_json or [],
+        "is_starred": bool(getattr(doc, "is_starred", False)),
+        "version": int(getattr(doc, "version", 1) or 1),
+        "is_deleted": bool(doc.is_deleted),
         "uploaded_by_name": doc.uploaded_by_name,
         "uploaded_by_email": doc.uploaded_by_email,
         "download_url": dl_path,
@@ -107,6 +130,7 @@ def _serialize_doc(doc: StoredDocument, links: list[DocumentTableLink] | None = 
         "public_link": f"{base_pub}{dl_path}",
         "links": [_serialize_link(l) for l in (links or [])],
         "created_at": doc.created_at.isoformat() if doc.created_at else "",
+        "updated_at": doc.updated_at.isoformat() if getattr(doc, "updated_at", None) else "",
     }
 
 
@@ -133,7 +157,7 @@ async def _resolve_actor(
             "permissions": set(),
         }
 
-    # 2. Bearer token from header or ?token= (for browser <img>/<audio>/<a> media loading)
+    # 2. Bearer token from header or ?token= (for browser <iframe>/<img>/<audio>/<a> media loading)
     raw_token = ""
     if authorization and authorization.lower().startswith("bearer "):
         raw_token = authorization[7:].strip()
@@ -155,9 +179,8 @@ async def _resolve_actor(
         raise HTTPException(status_code=401, detail="Etibarsız və ya vaxtı bitmiş sessiya tokeni.")
 
     if config.app_env.lower() == "prod":
-        raise HTTPException(status_code=401, detail="Sənədlər bazasına giriş üçün login olun.")
+        raise HTTPException(status_code=401, detail="UYOL Drive-a giriş üçün login olun.")
 
-    # Dev fallback
     return {
         "authenticated": False,
         "internal": False,
@@ -172,7 +195,8 @@ async def _resolve_actor(
 def _require_perm(actor: dict[str, Any], perm_key: str, detail: str) -> None:
     if actor.get("internal") or actor.get("is_owner_or_super") or not actor.get("authenticated"):
         return
-    if perm_key not in (actor.get("permissions") or set()):
+    perms = actor.get("permissions") or set()
+    if perm_key not in perms:
         raise HTTPException(status_code=403, detail=detail)
 
 
@@ -187,9 +211,9 @@ app = FastAPI(
     title=config.service_name,
     version=config.service_version,
     description=(
-        "UYOL ERP — Servis 12: Sənədlər Bazası (Müstəqil Fayl & Sənəd Anbarı). "
-        "Telegram, Çat və ERP modullarından gələn bütün PDF, şəkil, səsli mesaj və sənədləri "
-        "təhlükəsiz saxlayır və database cədvəllərinə linklə bağlayır."
+        "UYOL ERP — Servis 12: UYOL Drive (Sənədlər & Fayllar). "
+        "Google Drive üslubunda qovluqlar, faylları endirmədən daxildə oxumaq/redaktə etmək, "
+        "zibil qutusu/bərpa və ERP cədvəllərinə linklə bağlanma."
     ),
     lifespan=lifespan,
 )
@@ -206,7 +230,7 @@ attach_service_license_guard(
     "documents",
     exempt_prefixes=(
         "/api/v1/documents/internal/",
-        "/api/v1/documents/",  # Fine-grained auth + ?token= media download handled inside endpoints
+        "/api/v1/documents/",
     ),
 )
 app.include_router(
@@ -218,6 +242,37 @@ app.include_router(
         entity_table_map=DOCUMENTS_ENTITY_TABLES,
     )
 )
+
+
+# ---------- Schemas ----------
+class FolderCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    parent_id: str = Field(default="", max_length=64)
+    color: str = Field(default="#DDF32C", max_length=24)
+
+
+class FolderUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    parent_id: Optional[str] = Field(default=None, max_length=64)
+    color: Optional[str] = Field(default=None, max_length=24)
+
+
+class CreateTextDocumentRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=180)
+    content: str = Field(default="")
+    folder_id: str = Field(default="", max_length=64)
+    category: str = Field(default="general", max_length=40)
+    description: str = Field(default="", max_length=600)
+
+
+class DocumentUpdateRequest(BaseModel):
+    filename: Optional[str] = Field(default=None, min_length=1, max_length=220)
+    description: Optional[str] = None
+    category: Optional[str] = None
+    folder_id: Optional[str] = None
+    is_starred: Optional[bool] = None
+    tags: Optional[list[str]] = None
+    content_text: Optional[str] = None  # Inline text/MD/CSV/JSON editing!
 
 
 class CreateTableLinkRequest(BaseModel):
@@ -237,10 +292,131 @@ async def health():
     }
 
 
+# ---------- Folders (Google Drive-style) ----------
+@app.get("/api/v1/documents/folders", tags=["Drive: Folders"])
+async def list_folders(
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.vault.view", "Qovluqları görmək üçün «documents.vault.view» icazəsi tələb olunur.")
+    rows = (
+        await db.execute(
+            select(DocumentFolder)
+            .where(DocumentFolder.tenant_id == actor["tenant_id"])
+            .order_by(DocumentFolder.name.asc())
+        )
+    ).scalars().all()
+    return {"folders": [_serialize_folder(f) for f in rows]}
+
+
+@app.post("/api/v1/documents/folders", status_code=201, tags=["Drive: Folders"])
+async def create_folder(
+    body: FolderCreateRequest,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.folders.manage", "Qovluq yaratmaq üçün «documents.folders.manage» icazəsi tələb olunur.")
+    f = DocumentFolder(
+        tenant_id=actor["tenant_id"],
+        parent_id=body.parent_id.strip(),
+        name=body.name.strip()[:160],
+        color=body.color.strip() or "#DDF32C",
+        created_by_name=actor["actor_name"][:140],
+    )
+    db.add(f)
+    await db.commit()
+    await db.refresh(f)
+    return _serialize_folder(f)
+
+
+@app.patch("/api/v1/documents/folders/{folder_id}", tags=["Drive: Folders"])
+async def update_folder(
+    folder_id: str,
+    body: FolderUpdateRequest,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.folders.manage", "Qovluğu dəyişmək üçün «documents.folders.manage» icazəsi tələb olunur.")
+    f = (
+        await db.execute(
+            select(DocumentFolder).where(DocumentFolder.id == folder_id, DocumentFolder.tenant_id == actor["tenant_id"])
+        )
+    ).scalar_one_or_none()
+    if not f:
+        raise HTTPException(status_code=404, detail="Qovluq tapılmadı.")
+    if body.name is not None:
+        f.name = body.name.strip()[:160]
+    if body.color is not None:
+        f.color = body.color.strip() or "#DDF32C"
+    if body.parent_id is not None and body.parent_id != folder_id:
+        f.parent_id = body.parent_id.strip()
+    await db.commit()
+    await db.refresh(f)
+    return _serialize_folder(f)
+
+
+@app.delete("/api/v1/documents/folders/{folder_id}", tags=["Drive: Folders"])
+async def delete_folder(
+    folder_id: str,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.folders.manage", "Qovluğu silmək üçün «documents.folders.manage» icazəsi tələb olunur.")
+    f = (
+        await db.execute(
+            select(DocumentFolder).where(DocumentFolder.id == folder_id, DocumentFolder.tenant_id == actor["tenant_id"])
+        )
+    ).scalar_one_or_none()
+    if not f:
+        raise HTTPException(status_code=404, detail="Qovluq tapılmadı.")
+    # Move files & subfolders up to parent so nothing is ever lost
+    docs = (
+        await db.execute(
+            select(StoredDocument).where(
+                StoredDocument.tenant_id == actor["tenant_id"],
+                StoredDocument.folder_id == folder_id,
+            )
+        )
+    ).scalars().all()
+    for d in docs:
+        d.folder_id = f.parent_id or ""
+    subfolders = (
+        await db.execute(
+            select(DocumentFolder).where(
+                DocumentFolder.tenant_id == actor["tenant_id"],
+                DocumentFolder.parent_id == folder_id,
+            )
+        )
+    ).scalars().all()
+    for sf in subfolders:
+        sf.parent_id = f.parent_id or ""
+    await db.delete(f)
+    await db.commit()
+    return {"deleted": True, "id": folder_id}
+
+
+# ---------- Upload & In-Browser Text Document Creation ----------
 @app.post("/api/v1/documents/upload", status_code=201, tags=["Documents"])
 async def upload_document(
     request: Request,
     file: UploadFile = File(...),
+    folder_id: str = Form(default=""),
     category: str = Form(default="general"),
     source: str = Form(default="upload"),
     source_ref: str = Form(default=""),
@@ -257,14 +433,13 @@ async def upload_document(
     x_tenant_id: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Stores a document/photo/voice file in the vault and optionally links it to a database table row."""
     actor = await _resolve_actor(
         request,
         authorization=authorization,
         x_internal_sync_secret=x_internal_sync_secret,
         x_tenant_id=x_tenant_id or tenant_id_form,
     )
-    _require_perm(actor, "documents.vault.upload", "Sənəd yükləmək üçün «documents.vault.upload» icazəsi tələb olunur.")
+    _require_perm(actor, "documents.vault.upload", "Sənəd əlavə etmək üçün «documents.vault.upload» icazəsi tələb olunur.")
 
     raw_bytes = await file.read()
     if not raw_bytes:
@@ -275,7 +450,7 @@ async def upload_document(
             detail=f"Fayl maksimum icazəli həcmdən ({config.max_upload_bytes // (1024 * 1024)} MB) böyükdür.",
         )
 
-    eff_tid = (tenant_id_form.strip() if actor.get("internal") and tenant_id_form.strip() else actor["tenant_id"])
+    eff_tid = tenant_id_form.strip() if actor.get("internal") and tenant_id_form.strip() else actor["tenant_id"]
     cat = category.strip().lower()
     if cat not in VALID_CATEGORIES:
         cat = "general"
@@ -294,6 +469,7 @@ async def upload_document(
     doc = StoredDocument(
         id=doc_id,
         tenant_id=eff_tid,
+        folder_id=folder_id.strip()[:64],
         original_filename=orig_name,
         stored_filename=stored_rel,
         content_type=guessed_ct[:120],
@@ -308,17 +484,18 @@ async def upload_document(
         uploaded_by_email=(uploaded_by_email.strip() or actor["actor_email"])[:180],
     )
     db.add(doc)
+    await db.flush()
 
     created_links: list[DocumentTableLink] = []
     if table_id.strip() and row_id.strip():
         lk = DocumentTableLink(
             tenant_id=eff_tid,
-            document_id=doc.id,
+            document_id=doc_id,
             table_id=table_id.strip()[:64],
             row_id=row_id.strip()[:120],
             column_key="documents",
             label=(link_label.strip() or orig_name)[:180],
-            linked_by_name=doc.uploaded_by_name,
+            linked_by_name=(uploaded_by_name.strip() or actor["actor_name"])[:140],
         )
         db.add(lk)
         created_links.append(lk)
@@ -328,84 +505,151 @@ async def upload_document(
     return _serialize_doc(doc, created_links)
 
 
-@app.get("/api/v1/documents", tags=["Documents"])
-async def list_documents(
+@app.post("/api/v1/documents/create-text", status_code=201, tags=["Documents"])
+async def create_text_document(
+    body: CreateTextDocumentRequest,
     request: Request,
-    category: Optional[str] = None,
-    source: Optional[str] = None,
-    table_id: Optional[str] = None,
-    row_id: Optional[str] = None,
-    search: Optional[str] = None,
-    limit: int = Query(default=100, ge=1, le=500),
     authorization: Optional[str] = Header(default=None),
     x_internal_sync_secret: Optional[str] = Header(default=None),
     x_tenant_id: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    actor = await _resolve_actor(
-        request,
-        authorization=authorization,
-        x_internal_sync_secret=x_internal_sync_secret,
-        x_tenant_id=x_tenant_id,
-    )
-    _require_perm(actor, "documents.vault.view", "Sənədlər bazasına baxmaq üçün «documents.vault.view» icazəsi tələb olunur.")
+    """Creates a new text / markdown / CSV document directly inside UYOL Drive."""
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.vault.upload", "Yeni sənəd yaratmaq üçün «documents.vault.upload» icazəsi tələb olunur.")
+
+    raw_name = body.filename.strip()
+    if "." not in raw_name:
+        raw_name = f"{raw_name}.txt"
+    orig_name = _safe_filename(raw_name)
+    raw_bytes = (body.content or "").encode("utf-8")
+    guessed_ct = mimetypes.guess_type(orig_name)[0] or "text/plain"
+    doc_id = str(uuid4())
+    digest = hashlib.sha256(raw_bytes).hexdigest()
 
     eff_tid = actor["tenant_id"]
-    stmt = select(StoredDocument).where(
-        StoredDocument.tenant_id == eff_tid,
-        StoredDocument.is_deleted.is_(False),
-    )
-    if category and category.lower() != "all":
-        stmt = stmt.where(StoredDocument.category == category.lower())
-    if source and source.lower() != "all":
-        stmt = stmt.where(StoredDocument.source == source.lower())
-    if search and search.strip():
-        pat = f"%{search.strip()}%"
-        stmt = stmt.where(
-            or_(
-                StoredDocument.original_filename.ilike(pat),
-                StoredDocument.description.ilike(pat),
-                StoredDocument.source_ref.ilike(pat),
-                StoredDocument.uploaded_by_name.ilike(pat),
-            )
-        )
+    tenant_dir = STORAGE_ROOT / re.sub(r"[^A-Za-z0-9_-]+", "_", eff_tid)
+    tenant_dir.mkdir(parents=True, exist_ok=True)
+    stored_rel = f"{tenant_dir.name}/{doc_id}_{orig_name}"
+    (STORAGE_ROOT / stored_rel).write_bytes(raw_bytes)
 
-    if table_id:
-        link_stmt = select(DocumentTableLink.document_id).where(
+    cat = body.category.strip().lower()
+    if cat not in VALID_CATEGORIES:
+        cat = "general"
+
+    doc = StoredDocument(
+        id=doc_id,
+        tenant_id=eff_tid,
+        folder_id=body.folder_id.strip()[:64],
+        original_filename=orig_name,
+        stored_filename=stored_rel,
+        content_type=guessed_ct[:120],
+        size_bytes=len(raw_bytes),
+        sha256=digest,
+        category=cat,
+        source="drive",
+        description=body.description.strip(),
+        uploaded_by_name=actor["actor_name"][:140],
+        uploaded_by_email=actor["actor_email"][:180],
+    )
+    db.add(doc)
+    await db.commit()
+    await db.refresh(doc)
+    return _serialize_doc(doc, [])
+
+
+# ---------- List & Query ----------
+@app.get("/api/v1/documents", tags=["Documents"])
+async def list_documents(
+    request: Request,
+    folder_id: Optional[str] = Query(default=None),
+    starred: bool = Query(default=False),
+    trash: bool = Query(default=False),
+    category: str = Query(default=""),
+    source: str = Query(default=""),
+    search: str = Query(default=""),
+    table_id: str = Query(default=""),
+    row_id: str = Query(default=""),
+    limit: int = Query(default=150, ge=1, le=500),
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.vault.view", "Sənədləri görmək üçün «documents.vault.view» icazəsi tələb olunur.")
+    eff_tid = actor["tenant_id"]
+
+    if table_id.strip():
+        lk_stmt = select(DocumentTableLink).where(
             DocumentTableLink.tenant_id == eff_tid,
-            DocumentTableLink.table_id == table_id,
+            DocumentTableLink.table_id == table_id.strip(),
         )
-        if row_id:
-            link_stmt = link_stmt.where(DocumentTableLink.row_id == row_id)
-        doc_ids = [r[0] for r in (await db.execute(link_stmt)).all()]
+        if row_id.strip():
+            lk_stmt = lk_stmt.where(DocumentTableLink.row_id == row_id.strip())
+        links = (await db.execute(lk_stmt.order_by(desc(DocumentTableLink.created_at)))).scalars().all()
+        doc_ids = list({l.document_id for l in links})
         if not doc_ids:
             return {"total": 0, "documents": []}
-        stmt = stmt.where(StoredDocument.id.in_(doc_ids))
+        docs = (
+            await db.execute(
+                select(StoredDocument)
+                .where(
+                    StoredDocument.tenant_id == eff_tid,
+                    StoredDocument.is_deleted.is_(False),
+                    StoredDocument.id.in_(doc_ids),
+                )
+                .order_by(desc(StoredDocument.created_at))
+            )
+        ).scalars().all()
+        links_by_doc: dict[str, list[DocumentTableLink]] = {}
+        for l in links:
+            links_by_doc.setdefault(l.document_id, []).append(l)
+        return {"total": len(docs), "documents": [_serialize_doc(d, links_by_doc.get(d.id, [])) for d in docs]}
 
-    docs = (await db.execute(stmt.order_by(desc(StoredDocument.created_at)).limit(limit))).scalars().all()
-    if not docs:
-        return {"total": 0, "documents": []}
-
-    link_rows = (
-        await db.execute(
-            select(DocumentTableLink).where(
-                DocumentTableLink.tenant_id == eff_tid,
-                DocumentTableLink.document_id.in_([d.id for d in docs]),
+    stmt = select(StoredDocument).where(
+        StoredDocument.tenant_id == eff_tid,
+        StoredDocument.is_deleted.is_(True if trash else False),
+    )
+    if folder_id is not None and not trash and not starred and not search.strip():
+        stmt = stmt.where(StoredDocument.folder_id == folder_id.strip())
+    if starred and not trash:
+        stmt = stmt.where(StoredDocument.is_starred.is_(True))
+    if category.strip():
+        stmt = stmt.where(StoredDocument.category == category.strip().lower())
+    if source.strip():
+        stmt = stmt.where(StoredDocument.source == source.strip().lower())
+    if search.strip():
+        q = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                StoredDocument.original_filename.ilike(q),
+                StoredDocument.description.ilike(q),
+                StoredDocument.source_ref.ilike(q),
+                StoredDocument.uploaded_by_name.ilike(q),
             )
         )
-    ).scalars().all()
-    links_map: dict[str, list[DocumentTableLink]] = {}
-    for lk in link_rows:
-        links_map.setdefault(lk.document_id, []).append(lk)
 
-    return {
-        "total": len(docs),
-        "documents": [_serialize_doc(d, links_map.get(d.id, [])) for d in docs],
-    }
+    docs = (await db.execute(stmt.order_by(desc(StoredDocument.created_at)).limit(limit))).scalars().all()
+    doc_ids = [d.id for d in docs]
+    links_by_doc = {}
+    if doc_ids:
+        all_links = (
+            await db.execute(
+                select(DocumentTableLink).where(
+                    DocumentTableLink.tenant_id == eff_tid,
+                    DocumentTableLink.document_id.in_(doc_ids),
+                )
+            )
+        ).scalars().all()
+        for l in all_links:
+            links_by_doc.setdefault(l.document_id, []).append(l)
+
+    return {"total": len(docs), "documents": [_serialize_doc(d, links_by_doc.get(d.id, [])) for d in docs]}
 
 
 @app.get("/api/v1/documents/table-links/{table_id}", tags=["Documents: Table Links"])
-async def get_table_document_links(
+async def list_table_document_links(
     table_id: str,
     request: Request,
     authorization: Optional[str] = Header(default=None),
@@ -413,13 +657,7 @@ async def get_table_document_links(
     x_tenant_id: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Returns all document links grouped by row_id for a given ERP database table."""
-    actor = await _resolve_actor(
-        request,
-        authorization=authorization,
-        x_internal_sync_secret=x_internal_sync_secret,
-        x_tenant_id=x_tenant_id,
-    )
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
     eff_tid = actor["tenant_id"]
 
     rows = (
@@ -450,32 +688,61 @@ async def get_document_meta(
     x_tenant_id: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    actor = await _resolve_actor(
-        request,
-        authorization=authorization,
-        x_internal_sync_secret=x_internal_sync_secret,
-        x_tenant_id=x_tenant_id,
-    )
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.vault.view", "Sənəd məlumatına baxmaq üçün icazəniz yoxdur.")
     doc = (
         await db.execute(
             select(StoredDocument).where(
                 StoredDocument.id == doc_id,
                 StoredDocument.tenant_id == actor["tenant_id"],
-                StoredDocument.is_deleted.is_(False),
             )
         )
     ).scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=404, detail="Sənəd tapılmadı.")
     links = (
+        await db.execute(select(DocumentTableLink).where(DocumentTableLink.document_id == doc.id))
+    ).scalars().all()
+    return _serialize_doc(doc, links)
+
+
+# ---------- In-Browser Google Drive Viewer (NO download required!) ----------
+@app.get("/api/v1/documents/{doc_id}/render-content", tags=["Drive: Viewer"])
+async def render_document_in_browser(
+    doc_id: str,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns parsed preview payload so PDFs, images, audio, video, TXT/MD/JSON/CSV, DOCX & XLSX open directly inside Drive."""
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.vault.read", "Sənədi daxildə oxumaq üçün «documents.vault.read» icazəsi tələb olunur.")
+    doc = (
         await db.execute(
-            select(DocumentTableLink).where(
-                DocumentTableLink.tenant_id == actor["tenant_id"],
-                DocumentTableLink.document_id == doc.id,
+            select(StoredDocument).where(
+                StoredDocument.id == doc_id,
+                StoredDocument.tenant_id == actor["tenant_id"],
             )
         )
-    ).scalars().all()
-    return _serialize_doc(doc, list(links))
+    ).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Sənəd tapılmadı.")
+    file_path = STORAGE_ROOT / doc.stored_filename
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Sənəd faylı diskdə tapılmadı.")
+
+    rendered = render_document_preview_payload(
+        file_path=file_path,
+        filename=doc.original_filename,
+        content_type=doc.content_type,
+        preview_url=_doc_preview_path(doc.id),
+    )
+    return {
+        "document": _serialize_doc(doc),
+        "viewer": rendered,
+    }
 
 
 async def _serve_document_file(
@@ -495,12 +762,20 @@ async def _serve_document_file(
         x_tenant_id=x_tenant_id,
         token_query=token,
     )
+    if inline:
+        _require_perm(actor, "documents.vault.read", "Sənədi daxildə oxumaq üçün «documents.vault.read» icazəsi tələb olunur.")
+    else:
+        _require_perm(
+            actor,
+            "documents.vault.download",
+            "Sənədi kompüterə endirmək üçün «documents.vault.download» icazəsi tələb olunur.",
+        )
+
     doc = (
         await db.execute(
             select(StoredDocument).where(
                 StoredDocument.id == doc_id,
                 StoredDocument.tenant_id == actor["tenant_id"],
-                StoredDocument.is_deleted.is_(False),
             )
         )
     ).scalar_one_or_none()
@@ -549,6 +824,119 @@ async def preview_document(
     )
 
 
+# ---------- Edit Document Metadata / Inline Content & Replace File Version ----------
+@app.patch("/api/v1/documents/{doc_id}", tags=["Documents"])
+async def update_document(
+    doc_id: str,
+    body: DocumentUpdateRequest,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Edits document name, folder, description, star, or inline text/CSV/JSON content (with version bump)."""
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.vault.edit", "Sənədi dəyişmək üçün «documents.vault.edit» icazəsi tələb olunur.")
+    doc = (
+        await db.execute(
+            select(StoredDocument).where(
+                StoredDocument.id == doc_id,
+                StoredDocument.tenant_id == actor["tenant_id"],
+                StoredDocument.is_deleted.is_(False),
+            )
+        )
+    ).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Sənəd tapılmadı.")
+
+    if body.filename is not None:
+        doc.original_filename = _safe_filename(body.filename)
+    if body.description is not None:
+        doc.description = body.description.strip()
+    if body.category is not None and body.category.strip().lower() in VALID_CATEGORIES:
+        doc.category = body.category.strip().lower()
+    if body.folder_id is not None:
+        doc.folder_id = body.folder_id.strip()[:64]
+    if body.is_starred is not None:
+        doc.is_starred = bool(body.is_starred)
+    if body.tags is not None:
+        doc.tags_json = [str(t).strip() for t in body.tags if str(t).strip()][:20]
+
+    if body.content_text is not None:
+        raw_bytes = body.content_text.encode("utf-8")
+        if len(raw_bytes) > config.max_upload_bytes:
+            raise HTTPException(status_code=413, detail="Fayl həcmi limiti aşır.")
+        file_path = STORAGE_ROOT / doc.stored_filename
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_bytes(raw_bytes)
+        doc.size_bytes = len(raw_bytes)
+        doc.sha256 = hashlib.sha256(raw_bytes).hexdigest()
+        doc.version = int(doc.version or 1) + 1
+
+    doc.updated_at = _utcnow()
+    await db.commit()
+    await db.refresh(doc)
+    links = (
+        await db.execute(select(DocumentTableLink).where(DocumentTableLink.document_id == doc.id))
+    ).scalars().all()
+    return _serialize_doc(doc, links)
+
+
+@app.post("/api/v1/documents/{doc_id}/replace", tags=["Documents"])
+async def replace_document_file(
+    doc_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Replaces an existing document with a newer file version without breaking its ERP table links!"""
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.vault.edit", "Sənədi yeniləmək üçün «documents.vault.edit» icazəsi tələb olunur.")
+    doc = (
+        await db.execute(
+            select(StoredDocument).where(
+                StoredDocument.id == doc_id,
+                StoredDocument.tenant_id == actor["tenant_id"],
+                StoredDocument.is_deleted.is_(False),
+            )
+        )
+    ).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Sənəd tapılmadı.")
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Boş fayl yüklənə bilməz.")
+    if len(raw_bytes) > config.max_upload_bytes:
+        raise HTTPException(status_code=413, detail="Fayl maksimum həcmdən böyükdür.")
+
+    new_name = _safe_filename(file.filename or doc.original_filename)
+    guessed_ct = file.content_type or mimetypes.guess_type(new_name)[0] or doc.content_type
+    tenant_dir = STORAGE_ROOT / re.sub(r"[^A-Za-z0-9_-]+", "_", doc.tenant_id)
+    tenant_dir.mkdir(parents=True, exist_ok=True)
+    stored_rel = f"{tenant_dir.name}/{doc.id}_v{int(doc.version or 1) + 1}_{new_name}"
+    (STORAGE_ROOT / stored_rel).write_bytes(raw_bytes)
+
+    doc.original_filename = new_name
+    doc.stored_filename = stored_rel
+    doc.content_type = guessed_ct[:120]
+    doc.size_bytes = len(raw_bytes)
+    doc.sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    doc.version = int(doc.version or 1) + 1
+    doc.updated_at = _utcnow()
+    await db.commit()
+    await db.refresh(doc)
+    links = (
+        await db.execute(select(DocumentTableLink).where(DocumentTableLink.document_id == doc.id))
+    ).scalars().all()
+    return _serialize_doc(doc, links)
+
+
+# ---------- Table Links ----------
 @app.post("/api/v1/documents/{doc_id}/links", status_code=201, tags=["Documents: Table Links"])
 async def link_document_to_table(
     doc_id: str,
@@ -559,13 +947,7 @@ async def link_document_to_table(
     x_tenant_id: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Links an existing vaulted document to a specific ERP database table row (storing only the link!)."""
-    actor = await _resolve_actor(
-        request,
-        authorization=authorization,
-        x_internal_sync_secret=x_internal_sync_secret,
-        x_tenant_id=x_tenant_id,
-    )
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
     _require_perm(
         actor,
         "documents.vault.link_tables",
@@ -608,12 +990,7 @@ async def delete_table_link(
     x_tenant_id: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    actor = await _resolve_actor(
-        request,
-        authorization=authorization,
-        x_internal_sync_secret=x_internal_sync_secret,
-        x_tenant_id=x_tenant_id,
-    )
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
     _require_perm(
         actor,
         "documents.vault.link_tables",
@@ -634,8 +1011,9 @@ async def delete_table_link(
     return {"deleted": True, "id": link_id}
 
 
-@app.delete("/api/v1/documents/{doc_id}", tags=["Documents"])
-async def delete_document(
+# ---------- Trash / Restore / Delete ----------
+@app.post("/api/v1/documents/{doc_id}/restore", tags=["Documents"])
+async def restore_document(
     doc_id: str,
     request: Request,
     authorization: Optional[str] = Header(default=None),
@@ -643,28 +1021,75 @@ async def delete_document(
     x_tenant_id: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    actor = await _resolve_actor(
-        request,
-        authorization=authorization,
-        x_internal_sync_secret=x_internal_sync_secret,
-        x_tenant_id=x_tenant_id,
-    )
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
     _require_perm(
         actor,
-        "documents.vault.delete",
-        "Sənədi silmək üçün «documents.vault.delete» icazəsi tələb olunur.",
+        "documents.vault.restore",
+        "Zibil qutusundan bərpa etmək üçün «documents.vault.restore» icazəsi tələb olunur.",
     )
     doc = (
         await db.execute(
             select(StoredDocument).where(
                 StoredDocument.id == doc_id,
                 StoredDocument.tenant_id == actor["tenant_id"],
-                StoredDocument.is_deleted.is_(False),
+                StoredDocument.is_deleted.is_(True),
+            )
+        )
+    ).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Zibil qutusunda belə sənəd tapılmadı.")
+    doc.is_deleted = False
+    doc.updated_at = _utcnow()
+    await db.commit()
+    await db.refresh(doc)
+    return _serialize_doc(doc)
+
+
+@app.delete("/api/v1/documents/{doc_id}", tags=["Documents"])
+async def delete_document(
+    doc_id: str,
+    request: Request,
+    permanent: bool = Query(default=False),
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    if permanent:
+        _require_perm(
+            actor,
+            "documents.vault.restore",
+            "Sənədi birdəfəlik silmək üçün «documents.vault.restore» icazəsi tələb olunur.",
+        )
+    else:
+        _require_perm(
+            actor,
+            "documents.vault.delete",
+            "Sənədi silmək üçün «documents.vault.delete» icazəsi tələb olunur.",
+        )
+
+    doc = (
+        await db.execute(
+            select(StoredDocument).where(
+                StoredDocument.id == doc_id,
+                StoredDocument.tenant_id == actor["tenant_id"],
             )
         )
     ).scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=404, detail="Sənəd tapılmadı.")
-    doc.is_deleted = True
+
+    if permanent:
+        fp = STORAGE_ROOT / doc.stored_filename
+        if fp.exists():
+            try:
+                fp.unlink()
+            except Exception:
+                pass
+        await db.delete(doc)
+    else:
+        doc.is_deleted = True
+        doc.updated_at = _utcnow()
     await db.commit()
-    return {"deleted": True, "id": doc_id}
+    return {"deleted": True, "permanent": permanent, "id": doc_id}
