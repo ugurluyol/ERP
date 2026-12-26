@@ -46,6 +46,19 @@ class TelegramBotClient:
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:240]}
 
+    async def delete_webhook(self, drop_pending_updates: bool = False) -> dict[str, Any]:
+        if not self.configured:
+            return {"ok": False, "error": "bot_not_configured"}
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                r = await client.post(
+                    f"{self._base()}/deleteWebhook",
+                    json={"drop_pending_updates": drop_pending_updates},
+                )
+                return r.json()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:240]}
+
     async def get_webhook_info(self) -> dict[str, Any]:
         if not self.configured:
             return {"ok": False, "result": {}}
@@ -56,22 +69,29 @@ class TelegramBotClient:
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:240], "result": {}}
 
-    async def get_updates(self, offset: Optional[int] = None, limit: int = 50) -> list[dict[str, Any]]:
-        """Pulls queued updates via getUpdates (only works when webhook is currently empty)."""
+    async def get_updates(
+        self, offset: Optional[int] = None, limit: int = 50, timeout: int = 0
+    ) -> tuple[list[dict[str, Any]], str]:
+        """Pulls Telegram updates via long-polling or instant fetch. Returns (updates, error_str)."""
         if not self.configured:
-            return []
-        params: dict[str, Any] = {"limit": limit, "timeout": 0}
+            return [], "bot_not_configured"
+        params: dict[str, Any] = {
+            "limit": limit,
+            "timeout": timeout,
+            "allowed_updates": '["message","edited_message","callback_query"]',
+        }
         if offset is not None:
             params["offset"] = offset
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            http_timeout = max(12.0, float(timeout) + 10.0)
+            async with httpx.AsyncClient(timeout=http_timeout) as client:
                 r = await client.get(f"{self._base()}/getUpdates", params=params)
                 data = r.json()
                 if data.get("ok") and isinstance(data.get("result"), list):
-                    return data["result"]
-                return []
-        except Exception:
-            return []
+                    return data["result"], ""
+                return [], str(data.get("description") or f"HTTP {r.status_code}")[:240]
+        except Exception as exc:
+            return [], str(exc)[:240]
 
     async def send_message(
         self,

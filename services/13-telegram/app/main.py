@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 import secrets
 import sys
@@ -21,11 +23,23 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import config
-from app.database import engine, get_db, init_db
+from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.models import TelegramDriver, TelegramLinkToken, TelegramMessage, TelegramProcessedUpdate
 from app.telegram_api import tg_client
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import _verify_token_identity, attach_service_license_guard
+
+logger = logging.getLogger("uyol.telegram")
+
+_bot_runtime: dict[str, Any] = {
+    "mode": config.telegram_mode,
+    "bot_username_live": "",
+    "polling_active": False,
+    "last_poll_ok_at": "",
+    "last_poll_error": "",
+    "updates_processed": 0,
+    "last_update_at": "",
+}
 
 TELEGRAM_ENTITY_TABLES = {
     "telegram_drivers": "telegram_drivers",
@@ -51,7 +65,10 @@ def _norm_phone(raw: str) -> str:
 
 
 def _bot_username() -> str:
-    return (config.telegram_bot_username or "UYolLogisticsBot").lstrip("@").strip()
+    live = str(_bot_runtime.get("bot_username_live") or "").lstrip("@").strip()
+    if live:
+        return live
+    return (config.telegram_bot_username or "uyol_logistics_chat_bot").lstrip("@").strip()
 
 
 def _serialize_driver(d: TelegramDriver) -> dict[str, Any]:
@@ -221,33 +238,130 @@ async def _issue_invite_link(
     }
 
 
+async def _drain_telegram_updates_once() -> tuple[int, str]:
+    """Immediately pulls and processes any queued updates via getUpdates."""
+    updates, err = await tg_client.get_updates(limit=50, timeout=0)
+    if err:
+        return 0, err
+    count = 0
+    max_uid = 0
+    if updates:
+        async with AsyncSessionLocal() as db:
+            for upd in updates:
+                if isinstance(upd.get("update_id"), int):
+                    max_uid = max(max_uid, upd["update_id"])
+                try:
+                    await _process_telegram_update(db, upd)
+                    count += 1
+                    _bot_runtime["updates_processed"] = int(_bot_runtime.get("updates_processed") or 0) + 1
+                    _bot_runtime["last_update_at"] = _utcnow().isoformat()
+                except Exception as exc:
+                    logger.exception("Failed processing Telegram update %s: %s", upd.get("update_id"), exc)
+        if max_uid:
+            await tg_client.get_updates(offset=max_uid + 1, limit=1, timeout=0)
+    return count, ""
+
+
+async def _telegram_polling_loop(stop_event: asyncio.Event) -> None:
+    """
+    Continuous outbound Telegram Bot API long-polling loop.
+    Works 100% reliably behind Cloudflare, Caddy, NAT, or any firewall without needing inbound webhook reachability.
+    """
+    _bot_runtime["polling_active"] = True
+    _bot_runtime["last_poll_error"] = ""
+    offset: Optional[int] = None
+
+    # Clear any old webhook while PRESERVING pending updates (drop_pending_updates=False)
+    try:
+        del_res = await tg_client.delete_webhook(drop_pending_updates=False)
+        logger.info("Telegram polling init deleteWebhook result: %s", del_res)
+    except Exception as exc:
+        logger.warning("Telegram deleteWebhook warning: %s", exc)
+
+    while not stop_event.is_set():
+        try:
+            updates, err = await tg_client.get_updates(offset=offset, limit=50, timeout=25)
+            if err:
+                _bot_runtime["last_poll_error"] = err
+                logger.warning("Telegram getUpdates error: %s", err)
+                # If a webhook somehow got re-set externally, remove it without dropping pending updates
+                if "webhook" in err.lower():
+                    await tg_client.delete_webhook(drop_pending_updates=False)
+                await asyncio.sleep(3)
+                continue
+
+            _bot_runtime["last_poll_ok_at"] = _utcnow().isoformat()
+            _bot_runtime["last_poll_error"] = ""
+
+            if updates:
+                async with AsyncSessionLocal() as db:
+                    for upd in updates:
+                        uid = upd.get("update_id")
+                        if isinstance(uid, int):
+                            offset = uid + 1
+                        try:
+                            res = await _process_telegram_update(db, upd)
+                            _bot_runtime["updates_processed"] = int(_bot_runtime.get("updates_processed") or 0) + 1
+                            _bot_runtime["last_update_at"] = _utcnow().isoformat()
+                            logger.info("Processed Telegram update %s -> %s", uid, res)
+                        except Exception as exc:
+                            logger.exception("Error processing Telegram update %s: %s", uid, exc)
+                            await db.rollback()
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            _bot_runtime["last_poll_error"] = str(exc)[:240]
+            logger.exception("Unexpected error in Telegram polling loop: %s", exc)
+            await asyncio.sleep(3)
+
+    _bot_runtime["polling_active"] = False
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
     await init_dynamic_columns_schema(engine)
-    # Auto-register Telegram webhook on container boot + catch up any updates queued before webhook existed
-    if tg_client.configured and (config.public_base_url or "").startswith("https://"):
+    stop_evt = asyncio.Event()
+    poll_task: Optional[asyncio.Task] = None
+
+    if tg_client.configured:
         try:
-            info = await tg_client.get_webhook_info()
-            cur_url = str((info.get("result") or {}).get("url") or "")
-            target_url = f"{config.public_base_url.rstrip('/')}/svc/telegram/api/v1/telegram/webhook"
-            if not cur_url:
-                # Drain any queued updates sent before webhook was attached
-                queued = await tg_client.get_updates(limit=50)
-                if queued:
-                    async with AsyncSessionLocal() as db:
-                        max_uid = 0
-                        for upd in queued:
-                            if isinstance(upd.get("update_id"), int):
-                                max_uid = max(max_uid, upd["update_id"])
-                            await _process_telegram_update(db, upd)
-                        if max_uid:
-                            await tg_client.get_updates(offset=max_uid + 1, limit=1)
-            if cur_url != target_url:
-                await tg_client.set_webhook(target_url, secret_token=config.telegram_webhook_secret)
-        except Exception:
-            pass
-    yield
+            me = await tg_client.get_me()
+            if me.get("username"):
+                _bot_runtime["bot_username_live"] = str(me["username"]).lstrip("@").strip()
+                logger.info("Telegram bot authenticated as @%s (mode=%s)", _bot_runtime["bot_username_live"], config.telegram_mode)
+            else:
+                _bot_runtime["last_poll_error"] = str(me.get("error") or "getMe failed")
+                logger.error("Telegram getMe failed: %s", me)
+        except Exception as exc:
+            _bot_runtime["last_poll_error"] = str(exc)[:240]
+            logger.exception("Telegram getMe exception: %s", exc)
+
+        if config.telegram_mode == "webhook" and (config.public_base_url or "").startswith("https://"):
+            _bot_runtime["mode"] = "webhook"
+            try:
+                await tg_client.delete_webhook(drop_pending_updates=False)
+                drained, _ = await _drain_telegram_updates_once()
+                target_url = f"{config.public_base_url.rstrip('/')}/svc/telegram/api/v1/telegram/webhook"
+                wh_res = await tg_client.set_webhook(target_url, secret_token=config.telegram_webhook_secret)
+                logger.info("Telegram webhook registered (drained=%s): %s", drained, wh_res)
+            except Exception as exc:
+                _bot_runtime["last_poll_error"] = str(exc)[:240]
+                logger.exception("Telegram webhook startup failed: %s", exc)
+        else:
+            _bot_runtime["mode"] = "polling"
+            poll_task = asyncio.create_task(_telegram_polling_loop(stop_evt))
+
+    try:
+        yield
+    finally:
+        stop_evt.set()
+        if poll_task is not None:
+            poll_task.cancel()
+            try:
+                await poll_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(
@@ -340,22 +454,85 @@ async def get_telegram_status(
         await db.execute(select(TelegramDriver).where(TelegramDriver.tenant_id == eff_tid))
     ).scalars().all()
     bot_info = await tg_client.get_me() if tg_client.configured else {"username": _bot_username()}
-    wh_info_raw = await tg_client.get_webhook_info() if tg_client.configured else {}
+    if bot_info.get("username"):
+        _bot_runtime["bot_username_live"] = str(bot_info["username"]).lstrip("@").strip()
+    wh_info_raw = await tg_client.get_webhook_info() if (tg_client.configured and config.telegram_mode == "webhook") else {}
     wh_res = wh_info_raw.get("result") or {}
     webhook_url = f"{config.public_base_url.rstrip('/')}/svc/telegram/api/v1/telegram/webhook"
     actual_url = str(wh_res.get("url") or "")
+    mode = _bot_runtime.get("mode") or config.telegram_mode
+    live_ok = (
+        bool(_bot_runtime.get("polling_active") and not _bot_runtime.get("last_poll_error"))
+        if mode == "polling"
+        else bool(actual_url and actual_url == webhook_url and not wh_res.get("last_error_message"))
+    )
     return {
         "bot_configured": tg_client.configured,
         "bot_username": bot_info.get("username") or _bot_username(),
+        "mode": mode,
+        "connection_active": live_ok,
+        "polling_active": bool(_bot_runtime.get("polling_active")),
+        "last_poll_ok_at": _bot_runtime.get("last_poll_ok_at") or "",
+        "last_poll_error": _bot_runtime.get("last_poll_error") or "",
+        "updates_processed": int(_bot_runtime.get("updates_processed") or 0),
+        "last_update_at": _bot_runtime.get("last_update_at") or "",
         "webhook_url": webhook_url,
         "webhook_actual_url": actual_url,
-        "webhook_active": bool(actual_url and actual_url == webhook_url),
-        "webhook_last_error": str(wh_res.get("last_error_message") or ""),
+        "webhook_active": bool(live_ok if mode == "polling" else (actual_url and actual_url == webhook_url)),
+        "webhook_last_error": str(wh_res.get("last_error_message") or _bot_runtime.get("last_poll_error") or ""),
         "pending_update_count": int(wh_res.get("pending_update_count") or 0),
         "webhook_secret_set": bool(config.telegram_webhook_secret),
         "total_drivers": len(drivers),
         "linked_drivers": sum(1 for d in drivers if d.status == "linked"),
         "unread_total": sum(int(d.unread_count or 0) for d in drivers),
+    }
+
+
+@app.post("/api/v1/telegram/sync", tags=["Telegram: Status"])
+async def sync_telegram_now(
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+):
+    """Manually syncs Telegram bot connection & drains any pending updates immediately."""
+    await _resolve_actor(
+        request,
+        authorization=authorization,
+        x_internal_sync_secret=x_internal_sync_secret,
+        x_tenant_id=x_tenant_id,
+    )
+    if not tg_client.configured:
+        raise HTTPException(status_code=400, detail="TELEGRAM_BOT_TOKEN server .env.prod faylında təyin edilməyib.")
+    me = await tg_client.get_me()
+    if not me.get("ok"):
+        raise HTTPException(status_code=502, detail=f"Telegram Bot API xətası: {me.get('error')}")
+    if me.get("username"):
+        _bot_runtime["bot_username_live"] = str(me["username"]).lstrip("@").strip()
+
+    if (_bot_runtime.get("mode") or config.telegram_mode) == "polling":
+        await tg_client.delete_webhook(drop_pending_updates=False)
+        imported, err = await _drain_telegram_updates_once()
+        return {
+            "ok": not bool(err),
+            "mode": "polling",
+            "bot_username": _bot_username(),
+            "imported_updates": imported,
+            "error": err,
+        }
+
+    # Webhook mode: drain pending updates & re-register webhook with current secret
+    await tg_client.delete_webhook(drop_pending_updates=False)
+    imported, _ = await _drain_telegram_updates_once()
+    webhook_url = f"{config.public_base_url.rstrip('/')}/svc/telegram/api/v1/telegram/webhook"
+    res = await tg_client.set_webhook(webhook_url, secret_token=config.telegram_webhook_secret)
+    return {
+        "ok": bool(res.get("ok")),
+        "mode": "webhook",
+        "bot_username": _bot_username(),
+        "imported_updates": imported,
+        "webhook_url": webhook_url,
+        "telegram_response": res,
     }
 
 
@@ -365,7 +542,6 @@ async def register_telegram_webhook(
     authorization: Optional[str] = Header(default=None),
     x_internal_sync_secret: Optional[str] = Header(default=None),
     x_tenant_id: Optional[str] = Header(default=None),
-    db: AsyncSession = Depends(get_db),
 ):
     actor = await _resolve_actor(
         request,
@@ -373,23 +549,20 @@ async def register_telegram_webhook(
         x_internal_sync_secret=x_internal_sync_secret,
         x_tenant_id=x_tenant_id,
     )
-    _require_perm(actor, "telegram.bot.settings", "Bot webhook ayarları üçün «telegram.bot.settings» icazəsi tələb olunur.")
-    # If webhook was not set yet, drain any pending messages via getUpdates before setting webhook
-    imported = 0
-    wh_info = await tg_client.get_webhook_info()
-    if not str((wh_info.get("result") or {}).get("url") or ""):
-        queued = await tg_client.get_updates(limit=50)
-        max_uid = 0
-        for upd in queued:
-            if isinstance(upd.get("update_id"), int):
-                max_uid = max(max_uid, upd["update_id"])
-            await _process_telegram_update(db, upd)
-            imported += 1
-        if max_uid:
-            await tg_client.get_updates(offset=max_uid + 1, limit=1)
+    _require_perm(actor, "telegram.bot.settings", "Bot ayarları üçün «telegram.bot.settings» icazəsi tələb olunur.")
+    if (_bot_runtime.get("mode") or config.telegram_mode) == "polling":
+        await tg_client.delete_webhook(drop_pending_updates=False)
+        imported, err = await _drain_telegram_updates_once()
+        return {
+            "mode": "polling",
+            "imported_updates": imported,
+            "telegram_response": {"ok": not bool(err), "description": err or "Canlı polling aktivdir"},
+        }
+    await tg_client.delete_webhook(drop_pending_updates=False)
+    imported, _ = await _drain_telegram_updates_once()
     webhook_url = f"{config.public_base_url.rstrip('/')}/svc/telegram/api/v1/telegram/webhook"
     res = await tg_client.set_webhook(webhook_url, secret_token=config.telegram_webhook_secret)
-    return {"webhook_url": webhook_url, "imported_updates": imported, "telegram_response": res}
+    return {"mode": "webhook", "webhook_url": webhook_url, "imported_updates": imported, "telegram_response": res}
 
 
 # ---------- Public Telegram Webhook ----------

@@ -31,6 +31,9 @@ class TelegramSettings(BaseSettings):
     telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
     telegram_bot_username: str = os.getenv("TELEGRAM_BOT_USERNAME", "")
     telegram_webhook_secret: str = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
+    # "polling" (default: outbound long-polling, immune to Cloudflare/WAF/firewall/webhook-secret drift)
+    # or "webhook" (inbound HTTPS webhook)
+    telegram_mode: str = os.getenv("TELEGRAM_MODE", "polling").strip().lower()
     max_telegram_file_bytes: int = 20 * 1024 * 1024  # Telegram Bot API hard limit: 20 MB
 
     @property

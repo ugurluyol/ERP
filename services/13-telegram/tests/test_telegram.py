@@ -167,3 +167,48 @@ async def test_telegram_onboarding_chat_voice_forward_and_tenant_isolation(monke
                 json={"body": "Test after disconnect"},
             )
         ).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_telegram_polling_drain_links_and_receives_message(monkeypatch):
+    await init_db()
+    transport = ASGITransport(app=tg_main.app)
+    hdr_a = {"X-Internal-Sync-Secret": config.internal_sync_secret, "X-Tenant-Id": "tenant-poll-a"}
+
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        r_cr = await client.post(
+            "/api/v1/telegram/drivers",
+            headers=hdr_a,
+            json={"full_name": "Elvin Polling Sürücü", "phone": "", "truck_plate": "77-ZZ-707"},
+        )
+        assert r_cr.status_code == 201
+        driver_id = r_cr.json()["driver"]["id"]
+        code = r_cr.json()["invite"]["code"]
+
+        fake_queue = [
+            {
+                "update_id": 200001,
+                "message": {"message_id": 11, "chat": {"id": 888001}, "from": {"username": "elvin_drv"}, "text": f"/start {code}"},
+            },
+            {
+                "update_id": 200002,
+                "message": {"message_id": 12, "chat": {"id": 888001}, "from": {"username": "elvin_drv"}, "text": "Salam ofis, yoldayam!"},
+            },
+        ]
+
+        async def _fake_get_updates(offset=None, limit=50, timeout=0):
+            if offset is not None:
+                return [], ""
+            return list(fake_queue), ""
+
+        monkeypatch.setattr(tg_main.tg_client, "get_updates", _fake_get_updates)
+
+        count, err = await tg_main._drain_telegram_updates_once()
+        assert err == ""
+        assert count == 2
+
+        r_msgs = await client.get(f"/api/v1/telegram/drivers/{driver_id}/messages", headers=hdr_a)
+        assert r_msgs.status_code == 200
+        assert r_msgs.json()["driver"]["status"] == "linked"
+        assert len(r_msgs.json()["messages"]) == 1
+        assert r_msgs.json()["messages"][0]["body"] == "Salam ofis, yoldayam!"

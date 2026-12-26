@@ -47,6 +47,8 @@ export function TelegramDriverChatPanel({
   onUnreadChange?: (count: number) => void;
 }) {
   const [statusInfo, setStatusInfo] = useState<any>(null);
+  const [loadError, setLoadError] = useState<string>("");
+  const [syncing, setSyncing] = useState(false);
   const [drivers, setDrivers] = useState<any[]>([]);
   const [activeDriverId, setActiveDriverId] = useState<string>("");
   const [messages, setMessages] = useState<any[]>([]);
@@ -96,13 +98,14 @@ export function TelegramDriverChatPanel({
         apiFetch<any>("/api/v1/telegram/status"),
         apiFetch<any>("/api/v1/telegram/drivers"),
       ]);
+      setLoadError("");
       setStatusInfo(st);
       const list = dr.drivers || [];
       setDrivers(list);
       onUnreadChange?.(Number(st?.unread_total || 0));
       setActiveDriverId((prev) => (prev && list.some((d: any) => d.id === prev) ? prev : list[0]?.id || ""));
-    } catch {
-      // ignore if service offline
+    } catch (err: any) {
+      setLoadError(err?.message || "Telegram servisi ilə əlaqə qurula bilmədi.");
     }
   }, [onUnreadChange]);
 
@@ -376,18 +379,22 @@ export function TelegramDriverChatPanel({
     }
   };
 
-  const registerWebhook = async () => {
+  const syncBotNow = async () => {
+    setSyncing(true);
     try {
-      const res = await apiFetch<any>("/api/v1/telegram/webhook/register", { method: "POST" });
+      const res = await apiFetch<any>("/api/v1/telegram/sync", { method: "POST" });
       await loadStatusAndDrivers();
-      if (res.telegram_response?.ok) {
-        const extra = res.imported_updates ? ` (${res.imported_updates} gözləyən mesaj sinxronlaşdı)` : "";
-        onNotify(`Telegram Webhook uğurla qoşuldu: ${res.webhook_url}${extra}`);
+      if (activeDriverId) await loadMessages(activeDriverId);
+      if (res.ok) {
+        const extra = res.imported_updates ? ` · ${res.imported_updates} yeni yenilənmə çəkildi` : "";
+        onNotify(`Telegram Bot (@${res.bot_username}) canlı sinxronlaşdı ✓${extra}`);
       } else {
-        onNotify(`Webhook xətası: ${res.telegram_response?.description || res.telegram_response?.error || "Yoxlayın"}`);
+        onNotify(`Telegram xətası: ${res.error || res.telegram_response?.description || "Yoxlayın"}`);
       }
     } catch (err: any) {
-      onNotify(`Xəta: ${err?.message}`);
+      onNotify(`Sinxronizasiya xətası: ${err?.message}`);
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -425,14 +432,18 @@ export function TelegramDriverChatPanel({
           </span>
           {statusInfo?.bot_configured && (
             <span
-              title={statusInfo?.webhook_last_error || statusInfo?.webhook_actual_url || ""}
+              title={statusInfo?.webhook_last_error || statusInfo?.last_poll_error || ""}
               className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                statusInfo?.webhook_active
+                statusInfo?.connection_active || statusInfo?.webhook_active
                   ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                   : "bg-red-50 text-red-700 border border-red-200"
               }`}
             >
-              {statusInfo?.webhook_active ? "Webhook Aktiv ✓" : "Webhook Qoşulmayıb — «Webhook Qoş» basın"}
+              {statusInfo?.connection_active || statusInfo?.webhook_active
+                ? statusInfo?.mode === "polling"
+                  ? "Canlı Bağlantı Aktiv ✓"
+                  : "Webhook Aktiv ✓"
+                : "Bağlantı Xətası — «Sinxronla» basın"}
             </span>
           )}
         </div>
@@ -441,11 +452,13 @@ export function TelegramDriverChatPanel({
           {statusInfo?.bot_configured && (
             <button
               type="button"
-              onClick={registerWebhook}
-              className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] inline-flex items-center gap-1 cursor-pointer"
-              title="Telegram Webhook URL-ni aktivləşdir"
+              disabled={syncing}
+              onClick={syncBotNow}
+              className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              title="Telegram bot əlaqəsini yoxla və gözləyən mesajları dərhal çək"
             >
-              <Settings className="w-3.5 h-3.5" /> Webhook Qoş
+              <Settings className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />{" "}
+              {syncing ? "Sinxronlanır..." : "Sinxronla"}
             </button>
           )}
           <button
@@ -465,6 +478,23 @@ export function TelegramDriverChatPanel({
           </button>
         </div>
       </div>
+
+      {/* Live Diagnostic Error Banner (never hide errors silently!) */}
+      {(loadError || statusInfo?.last_poll_error || statusInfo?.webhook_last_error) && (
+        <div className="rounded-[12px] border border-red-200 bg-red-50 px-4 py-2.5 text-[12px] text-red-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <b>Telegram Diaqnostika:</b>{" "}
+            {loadError || statusInfo?.last_poll_error || statusInfo?.webhook_last_error}
+          </div>
+          <button
+            type="button"
+            onClick={syncBotNow}
+            className="px-2.5 py-1 rounded-[8px] bg-red-700 text-white text-[11px] font-semibold cursor-pointer"
+          >
+            Yenidən Yoxla
+          </button>
+        </div>
+      )}
 
       {/* Main Split Chat */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

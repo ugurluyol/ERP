@@ -61,6 +61,8 @@ SKIP_ALL_PREFIXES = (
     "/redoc",
     "/openapi.json",
     "/internal/",
+    "/api/v1/webhooks/",
+    "/api/v1/telegram/webhook",
     "/api/v1/admin/logs/ingest",
     "/api/v1/admin/logs/track",
     "/api/v1/public/landing/events",
