@@ -990,6 +990,53 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
       externalSync: "Telegram Bot API (Webhook)",
     },
   },
+  {
+    id: "tracking",
+    code: "14-tracking",
+    name: "Müştəri Yük İzləmə (track.uyol.app)",
+    shortName: "Yük İzləmə",
+    sellable: true,
+    tagline: "Yük sahibləri üçün şifrəsiz, maksimum sadə canlı yük izləmə saytı",
+    category: "Əməliyyat",
+    defaultTab: "cargos",
+    summary:
+      "Müştərilərinizə 1 kliklə qısa izləmə linki (track.uyol.app/UY-...) göndərin: qeydiyyatsız, 5 addımlı aydın vizual xətt üzərində yükün harada olduğunu, çatma tarixini və dəstək əlaqəsini görsünlər.",
+    fullDescription:
+      "Müştəri Yük İzləmə (14-tracking) lojistika şirkətlərinin müştərilərinin (yük sahiblərinin) telefon açmadan yükün vəziyyətini anında görməsi üçün hazırlanmış müstəqil mikroservisdir. Road reyslərindən 1 kliklə izləmə kodu yaradılır; daxili qiymətlər, xərclər və mənfəət heç vaxt müştəriyə göstərilmir.",
+    highlights: [
+      "Ayrıca ictimai yük izləmə saytı: https://track.uyol.app (AZ / EN / RU)",
+      "İlk dəfə girən hər kəsin 3 saniyədə başa düşəcəyi 5 mərhələli vizual gedişat",
+      "Road reyslərindən 1 kliklə sinxronizasiya + WhatsApp paylaşım linki",
+      "Şirkətin öz WhatsApp, Telefon və E-poçt dəstək kartı",
+    ],
+    modules: [
+      {
+        title: "İzləmə Kodları & Road Sinxronu",
+        tabId: "cargos",
+        badge: "track.uyol.app",
+        description:
+          "Road reyslərindən avtomatik və ya əllə qısa izləmə kodları yaratmaq, cari yeri/mərhələni yeniləmək və WhatsApp-la müştəriyə göndərmək.",
+      },
+      {
+        title: "Müştəri Dəstək Kartı",
+        tabId: "settings",
+        description:
+          "İzləmə səhifəsində müştərinin 1 kliklə əlaqə saxlaması üçün şirkətin WhatsApp, telefon və iş saatlarının tənzimlənməsi.",
+      },
+    ],
+    benefits: [
+      "«Yüküm haradadır?» zənglərini kəskin azaldır və müştəri etibarını artırır.",
+      "Müştəri heç bir qeydiyyat və ya proqram yükləmədən birbaşa WhatsApp linkindən baxır.",
+      "Daxili kommersiya və maliyyə məlumatları 100% gizli qalır.",
+    ],
+    integrations: ["road", "logistics", "crm"],
+    targetRoles: ["Dispetçer", "Lojistika Meneceri", "Müştəri Xidmətləri", "Şirkət Sahibi"],
+    specs: {
+      dynamicColumns: false,
+      exportFormats: ["Canlı İzləmə Linki (track.uyol.app/KOD)", "WhatsApp Paylaşımı"],
+      realtimeAlerts: true,
+    },
+  },
 ];
 
 export const MARKETPLACE_SERVICES_CATALOG: ErpServiceCatalogItem[] = ERP_SERVICES_CATALOG.filter(

@@ -1,6 +1,7 @@
 const USE_GATEWAY = process.env.NEXT_PUBLIC_USE_GATEWAY === "true";
 
 export const APP_HOST = process.env.NEXT_PUBLIC_APP_HOST || "logistics.uyol.app";
+export const TRACK_HOST = process.env.NEXT_PUBLIC_TRACK_HOST || "track.uyol.app";
 export const ADMIN_API_BASE = process.env.NEXT_PUBLIC_ADMIN_API_URL || (USE_GATEWAY ? "/svc/admin" : "http://127.0.0.1:8000");
 export const API_BASE = process.env.NEXT_PUBLIC_LOGISTICS_API_URL || (USE_GATEWAY ? "/svc/logistics" : "http://127.0.0.1:8001");
 export const TASKS_API_BASE = process.env.NEXT_PUBLIC_TASKS_API_URL || (USE_GATEWAY ? "/svc/tasks" : "http://127.0.0.1:8002");
@@ -14,6 +15,7 @@ export const ROAD_API_BASE = process.env.NEXT_PUBLIC_ROAD_API_URL || (USE_GATEWA
 export const WEBPAGE_API_BASE = process.env.NEXT_PUBLIC_WEBPAGE_API_URL || (USE_GATEWAY ? "/svc/webpage" : "http://127.0.0.1:8010");
 export const DOCUMENTS_API_BASE = process.env.NEXT_PUBLIC_DOCUMENTS_API_URL || (USE_GATEWAY ? "/svc/documents" : "http://127.0.0.1:8012");
 export const TELEGRAM_API_BASE = process.env.NEXT_PUBLIC_TELEGRAM_API_URL || (USE_GATEWAY ? "/svc/telegram" : "http://127.0.0.1:8013");
+export const TRACKING_API_BASE = process.env.NEXT_PUBLIC_TRACKING_API_URL || (USE_GATEWAY ? "/svc/tracking" : "http://127.0.0.1:8014");
 
 export const AUTH_TOKEN_KEY = "uyol_auth_token";
 
@@ -52,6 +54,7 @@ function resolveApiUrl(path: string): string {
   if (path.startsWith("/api/v1/webpage")) return `${WEBPAGE_API_BASE}${path}`;
   if (path.startsWith("/api/v1/documents")) return `${DOCUMENTS_API_BASE}${path}`;
   if (path.startsWith("/api/v1/telegram")) return `${TELEGRAM_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/tracking")) return `${TRACKING_API_BASE}${path}`;
   return `${API_BASE}${path}`;
 }
 

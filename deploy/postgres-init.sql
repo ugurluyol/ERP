@@ -12,3 +12,4 @@ CREATE DATABASE uyol_road;
 CREATE DATABASE uyol_webpage;
 CREATE DATABASE uyol_documents;
 CREATE DATABASE uyol_telegram;
+CREATE DATABASE uyol_tracking;

@@ -28,6 +28,7 @@ PERMISSION_CATEGORIES: list[dict[str, str]] = [
     {"id": "tables", "label": "Cədvəllər (Yalnız Baxış)"},
     {"id": "documents", "label": "Sənədlər Bazası (File Vault)"},
     {"id": "telegram", "label": "Telegram Sürücü Çatı"},
+    {"id": "tracking", "label": "Müştəri Yük İzləmə (track.uyol.app)"},
 ]
 
 # ============================================================================
@@ -191,6 +192,12 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "telegram.chat.forward", "category": "telegram", "service": "telegram", "label": "Sürücü mesajlarını əməkdaşlara / qruplara yönləndirmək", "description": "Telegram-dan gələn mesaj, səs və sənədləri lazımi şəxsə yönləndirmək"},
     {"key": "telegram.drivers.link", "category": "telegram", "service": "telegram", "label": "Sürücülər üçün Telegram qoşulma linki yaratmaq / ayırmaq", "description": "Yeni sürücünü UYOL Telegram botuna qoşmaq və ya əlaqəsini kəsmək"},
     {"key": "telegram.bot.settings", "category": "telegram", "service": "telegram", "label": "Telegram bot ayarlarını idarə etmək", "description": "Bot webhook vəziyyətini və şirkət ayarlarını tənzimləmək"},
+
+    # --- 14. MÜŞTƏRİ YÜK İZLƏMƏ (TRACK.UYOL.APP) (4) ---
+    {"key": "tracking.cargos.view", "category": "tracking", "service": "tracking", "label": "Müştəri izləmə kodlarına baxmaq", "description": "Yaradılmış yük izləmə kartlarını və baxış sayını görmək"},
+    {"key": "tracking.cargos.manage", "category": "tracking", "service": "tracking", "label": "Yeni yük izləmə kodu yaratmaq / Road-dan gətirmək", "description": "Müştərilər üçün izləmə linki yaratmaq, Road reyslərindən sinxronlamaq və silmək"},
+    {"key": "tracking.events.update", "category": "tracking", "service": "tracking", "label": "Yükün statusunu, yerini və ETA-nı yeniləmək", "description": "Müştərinin gördüyü 5 mərhələli statusu, cari yeri və təxmini çatma vaxtını yeniləmək"},
+    {"key": "tracking.settings.manage", "category": "tracking", "service": "tracking", "label": "İzləmə saytındakı şirkət əlaqə kartını dəyişmək", "description": "Müştəri səhifəsində görünən WhatsApp, telefon və e-poçt məlumatlarını tənzimləmək"},
 ]
 
 ALL_PERMISSION_KEYS: list[str] = [p["key"] for p in PERMISSIONS_CATALOG]
@@ -251,6 +258,9 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "telegram.chat.voice",
         "telegram.chat.forward",
         "telegram.drivers.link",
+        "tracking.cargos.view",
+        "tracking.cargos.manage",
+        "tracking.events.update",
         "tables.trips.view",
         "tables.fleet.view",
         "tables.tir.view",

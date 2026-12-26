@@ -48,8 +48,24 @@
 	handle_path /svc/telegram/* {
 		reverse_proxy telegram-service:8013
 	}
+	handle_path /svc/tracking/* {
+		reverse_proxy tracking-service:8014
+	}
 
 	# Next.js Frontend (default)
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# Dedicated Customer Cargo Tracking Website (e.g. https://track.uyol.app)
+{$TRACK_HOST:track.uyol.app} {
+	encode gzip zstd
+
+	handle_path /svc/tracking/* {
+		reverse_proxy tracking-service:8014
+	}
+
 	handle {
 		reverse_proxy web:3000
 	}

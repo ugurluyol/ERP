@@ -35,6 +35,7 @@ SERVICE_CODE_MAP: dict[str, str] = {
     "webpage": "10-webpage",
     "documents": "12-documents",
     "telegram": "13-telegram",
+    "tracking": "14-tracking",
 }
 
 SENSITIVE_KEY_FRAGMENTS = (
@@ -62,6 +63,7 @@ SKIP_ALL_PREFIXES = (
     "/internal/",
     "/api/v1/webhooks/",
     "/api/v1/telegram/webhook",
+    "/api/v1/tracking/public",
     "/api/v1/admin/logs/ingest",
     "/api/v1/admin/logs/track",
     "/api/v1/public/landing/events",
@@ -198,6 +200,7 @@ def _describe_entity(service_id: str, path: str) -> tuple[str, bool]:
         ("/api/v1/webpage", "Web Page (Landing Studio)", False),
         ("/api/v1/documents", "Sənədlər Bazası (File Vault)", True),
         ("/api/v1/telegram", "Telegram Sürücü Çatı", False),
+        ("/api/v1/tracking", "Müştəri Yük İzləmə (track.uyol.app)", True),
         ("/api/v1/admin/global-roles", "Qlobal Rollar (Əsas Admin Panel)", True),
         ("/api/v1/admin/landing", "Landing Müraciətləri & Statistika", True),
         ("/api/v1/admin/balance", "Biznes Balansı", False),

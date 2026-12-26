@@ -76,6 +76,7 @@ const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
   analytics: PieChart,
   webpage: LayoutTemplate,
   telegram: Mail,
+  tracking: Compass,
 };
 
 function formatDateShort(iso?: string | null): string {

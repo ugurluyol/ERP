@@ -243,6 +243,22 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "mandatoryFor": [],
         "status": "active",
     },
+    {
+        "id": "tracking",
+        "code": "14-tracking",
+        "order": 14,
+        "port": 8014,
+        "name": "Müştəri Yük İzləmə (track.uyol.app)",
+        "shortName": "Yük İzləmə",
+        "category": "Əməliyyat",
+        "description": "Yük sahibləri (müştərilər) üçün ultra-sadə ictimai yük izləmə saytı (track.uyol.app), 5 mərhələli canlı marşrut, ETA və WhatsApp paylaşım linkləri.",
+        "defaultDurationMonths": 1,
+        "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
+        "status": "active",
+    },
 ]
 
 LICENSED_ERP_SERVICES: list[str] = [s["id"] for s in ERP_SERVICES_MANIFEST]
@@ -292,6 +308,10 @@ SERVICE_SECTIONS_CATALOG: dict[str, list[dict[str, str]]] = {
         {"id": "chat", "label": "Sürücülər Çatı (Telegram)"},
         {"id": "drivers", "label": "Qoşulmuş Sürücülər"},
         {"id": "settings", "label": "Bot Ayarları"},
+    ],
+    "tracking": [
+        {"id": "cargos", "label": "İzləmə Kodları & Linklər"},
+        {"id": "settings", "label": "Müştəri Dəstək Kartı"},
     ],
     "tasks": [
         {"id": "kanban", "label": "Kanban & Tapşırıqlar"},

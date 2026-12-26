@@ -147,6 +147,7 @@ import { RoadWorkspace } from "@/road/RoadWorkspace";
 import { WebPageWorkspace } from "@/webpage/WebPageWorkspace";
 import { DocumentsVaultView } from "@/documents/DocumentsVaultView";
 import { TelegramDriverChatPanel } from "@/telegram/TelegramDriverChatPanel";
+import { TrackingAdminWorkspace } from "@/tracking/TrackingAdminWorkspace";
 import { TaskPageCarousel, type CarouselSlide } from "@/erp/TaskPageCarousel";
 import {
   READ_ONLY_TABLES,
@@ -490,6 +491,20 @@ const TASK_PAGES: TaskPageDef[] = [
       "documents.vault.delete",
     ],
     icon: FolderArchive,
+  },
+  {
+    id: "customer_tracking",
+    label: "Müştəri Yük İzləmə (track.uyol.app)",
+    group: "logistics",
+    groupLabel: "Lojistika & Reyslər",
+    service: "tracking",
+    anyPermissions: [
+      "tracking.cargos.view",
+      "tracking.cargos.manage",
+      "tracking.events.update",
+      "tracking.settings.manage",
+    ],
+    icon: Compass,
   },
 ];
 
@@ -1414,6 +1429,8 @@ export default function UYolErpPlatformApp() {
         return <TelegramDriverChatPanel onNotify={notify} />;
       case "documents_vault":
         return <DocumentsVaultView onNotify={notify} />;
+      case "customer_tracking":
+        return <TrackingAdminWorkspace onNotify={notify} />;
       default:
         return null;
     }
