@@ -285,36 +285,30 @@ export function RolesAndPermissionsPanel({
     setDraftPerms(Array.isArray(r.permissions_json) ? r.permissions_json : []);
   };
 
-  // Sync draft when initial roles arrive
+  // Sync draft whenever active role changes or reloads from server
   React.useEffect(() => {
-    if (activeRole && draftName === "" && draftPerms.length === 0) {
+    if (activeRole) {
       setSelectedRoleId(activeRole.id);
       setDraftName(activeRole.name || "");
       setDraftDesc(activeRole.description || "");
       setDraftPerms(Array.isArray(activeRole.permissions_json) ? activeRole.permissions_json : []);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeRole?.id]);
+  }, [activeRole?.id, activeRole?.name, activeRole?.description, JSON.stringify(activeRole?.permissions_json || [])]);
 
   const isCoreLockedRole = activeRole?.code === "super_admin" || activeRole?.code === "owner";
-  const isGlobalReadOnly = Boolean(activeRole?.is_global) && !isSuperAdmin;
-  const isLockedRole = isCoreLockedRole || isGlobalReadOnly;
-
-  const openCloneAsCompanyRole = (r: any) => {
-    const baseCode = `${r.code || "role"}_custom`.slice(0, 44);
-    setNewCode(baseCode);
-    setNewName(`${r.name || "Rol"} (Şirkət)`);
-    setNewDesc(r.description || "");
-    const perms = Array.isArray(r.permissions_json) ? r.permissions_json : ["email.inbox.use"];
-    setNewPerms(perms.length > 0 ? perms : ["email.inbox.use"]);
-    setShowNewModal(true);
-  };
+  const isGlobalTemplate = Boolean(activeRole?.is_global) && !isSuperAdmin;
+  // Only root system roles (super_admin / owner) are locked.
+  // Company owners/admins can freely toggle permissions ON/OFF on ANY other role —
+  // editing a global template transparently saves a company-scoped override without affecting other companies!
+  const isLockedRole = isCoreLockedRole;
 
   const handleSaveRole = async () => {
     if (!activeRole || isLockedRole) return;
     setSaving(true);
     try {
-      await apiFetch(`/api/v1/auth/roles/${activeRole.id}`, {
+      const qs = isGlobalTemplate ? "?for_company=true" : "";
+      const saved = await apiFetch<any>(`/api/v1/auth/roles/${activeRole.id}${qs}`, {
         method: "PATCH",
         body: JSON.stringify({
           name: draftName.trim() || activeRole.name,
@@ -322,6 +316,9 @@ export function RolesAndPermissionsPanel({
           permissions_json: draftPerms,
         }),
       });
+      if (saved?.id) {
+        setSelectedRoleId(saved.id);
+      }
       await onReload();
       onNotify(`«${draftName || activeRole.name}» rolunun ${draftPerms.length} icazəsi yadda saxlanıldı.`);
     } catch (e: any) {
@@ -484,40 +481,33 @@ export function RolesAndPermissionsPanel({
                   )}
                 </div>
                 {!isLockedRole ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    <input
-                      value={draftName}
-                      onChange={(e) => setDraftName(e.target.value)}
-                      placeholder="Rolun adı"
-                      className="uyol-input px-3 py-1.5 text-[12px]"
-                    />
-                    <input
-                      value={draftDesc}
-                      onChange={(e) => setDraftDesc(e.target.value)}
-                      placeholder="Qısa təsvir"
-                      className="uyol-input px-3 py-1.5 text-[12px]"
-                    />
+                  <div className="space-y-1.5 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        value={draftName}
+                        onChange={(e) => setDraftName(e.target.value)}
+                        placeholder="Rolun adı"
+                        className="uyol-input px-3 py-1.5 text-[12px]"
+                      />
+                      <input
+                        value={draftDesc}
+                        onChange={(e) => setDraftDesc(e.target.value)}
+                        placeholder="Qısa təsvir"
+                        className="uyol-input px-3 py-1.5 text-[12px]"
+                      />
+                    </div>
+                    {isGlobalTemplate && (
+                      <p className="text-[11px] text-[#555555]">
+                        İcazələri sərbəst açıb-bağlaya bilərsiniz — dəyişikliklər yalnız sizin şirkətiniz üçün yadda saxlanılacaq.
+                      </p>
+                    )}
                   </div>
-                ) : isCoreLockedRole ? (
+                ) : (
                   <p className="text-[12px] text-[#555555]">
                     Bu əsas sistem roludur — bütün icazələr avtomatik aktivdir və dəyişdirilə bilməz.
                   </p>
-                ) : (
-                  <p className="text-[12px] text-[#555555]">
-                    Bu qlobal rol UYOL Əsas Admin Panelindən bütün şirkətlər üçün təqdim olunur. Öz şirkətiniz üçün fərdiləşdirmək istəyirsinizsə, sağdakı düymə ilə <b>Şirkət Kopyası</b> yaradın.
-                  </p>
                 )}
               </div>
-
-              {isGlobalReadOnly && !isCoreLockedRole && (
-                <button
-                  type="button"
-                  onClick={() => openCloneAsCompanyRole(activeRole)}
-                  className="uyol-btn-primary px-3.5 py-2 text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Copy className="w-3.5 h-3.5" /> Şirkət Kopyası Yarat
-                </button>
-              )}
 
               {!isLockedRole && (
                 <div className="flex items-center gap-2">
@@ -526,8 +516,13 @@ export function RolesAndPermissionsPanel({
                       type="button"
                       onClick={() => handleDeleteRole(activeRole)}
                       className="px-3 py-2 rounded-[9px] bg-red-50 hover:bg-red-100 text-red-700 text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      title={
+                        activeRole.is_company_override
+                          ? "Şirkət fərdiləşdirməsini silib standart qlobal şablona qaytar"
+                          : "Rolu sil"
+                      }
                     >
-                      <Trash2 className="w-3.5 h-3.5" /> Sil
+                      <Trash2 className="w-3.5 h-3.5" /> {activeRole.is_company_override ? "Standarta Qaytar" : "Sil"}
                     </button>
                   )}
                   <button

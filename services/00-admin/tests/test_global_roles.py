@@ -144,7 +144,7 @@ async def test_global_roles_admin_panel_and_strict_company_isolation():
         assert any(r["code"] == "global_custom_broker_test" and r["is_global"] for r in roles_a)
         assert any(r["code"] == "global_custom_broker_test" and r["is_global"] for r in roles_b)
 
-        # Company Owner CANNOT edit or delete a Global Role
+        # Company Owner CANNOT directly mutate or delete a Global Role
         assert (
             await client.patch(
                 f"/api/v1/auth/roles/{g_role['id']}",
@@ -153,6 +153,25 @@ async def test_global_roles_admin_panel_and_strict_company_isolation():
             )
         ).status_code == 403
         assert (await client.delete(f"/api/v1/auth/roles/{g_role['id']}", headers=hdr_a)).status_code == 403
+
+        # Company A CAN customize a Global Role for ITSELF (?for_company=true) — Company B & Global stay untouched!
+        r_ov = await client.patch(
+            f"/api/v1/auth/roles/{g_role['id']}?for_company=true",
+            headers=hdr_a,
+            json={"permissions_json": ["email.inbox.use", "legal.customs.declare"]},
+        )
+        assert r_ov.status_code == 200, r_ov.text
+        ov_role = r_ov.json()
+        assert ov_role["tenant_id"] == "tenant-alpha-iso"
+        assert ov_role["is_global"] is False
+        assert "tables.customs.view" not in ov_role["permissions_json"]
+        # Company B STILL sees the original untouched Global Role!
+        roles_b_check = (await client.get("/api/v1/auth/roles", headers=hdr_b)).json()["roles"]
+        b_match = next(r for r in roles_b_check if r["code"] == "global_custom_broker_test")
+        assert b_match["is_global"] is True
+        assert "tables.customs.view" in b_match["permissions_json"]
+        # Reverting Company A's override deletes only Company A's copy, restoring Global template
+        assert (await client.delete(f"/api/v1/auth/roles/{ov_role['id']}", headers=hdr_a)).status_code == 200
 
         # 4. Company A creates its OWN private Company Role
         r_crole = await client.post(

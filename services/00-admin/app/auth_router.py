@@ -3820,18 +3820,30 @@ async def list_roles(auth=Depends(get_current_auth), db: AsyncSession = Depends(
             .order_by(desc(AdminRole.is_system), AdminRole.created_at)
         )
     ).scalars().all()
-    # Sort: Global system roles -> Global custom roles (created in admin.uyol.app) -> Company custom roles
+    # If this company has a customized company-scoped override for a global role code,
+    # return the company's override instead of duplicating the global template row.
+    company_codes = {r.code for r in rows if r.tenant_id == actor.tenant_id}
+    global_codes = {r.code for r in rows if r.tenant_id == GLOBAL_ROLE_TENANT_ID}
+    effective_rows = [
+        r for r in rows if not (r.tenant_id == GLOBAL_ROLE_TENANT_ID and r.code in company_codes)
+    ]
+    # Sort: System/default roles -> Global custom roles -> Company custom roles
     rows_sorted = sorted(
-        rows,
+        effective_rows,
         key=lambda r: (
-            0 if r.tenant_id == GLOBAL_ROLE_TENANT_ID else 1,
+            0 if (r.tenant_id == GLOBAL_ROLE_TENANT_ID or r.code in global_codes) else 1,
             0 if r.is_system else 1,
             r.created_at.timestamp() if r.created_at else 0,
         ),
     )
     assignable_services, _ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
+    serialized_roles = []
+    for r in rows_sorted:
+        item = _serialize_role(r)
+        item["is_company_override"] = bool(r.tenant_id == actor.tenant_id and r.code in global_codes)
+        serialized_roles.append(item)
     return {
-        "roles": [_serialize_role(r) for r in rows_sorted],
+        "roles": serialized_roles,
         "all_services": ALL_ERP_SERVICES,
         "assignable_services": assignable_services,
         "permission_categories": PERMISSION_CATEGORIES,
@@ -3902,7 +3914,11 @@ async def create_role(body: RoleCreateRequest, auth=Depends(get_current_auth), d
 
 @router.patch("/roles/{role_id}")
 async def update_role(
-    role_id: str, body: RoleUpdateRequest, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)
+    role_id: str,
+    body: RoleUpdateRequest,
+    for_company: bool = Query(default=False),
+    auth=Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
 ):
     actor, actor_role, actor_sess = auth
     if not (
@@ -3917,10 +3933,43 @@ async def update_role(
     if r.code in ("super_admin", "owner") and actor.role_code != "super_admin":
         raise HTTPException(status_code=403, detail="Super Admin / Sahibkar rolunu dəyişmək olmaz.")
     if r.tenant_id == GLOBAL_ROLE_TENANT_ID and actor.role_code != "super_admin":
-        raise HTTPException(
-            status_code=403,
-            detail="Qlobal rolları yalnız UYOL Əsas Admin Paneli dəyişə bilər. Öz şirkətiniz üçün bu roldan kopya yarada bilərsiniz.",
-        )
+        if not for_company:
+            raise HTTPException(
+                status_code=403,
+                detail="Qlobal rolları yalnız UYOL Əsas Admin Paneli dəyişə bilər. Öz şirkətiniz üçün fərdiləşdirmək üçün for_company=true istifadə edin.",
+            )
+        # Copy-on-write: NEVER mutate the shared __global__ template; create or fetch this company's own override row
+        existing_override = (
+            await db.execute(
+                select(AdminRole).where(
+                    AdminRole.tenant_id == actor.tenant_id,
+                    AdminRole.code == r.code,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_override:
+            r = existing_override
+        else:
+            override = AdminRole(
+                tenant_id=actor.tenant_id,
+                code=r.code,
+                name=r.name,
+                description=r.description,
+                allowed_services=list(r.allowed_services or []),
+                allowed_sections=dict(getattr(r, "allowed_sections", None) or {}),
+                permissions_json=list(r.permissions_json or DEFAULT_ROLE_PERMISSIONS.get(r.code, [])),
+                can_manage_owners=False,
+                can_manage_employees=bool(r.can_manage_employees),
+                can_manage_roles=bool(r.can_manage_roles),
+                can_view_audit_logs=bool(r.can_view_audit_logs),
+                can_export_data=bool(r.can_export_data),
+                can_manage_schema=bool(r.can_manage_schema),
+                can_view_trips_readonly=bool(getattr(r, "can_view_trips_readonly", False)),
+                is_system=False,
+            )
+            db.add(override)
+            await db.flush()
+            r = override
     if r.tenant_id != GLOBAL_ROLE_TENANT_ID and r.tenant_id != actor.tenant_id and actor.role_code != "super_admin":
         raise HTTPException(status_code=403, detail="Başqa şirkətin rolunu redaktə etmək qadağandır.")
     _items, assignable_ids = await _get_assignable_services_for_actor(db, actor, actor_role, actor_sess)
