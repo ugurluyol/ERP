@@ -845,29 +845,80 @@ export default function UYolErpPlatformApp() {
   }, [navStorageSuffix]);
 
   const flatNavItems = useMemo(() => {
+    const workGroupColors: Record<string, string> = {
+      logistics: "#DDF32C",
+      finance: "#34D399",
+      hr: "#FBBF24",
+      legal: "#FB7185",
+      crm: "#FB923C",
+      webpage: "#22D3EE",
+      comms_docs: "#38BDF8",
+    };
+
     const items: Array<{
       key: string;
       area: AreaId;
       tab: string;
       label: string;
       icon: React.ComponentType<{ className?: string }>;
+      defaultGroup: { id: string; name: string; color: string };
     }> = [];
+
     if (canShowAdmin) {
       for (const t of adminTabs) {
-        items.push({ key: `admin:${t.id}`, area: "admin", tab: t.id, label: t.label, icon: t.icon });
+        items.push({
+          key: `admin:${t.id}`,
+          area: "admin",
+          tab: t.id,
+          label: t.label,
+          icon: t.icon,
+          defaultGroup: { id: "def_admin", name: "Admin", color: "#DDF32C" },
+        });
       }
     }
     for (const t of emailTabs) {
-      items.push({ key: `email:${t.id}`, area: "email", tab: t.id, label: t.label, icon: t.icon });
+      items.push({
+        key: `email:${t.id}`,
+        area: "email",
+        tab: t.id,
+        label: t.label,
+        icon: t.icon,
+        defaultGroup: { id: "def_email", name: "E-poçt", color: "#38BDF8" },
+      });
     }
     for (const t of tasksTabs) {
-      items.push({ key: `tasks:${t.id}`, area: "tasks", tab: t.id, label: t.label, icon: t.icon });
+      items.push({
+        key: `tasks:${t.id}`,
+        area: "tasks",
+        tab: t.id,
+        label: t.label,
+        icon: t.icon,
+        defaultGroup: { id: "def_tasks", name: "Tapşırıqlar & Çat", color: "#A78BFA" },
+      });
     }
     for (const tp of visibleTaskPages) {
-      items.push({ key: `work:${tp.id}`, area: "work", tab: tp.id, label: tp.label, icon: tp.icon });
+      items.push({
+        key: `work:${tp.id}`,
+        area: "work",
+        tab: tp.id,
+        label: tp.label,
+        icon: tp.icon,
+        defaultGroup: {
+          id: `def_${tp.group}`,
+          name: tp.groupLabel,
+          color: workGroupColors[tp.group] || "#DDF32C",
+        },
+      });
     }
     for (const t of analyticsTabs) {
-      items.push({ key: `analytics:${t.id}`, area: "analytics", tab: t.id, label: t.label, icon: t.icon });
+      items.push({
+        key: `analytics:${t.id}`,
+        area: "analytics",
+        tab: t.id,
+        label: t.label,
+        icon: t.icon,
+        defaultGroup: { id: "def_analytics", name: "Statistika", color: "#A78BFA" },
+      });
     }
     return items;
   }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, analyticsTabs]);

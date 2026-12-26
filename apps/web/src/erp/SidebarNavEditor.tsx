@@ -23,6 +23,11 @@ export interface FlatNavItem {
   tab: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  defaultGroup?: {
+    id: string;
+    name: string;
+    color: string;
+  };
 }
 
 export type NavLayoutNode =
@@ -47,11 +52,63 @@ function uid(prefix: string) {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/** Builds a clean default collapsible colored-group layout grouped by service/domain. */
+export function buildDefaultGroupedLayout(
+  items: FlatNavItem[],
+  activeArea?: string,
+  activeTab?: string
+): NavLayoutNode[] {
+  const nodes: NavLayoutNode[] = [];
+  const groupMap = new Map<string, Extract<NavLayoutNode, { type: "group" }>>();
+
+  for (const it of items) {
+    if (!it.defaultGroup) {
+      nodes.push({ type: "link", key: it.key });
+      continue;
+    }
+    let grp = groupMap.get(it.defaultGroup.id);
+    if (!grp) {
+      grp = {
+        type: "group",
+        id: it.defaultGroup.id,
+        name: it.defaultGroup.name,
+        color: it.defaultGroup.color,
+        collapsed: true,
+        items: [],
+      };
+      groupMap.set(it.defaultGroup.id, grp);
+      nodes.push(grp);
+    }
+    grp.items.push(it.key);
+    if (activeArea && activeTab && it.area === activeArea && it.tab === activeTab) {
+      grp.collapsed = false;
+    }
+  }
+
+  // If no group was opened by active page (or only <=3 groups total), expand the first group(s) nicely
+  const grpNodes = nodes.filter((n): n is Extract<NavLayoutNode, { type: "group" }> => n.type === "group");
+  if (grpNodes.length <= 3) {
+    for (const g of grpNodes) g.collapsed = false;
+  } else if (grpNodes.every((g) => g.collapsed) && grpNodes.length > 0) {
+    grpNodes[0].collapsed = false;
+  }
+  return nodes;
+}
+
 /** Keeps saved layout synced with current permission-filtered flatNavItems (never loses new links, strips revoked ones). */
-export function reconcileNavLayout(raw: NavLayoutNode[], items: FlatNavItem[]): NavLayoutNode[] {
+export function reconcileNavLayout(
+  raw: NavLayoutNode[],
+  items: FlatNavItem[],
+  activeArea?: string,
+  activeTab?: string
+): NavLayoutNode[] {
+  if (!raw || raw.length === 0) {
+    return buildDefaultGroupedLayout(items, activeArea, activeTab);
+  }
   const validKeys = new Set(items.map((i) => i.key));
   const seen = new Set<string>();
   const out: NavLayoutNode[] = [];
+  const existingGroups = new Map<string, Extract<NavLayoutNode, { type: "group" }>>();
 
   for (const node of raw) {
     if (!node || typeof node !== "object") continue;
@@ -75,22 +132,29 @@ export function reconcileNavLayout(raw: NavLayoutNode[], items: FlatNavItem[]): 
           cleanItems.push(k);
         }
       }
-      out.push({
+      const gNode: Extract<NavLayoutNode, { type: "group" }> = {
         type: "group",
         id: node.id || uid("grp"),
         name: node.name || "Qrup",
         color: node.color || "#DDF32C",
         collapsed: Boolean(node.collapsed),
         items: cleanItems,
-      });
+      };
+      existingGroups.set(gNode.id, gNode);
+      out.push(gNode);
     }
   }
 
-  // Append any newly available links at the end
+  // Append any newly granted links into their matching default group (if still present) or at the end
   for (const it of items) {
     if (!seen.has(it.key)) {
       seen.add(it.key);
-      out.push({ type: "link", key: it.key });
+      const targetGrp = it.defaultGroup ? existingGroups.get(it.defaultGroup.id) : undefined;
+      if (targetGrp) {
+        targetGrp.items.push(it.key);
+      } else {
+        out.push({ type: "link", key: it.key });
+      }
     }
   }
   return out;
@@ -121,6 +185,7 @@ export function SidebarNavEditor({
   onResetExtra?: () => void;
   onNotify: (msg: string) => void;
 }) {
+  const storageKeyV3 = `uyol_nav_layout_v3_${storageKeySuffix}`;
   const storageKeyV2 = `uyol_nav_layout_v2_${storageKeySuffix}`;
   const storageKeyV1 = `uyol_nav_order_v1_${storageKeySuffix}`;
   const hiddenStorageKey = `uyol_nav_hidden_v1_${storageKeySuffix}`;
@@ -151,33 +216,33 @@ export function SidebarNavEditor({
       } else {
         setHiddenKeys([]);
       }
+      const v3 = window.localStorage.getItem(storageKeyV3);
+      if (v3) {
+        const parsed = JSON.parse(v3);
+        if (Array.isArray(parsed)) {
+          setRawLayout(parsed);
+          setLoadedKey(storageKeyV3);
+          return;
+        }
+      }
+      // Preserve v2 ONLY if user explicitly created custom groups or dividers; otherwise start with clean default grouped layout
       const v2 = window.localStorage.getItem(storageKeyV2);
       if (v2) {
         const parsed = JSON.parse(v2);
-        if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed) && parsed.some((n: any) => n?.type === "group" || n?.type === "divider")) {
           setRawLayout(parsed);
-          setLoadedKey(storageKeyV2);
-          return;
-        }
-      }
-      // Graceful migration from v1 flat order if present
-      const v1 = window.localStorage.getItem(storageKeyV1);
-      if (v1) {
-        const parsed = JSON.parse(v1);
-        if (Array.isArray(parsed)) {
-          setRawLayout(parsed.map((k: any) => ({ type: "link" as const, key: String(k) })));
-          setLoadedKey(storageKeyV2);
+          setLoadedKey(storageKeyV3);
           return;
         }
       }
       setRawLayout([]);
-      setLoadedKey(storageKeyV2);
+      setLoadedKey(storageKeyV3);
     } catch {
       setRawLayout([]);
       setHiddenKeys([]);
-      setLoadedKey(storageKeyV2);
+      setLoadedKey(storageKeyV3);
     }
-  }, [storageKeyV2, storageKeyV1, hiddenStorageKey]);
+  }, [storageKeyV3, storageKeyV2, storageKeyV1, hiddenStorageKey]);
 
   const hiddenSet = useMemo(() => new Set(hiddenKeys), [hiddenKeys]);
 
@@ -217,7 +282,10 @@ export function SidebarNavEditor({
     return m;
   }, [flatNavItems]);
 
-  const layout = useMemo(() => reconcileNavLayout(rawLayout, flatNavItems), [rawLayout, flatNavItems]);
+  const layout = useMemo(
+    () => reconcileNavLayout(rawLayout, flatNavItems, activeArea, activeTab),
+    [rawLayout, flatNavItems, activeArea, activeTab]
+  );
 
   const groups = useMemo(
     () => layout.filter((n): n is Extract<NavLayoutNode, { type: "group" }> => n.type === "group"),
@@ -229,13 +297,13 @@ export function SidebarNavEditor({
       setRawLayout(next);
       try {
         if (typeof window !== "undefined") {
-          window.localStorage.setItem(storageKeyV2, JSON.stringify(next));
+          window.localStorage.setItem(storageKeyV3, JSON.stringify(next));
         }
       } catch {
         // ignore storage quota errors
       }
     },
-    [storageKeyV2]
+    [storageKeyV3]
   );
 
   // --- Actions ---
@@ -444,6 +512,7 @@ export function SidebarNavEditor({
     setShowNewGroup(false);
     setColorEditGroupId(null);
     try {
+      window.localStorage.removeItem(storageKeyV3);
       window.localStorage.removeItem(storageKeyV2);
       window.localStorage.removeItem(storageKeyV1);
       window.localStorage.removeItem(hiddenStorageKey);
