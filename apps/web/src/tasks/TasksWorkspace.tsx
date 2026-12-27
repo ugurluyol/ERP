@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { DynamicDataTable } from "@/components/data-grid/DynamicDataTable";
+import { usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 const PRIORITY_STYLES: Record<string, { label: string; bg: string; color: string }> = {
   urgent: { label: "Təcili", bg: "#9B1C1C", color: "#FFFFFF" },
@@ -40,8 +41,18 @@ const STATUS_LABELS: Record<string, string> = {
   done: "Tamamlandı",
 };
 
-export function TasksWorkspace({ onNotify }: { onNotify: (msg: string) => void }) {
-  const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban");
+export function TasksWorkspace({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const [viewMode, setViewMode] = useState<"kanban" | "table">(effectiveSection === "table" ? "table" : "kanban");
+  const activeViewMode: "kanban" | "table" =
+    effectiveSection === "operations" ? "kanban" : effectiveSection === "table" ? "table" : viewMode;
   const [tasks, setTasks] = useState<any[]>([]);
   const [meta, setMeta] = useState<{ kanban_columns: any[]; categories: string[]; templates: any[]; members?: any[] }>({
     kanban_columns: [
@@ -243,24 +254,26 @@ export function TasksWorkspace({ onNotify }: { onNotify: (msg: string) => void }
       {/* Toolbar: View Switcher + Search + Filters + CTA */}
       <div className="uyol-card p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-1 rounded-[10px] bg-[#F2F2F7] border border-[#E6E6E6]">
-            <button
-              onClick={() => setViewMode("kanban")}
-              className={`px-3 py-1.5 rounded-[8px] text-[12px] inline-flex items-center gap-1.5 cursor-pointer ${
-                viewMode === "kanban" ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold" : "text-[#3A3A3A]"
-              }`}
-            >
-              <Kanban className="w-3.5 h-3.5" /> Kanban Lövhəsi
-            </button>
-            <button
-              onClick={() => setViewMode("table")}
-              className={`px-3 py-1.5 rounded-[8px] text-[12px] inline-flex items-center gap-1.5 cursor-pointer ${
-                viewMode === "table" ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold" : "text-[#3A3A3A]"
-              }`}
-            >
-              <Table2 className="w-3.5 h-3.5" /> Cədvəl &amp; Excel
-            </button>
-          </div>
+          {effectiveSection === "all" && (
+            <div className="inline-flex p-1 rounded-[10px] bg-[#F2F2F7] border border-[#E6E6E6]">
+              <button
+                onClick={() => setViewMode("kanban")}
+                className={`px-3 py-1.5 rounded-[8px] text-[12px] inline-flex items-center gap-1.5 cursor-pointer ${
+                  activeViewMode === "kanban" ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold" : "text-[#3A3A3A]"
+                }`}
+              >
+                <Kanban className="w-3.5 h-3.5" /> Kanban Lövhəsi
+              </button>
+              <button
+                onClick={() => setViewMode("table")}
+                className={`px-3 py-1.5 rounded-[8px] text-[12px] inline-flex items-center gap-1.5 cursor-pointer ${
+                  activeViewMode === "table" ? "bg-[#1E1E1E] text-[#DDF32C] font-semibold" : "text-[#3A3A3A]"
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" /> Cədvəl &amp; Excel
+              </button>
+            </div>
+          )}
 
           <div className="relative">
             <Search className="w-4 h-4 text-[#3A3A3A] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -320,7 +333,7 @@ export function TasksWorkspace({ onNotify }: { onNotify: (msg: string) => void }
       </div>
 
       {/* ===== VIEW 1: INTERACTIVE DRAG-AND-DROP KANBAN BOARD ===== */}
-      {viewMode === "kanban" && (
+      {activeViewMode === "kanban" && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 items-start">
           {meta.kanban_columns.map((col, colIdx) => {
             const colTasks = filtered.filter((t) => t.status === col.key);
@@ -478,7 +491,7 @@ export function TasksWorkspace({ onNotify }: { onNotify: (msg: string) => void }
       )}
 
       {/* ===== VIEW 2: TABLE VIEW (Dynamic Custom Columns + Excel Import/Export!) ===== */}
-      {viewMode === "table" && (
+      {activeViewMode === "table" && (
         <DynamicDataTable
           entityType="tasks_items"
           columnSchemaPrefix="/api/v1/tasks/columns"

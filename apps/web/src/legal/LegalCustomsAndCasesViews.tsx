@@ -20,6 +20,7 @@ import {
   useDynamicColumns,
   useTargetFormDynamicColumns,
 } from "@/components/data-grid/UniversalDynamicColumns";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 function fmtAzn(v: string | number | undefined) {
   return `${Number(v ?? 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
@@ -28,7 +29,17 @@ function fmtAzn(v: string | number | undefined) {
 // ============================================================================
 // SCREEN 4: Gömrük Bəyannamələri (DGK IM-40 / EX-10 / TR-80 & XİF MN)
 // ============================================================================
-export function LegalCustomsView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function LegalCustomsView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const customsSchema = useDynamicColumns("legal", "legal_customs");
   const customsDynamic = useTargetFormDynamicColumns("legal", "legal_customs_create");
   const [decls, setDecls] = useState<any[]>([]);
@@ -93,29 +104,85 @@ export function LegalCustomsView({ onNotify }: { onNotify: (msg: string) => void
 
   return (
     <div className="space-y-4">
-      <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-[15px] font-semibold text-[#1E1E1E]">AR DGK Gömrük Bəyannamələri (IM-40 / EX-10 / TR-80)</h3>
-          <p className="text-[11.5px] text-[#3A3A3A]">XİF MN (HS) kodları, Yaşıl/Sarı/Qırmızı dəhliz nəzarəti və avtomatik rüsum + 18% gömrük ƏDV hesablaması.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <select value={regimeFilter} onChange={(e) => setRegimeFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
-            <option value="">Bütün rejimlər</option>
-            <option value="IM-40">IM-40 (İdxal)</option>
-            <option value="EX-10">EX-10 (İxrac)</option>
-            <option value="TR-80">TR-80 (Tranzit)</option>
-          </select>
-          <button onClick={() => downloadApiFile("/api/v1/legal/customs/export")} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
-          </button>
-          <SchemaManageButton schema={customsSchema} tableTitle="Gömrük Bəyannamələri (DGK)" />
-          <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
-            <Plus className="w-3.5 h-3.5" /> Yeni Bəyannamə
-          </button>
-        </div>
-      </div>
+      {!isTableOnly && (
+        <>
+          <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[15px] font-semibold text-[#1E1E1E]">AR DGK Gömrük Bəyannamələri (IM-40 / EX-10 / TR-80)</h3>
+              <p className="text-[11.5px] text-[#3A3A3A]">XİF MN (HS) kodları, Yaşıl/Sarı/Qırmızı dəhliz nəzarəti və avtomatik rüsum + 18% gömrük ƏDV hesablaması.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {!isOpsOnly && (
+                <select value={regimeFilter} onChange={(e) => setRegimeFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                  <option value="">Bütün rejimlər</option>
+                  <option value="IM-40">IM-40 (İdxal)</option>
+                  <option value="EX-10">EX-10 (İxrac)</option>
+                  <option value="TR-80">TR-80 (Tranzit)</option>
+                </select>
+              )}
+              <button onClick={() => downloadApiFile("/api/v1/legal/customs/export")} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+              </button>
+              {!isOpsOnly && <SchemaManageButton schema={customsSchema} tableTitle="Gömrük Bəyannamələri (DGK)" />}
+              <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
+                <Plus className="w-3.5 h-3.5" /> Yeni Bəyannamə
+              </button>
+            </div>
+          </div>
 
+          {isOpsOnly && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Ümumi Bəyannamə</div>
+                  <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">{decls.length}</div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Buraxılıb</div>
+                  <div className="text-[22px] font-extrabold text-emerald-700 mt-1">
+                    {decls.filter((d) => d.status === "released").length}
+                  </div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Qırmızı Xətt</div>
+                  <div className="text-[22px] font-extrabold text-red-600 mt-1">
+                    {decls.filter((d) => d.corridor_lane === "red").length}
+                  </div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Cəmi Rüsum / ƏDV</div>
+                  <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">
+                    {fmtAzn(decls.reduce((s, d) => s + Number(d.total_payable_azn || 0), 0))}
+                  </div>
+                </div>
+              </div>
+              <SplitTableRedirectCard
+                title="Gömrük (DGK) Bəyannamələri Cədvəli"
+                count={decls.length}
+                tableId="customs"
+                description="Bəyannamələrin siyahısı, rejim filtri, buraxılış təsdiqi və xüsusi sütunlar «Cədvəl hissəsi»-ndədir."
+              />
+            </>
+          )}
+        </>
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
+        {isTableOnly && (
+          <div className="px-4 py-3 border-b border-[#E6E6E6] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[13.5px] text-[#1E1E1E]">Gömrük Bəyannamələri ({decls.length})</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={regimeFilter} onChange={(e) => setRegimeFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                <option value="">Bütün rejimlər</option>
+                <option value="IM-40">IM-40 (İdxal)</option>
+                <option value="EX-10">EX-10 (İxrac)</option>
+                <option value="TR-80">TR-80 (Tranzit)</option>
+              </select>
+              <SchemaManageButton schema={customsSchema} tableTitle="Gömrük Bəyannamələri (DGK)" />
+            </div>
+          </div>
+        )}
         <table className="w-full text-left text-[12px]">
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
             <tr>
@@ -168,6 +235,7 @@ export function LegalCustomsView({ onNotify }: { onNotify: (msg: string) => void
           </tbody>
         </table>
       </div>
+      )}
 
       {showCreate && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
@@ -299,7 +367,17 @@ export function LegalCommercialContractsView({ onNotify }: { onNotify: (msg: str
 // ============================================================================
 // SCREEN 6: Yük İddiaları & Reklamasiyalar (CMR Claims)
 // ============================================================================
-export function LegalClaimsView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function LegalClaimsView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const claimsSchema = useDynamicColumns("legal", "legal_claims");
   const [claims, setClaims] = useState<any[]>([]);
   const [cp, setCp] = useState("");
@@ -336,6 +414,7 @@ export function LegalClaimsView({ onNotify }: { onNotify: (msg: string) => void 
 
   return (
     <div className="space-y-4">
+      {!isTableOnly && (
       <form onSubmit={handleAdd} className="uyol-card p-4 grid grid-cols-1 sm:grid-cols-6 gap-2 text-[12px]">
         <input value={cp} onChange={(e) => setCp(e.target.value)} placeholder="Kontragent / Daşıyıcı" className="uyol-input px-3 py-2" required />
         <input value={ship} onChange={(e) => setShip(e.target.value)} placeholder="Daşıma kodu" className="uyol-input px-3 py-2" />
@@ -343,7 +422,18 @@ export function LegalClaimsView({ onNotify }: { onNotify: (msg: string) => void 
         <input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Hadisə təsviri (zədə, temperatur...)" className="uyol-input px-3 py-2 sm:col-span-2" required />
         <button type="submit" className="uyol-btn-primary py-2 cursor-pointer">+ İddia Aç</button>
       </form>
+      )}
 
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="CMR Yük İddiaları & Reklamasiyalar Cədvəli"
+          count={claims.length}
+          tableId="legal_claims"
+          description="Bütün CMR iddia işləri, sığorta ödənişləri və mərhələ bağlanması «Cədvəllər hissəsi»-ndədir."
+        />
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-2.5 border-b border-[#E6E6E6] flex items-center justify-between">
           <span className="text-[13px] font-semibold text-[#1E1E1E]">Yük İddiaları &amp; Reklamasiyalar ({claims.length})</span>
@@ -388,6 +478,7 @@ export function LegalClaimsView({ onNotify }: { onNotify: (msg: string) => void 
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

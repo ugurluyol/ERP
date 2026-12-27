@@ -485,12 +485,6 @@ export function DocumentsVaultView({
 
         <div className="flex flex-wrap items-center gap-2">
           <ErpLinkButton
-            target={{ area: "tables", tab: "trips" }}
-            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-          >
-            Reyslər Cədvəli
-          </ErpLinkButton>
-          <ErpLinkButton
             target={{ area: "work", tab: "legal_contracts" }}
             className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
           >

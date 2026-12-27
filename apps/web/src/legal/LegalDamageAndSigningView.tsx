@@ -317,44 +317,37 @@ export function LegalDamageAndSigningView({ onNotify }: Props) {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-[#E5E7EB] text-[#6B7280]">
-                  <th className="text-left p-2">Bəyannamə №</th>
-                  <th className="text-left p-2">Müştəri</th>
-                  <th className="text-left p-2">Növ</th>
-                  <th className="text-right p-2">Xidmət Haqqı</th>
-                  <th className="text-right p-2">Xərc</th>
-                  <th className="text-right p-2">Xalis Mənfəət</th>
-                  <th className="text-right p-2">Əməliyyat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(brokerage.declarations || []).map((d: any) => (
-                  <tr key={d.id} className="border-b border-[#E5E7EB] last:border-0">
-                    <td className="p-2 font-bold">{d.declaration_number} ({d.regime})</td>
-                    <td className="p-2">{d.customer_name}</td>
-                    <td className="p-2">{d.is_standalone_brokerage ? "Müstəqil broker xidməti" : "Reys daxili"}</td>
-                    <td className="p-2 text-right">{d.service_fee_azn} AZN</td>
-                    <td className="p-2 text-right">{d.service_cost_azn} AZN</td>
-                    <td className="p-2 text-right font-extrabold text-emerald-700">{d.service_profit_azn} AZN</td>
-                    <td className="p-2 text-right">
-                      <button
-                        onClick={() => {
-                          setEditDeclId(d.id);
-                          setFeeDraft(String(d.service_fee_azn || 200));
-                          setCostDraft(String(d.service_cost_azn || 40));
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-[#1E1E1E] text-[#DDF32C] font-bold"
-                      >
-                        Gəlir yaz
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="space-y-2">
+            {(brokerage.declarations || []).map((d: any) => (
+              <div
+                key={d.id}
+                className="p-3 rounded-xl border border-[#E5E7EB] bg-white flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-[#1E1E1E]">
+                    {d.declaration_number} ({d.regime}) · {d.customer_name}
+                  </div>
+                  <div className="text-[11px] text-[#6B7280]">
+                    {d.is_standalone_brokerage ? "Müstəqil broker xidməti" : "Reys daxili"}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <span>Haqq: <b>{d.service_fee_azn} AZN</b></span>
+                  <span>Xərc: <b>{d.service_cost_azn} AZN</b></span>
+                  <span className="font-extrabold text-emerald-700">Mənfəət: {d.service_profit_azn} AZN</span>
+                  <button
+                    onClick={() => {
+                      setEditDeclId(d.id);
+                      setFeeDraft(String(d.service_fee_azn || 200));
+                      setCostDraft(String(d.service_cost_azn || 40));
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#1E1E1E] text-[#DDF32C] font-bold cursor-pointer"
+                  >
+                    Gəlir yaz
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
 
           {editDeclId && (

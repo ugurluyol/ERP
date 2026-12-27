@@ -8,11 +8,13 @@ import { WebPageDashboardView } from "./WebPageDashboardView";
 import { WebPageTemplatesView } from "./WebPageTemplatesView";
 import { WebPageDesignStudio } from "./WebPageDesignStudio";
 import { WebPageAiImportView } from "./WebPageAiImportView";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 interface Props {
   activeTab: string;
   onSelectTab: (tab: string) => void;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
 }
 
 const LEAD_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
@@ -22,7 +24,9 @@ const LEAD_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   archived: { label: "Arxiv", cls: "bg-gray-100 text-gray-600" },
 };
 
-export function WebPageWorkspace({ activeTab, onSelectTab, onNotify }: Props) {
+export function WebPageWorkspace({ activeTab, onSelectTab, onNotify, sectionMode }: Props) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
   const [catalog, setCatalog] = useState<{ templates: any[]; theme_presets: any[]; block_blueprints: any[] }>({
     templates: [],
     theme_presets: [],
@@ -257,6 +261,60 @@ export function WebPageWorkspace({ activeTab, onSelectTab, onNotify }: Props) {
   }
 
   // TAB 5: INCOMING LEADS
+  const newLeadsCount = leads.filter((l) => l.status === "new").length;
+  const contactedCount = leads.filter((l) => l.status === "contacted").length;
+  const convertedCount = leads.filter((l) => l.status === "converted").length;
+
+  if (effectiveSection === "operations") {
+    return (
+      <div className="space-y-4">
+        <div className="uyol-card p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-[16px] font-bold text-[#1E1E1E] inline-flex items-center gap-2">
+              <Inbox className="w-4.5 h-4.5" /> Gələn Müraciətlər — Xülasə ({leads.length})
+            </h3>
+            <p className="text-[12px] text-[#555555]">
+              Dərc etdiyiniz Landing Page-lərdən gələn bütün qiymət və əlaqə sorğularının icmalı.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectTab("sites")}
+            className="uyol-btn-primary px-4 py-2 text-[12px] font-semibold cursor-pointer"
+          >
+            Səhifələrim &amp; Şablonlar
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="uyol-card p-4">
+            <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Ümumi Müraciət</div>
+            <div className="text-[24px] font-extrabold text-[#1E1E1E] mt-1">{leads.length}</div>
+          </div>
+          <div className="uyol-card p-4">
+            <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Yeni</div>
+            <div className="text-[24px] font-extrabold text-[#1E1E1E] mt-1">{newLeadsCount}</div>
+          </div>
+          <div className="uyol-card p-4">
+            <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Əlaqə saxlanılıb</div>
+            <div className="text-[24px] font-extrabold text-blue-700 mt-1">{contactedCount}</div>
+          </div>
+          <div className="uyol-card p-4">
+            <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Müştəriyə çevrilib</div>
+            <div className="text-[24px] font-extrabold text-emerald-700 mt-1">{convertedCount}</div>
+          </div>
+        </div>
+
+        <SplitTableRedirectCard
+          title="Sayt Müraciətləri Cədvəli"
+          count={leads.length}
+          tableId="leads"
+          description="Müraciətlərin tam siyahısı, status dəyişikliyi və CSV ixracı «Cədvəl hissəsi»-ndə yerləşir."
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="uyol-card p-5 flex flex-wrap items-center justify-between gap-3">

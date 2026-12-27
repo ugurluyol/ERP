@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { HR_API_BASE, apiFetch, downloadApiFile } from "@/lib/api";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 function fmtAzn(v: string | number | undefined) {
   return `${Number(v ?? 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
@@ -44,11 +45,16 @@ export function HrDocumentVaultPanel({
   preselectedEmployeeId = "",
   onChanged,
   onNotify,
+  sectionMode,
 }: {
   preselectedEmployeeId?: string;
   onChanged?: () => void;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
   const hrDocSchema = useDynamicColumns("hr", "hr_documents");
   const [docsData, setDocsData] = useState<any>(null);
   const [employees, setEmployees] = useState<any[]>([]);
@@ -159,6 +165,16 @@ export function HrDocumentVaultPanel({
         </div>
       </div>
 
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Sürücü Sənədləri & Viza Cədvəli"
+          count={docsData?.total ?? 0}
+          tableId="hr_driver_docs"
+          description="Bütün sürücü sənəd skanları, bitmə tarixləri və baxış/endirmə əməliyyatları «Cədvəllər hissəsi»-ndədir."
+        />
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
         <table className="w-full text-left text-[12px]">
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
@@ -227,6 +243,7 @@ export function HrDocumentVaultPanel({
           </tbody>
         </table>
       </div>
+      )}
 
       {showUpload && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
@@ -297,7 +314,16 @@ export function HrDocumentVaultPanel({
 // ============================================================================
 // SCREEN: HR MÜQAVİLƏLƏR BÖLMƏSİ (Contracts)
 // ============================================================================
-export function HrContractsView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function HrContractsView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
   const contractSchema = useDynamicColumns("hr", "hr_contracts");
   const [data, setData] = useState<any>(null);
   const [employees, setEmployees] = useState<any[]>([]);
@@ -464,7 +490,17 @@ export function HrContractsView({ onNotify }: { onNotify: (msg: string) => void 
         </div>
       </div>
 
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Əmək Müqavilələri Cədvəli"
+          count={(data?.contracts || []).length}
+          tableId="hr_contracts"
+          description="Əmək müqavilələrinin siyahısı, skan yükləmə, aktivləşdirmə və xitam əməliyyatları «Cədvəllər hissəsi»-ndədir."
+        />
+      )}
+
       {/* Contracts Table */}
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
         <table className="w-full text-left text-[12px]">
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
@@ -550,6 +586,7 @@ export function HrContractsView({ onNotify }: { onNotify: (msg: string) => void 
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Create Contract Modal */}
       {showCreate && (

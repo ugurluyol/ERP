@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 function fmtAzn(v: string | number | undefined) {
   return `${Number(v ?? 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
@@ -278,7 +279,17 @@ export function CrmSocialCampaignsView({ onNotify }: { onNotify: (msg: string) =
 // ============================================================================
 // SCREEN 7: Satış Aktivlikləri, Zənglər & Müştəri Şikayətləri (SLA)
 // ============================================================================
-export function CrmActivitiesView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function CrmActivitiesView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const actSchema = useDynamicColumns("crm", "crm_activities");
   const [items, setItems] = useState<any[]>([]);
   const [kind, setKind] = useState<"activity" | "ticket">("activity");
@@ -322,6 +333,7 @@ export function CrmActivitiesView({ onNotify }: { onNotify: (msg: string) => voi
 
   return (
     <div className="space-y-4">
+      {!isTableOnly && (
       <form onSubmit={handleAdd} className="uyol-card p-4 grid grid-cols-1 sm:grid-cols-6 gap-2 text-[12px]">
         <select value={kind} onChange={(e) => setKind(e.target.value as any)} className="uyol-input px-2.5 py-2">
           <option value="activity">Satış Aktivliyi</option>
@@ -337,7 +349,18 @@ export function CrmActivitiesView({ onNotify }: { onNotify: (msg: string) => voi
         <input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Müştəri" className="uyol-input px-2.5 py-2" />
         <button type="submit" className="uyol-btn-primary py-2 cursor-pointer">+ Əlavə Et</button>
       </form>
+      )}
 
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Satış Aktivlikləri & SLA Cədvəli"
+          count={items.length}
+          tableId="crm_activities"
+          description="Bütün aktivliklər, müştəri şikayətləri və tamamlama düymələri «Cədvəllər hissəsi»-ndədir."
+        />
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-2.5 border-b border-[#E6E6E6] flex items-center justify-between">
           <span className="text-[13px] font-semibold text-[#1E1E1E]">Aktivliklər &amp; SLA Sorğuları ({items.length})</span>
@@ -383,6 +406,7 @@ export function CrmActivitiesView({ onNotify }: { onNotify: (msg: string) => voi
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

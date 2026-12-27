@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { apiFetch, downloadApiFile } from "@/lib/api";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 import { HrPayrollExtendedPanel } from "./HrPayrollExtendedPanel";
 import {
   DynamicTargetInputs,
@@ -36,10 +37,20 @@ function fmtAzn(v: string | number | undefined) {
 
 type SalarySubTab = "sheet" | "settlements" | "profiles" | "calculator";
 
-export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string) => void }) {
+export function SalaryManagementWorkspace({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const paySchema = useDynamicColumns("hr", "hr_payroll");
   const payDynamic = useTargetFormDynamicColumns("hr", "hr_payroll_create");
-  const [subTab, setSubTab] = useState<SalarySubTab>("sheet");
+  const [subTab, setSubTab] = useState<SalarySubTab>(isOpsOnly ? "calculator" : "sheet");
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
 
   const [payrollData, setPayrollData] = useState<any>(null);
@@ -237,6 +248,7 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
   return (
     <div className="space-y-5">
       {/* Dark Brand Hero Header */}
+      {!isTableOnly && (
       <div className="rounded-[16px] bg-[#1E1E1E] text-[#F2F2F2] p-5 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
@@ -272,12 +284,6 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
               <Download className="w-3.5 h-3.5" /> Excel
             </button>
             <ErpLinkButton
-              target={{ area: "tables", tab: "payroll" }}
-              className="px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-            >
-              Maaşlar Cədvəli
-            </ErpLinkButton>
-            <ErpLinkButton
               target={{ area: "work", tab: "fin_treasury", slide: "treasury" }}
               className="px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-[#DDF32C] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
             >
@@ -310,17 +316,32 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
           </div>
         </div>
       </div>
+      )}
 
       {/* Sub-Navigation */}
+      {isOpsOnly ? (
+        <SplitTableRedirectCard
+          title={`Aylıq Maaş Cədvəli, Ştat Dərəcələri & Sürücü Hesablaşmaları (${period})`}
+          count={records.length}
+          tableId="payroll"
+          description="Bütün maaş cədvəlləri, təsdiqləmə, ödəniş statusları, IBAN/maaş redaktəsi və sürücü reys payları «Cədvəl hissəsi»-ndədir."
+        />
+      ) : (
       <div className="uyol-card p-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {(
-            [
-              { id: "sheet", label: `Aylıq Maaş Cədvəli (${records.length})`, icon: CreditCard },
-              { id: "settlements", label: "Sürücü Reys, Menecer Payı & Hissə-Hissə", icon: Truck },
-              { id: "profiles", label: `Ştat & Maaş Dərəcələri (${employees.length})`, icon: Users },
-              { id: "calculator", label: "AR Maaş & Vergi Kalkulyatoru", icon: Calculator },
-            ] as const
+            isTableOnly
+              ? [
+                  { id: "sheet", label: `Aylıq Maaş Cədvəli (${records.length})`, icon: CreditCard },
+                  { id: "settlements", label: "Sürücü Reys, Menecer Payı & Hissə-Hissə", icon: Truck },
+                  { id: "profiles", label: `Ştat & Maaş Dərəcələri (${employees.length})`, icon: Users },
+                ]
+              : [
+                  { id: "sheet", label: `Aylıq Maaş Cədvəli (${records.length})`, icon: CreditCard },
+                  { id: "settlements", label: "Sürücü Reys, Menecer Payı & Hissə-Hissə", icon: Truck },
+                  { id: "profiles", label: `Ştat & Maaş Dərəcələri (${employees.length})`, icon: Users },
+                  { id: "calculator", label: "AR Maaş & Vergi Kalkulyatoru", icon: Calculator },
+                ]
           ).map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -328,7 +349,7 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setSubTab(t.id)}
+                onClick={() => setSubTab(t.id as SalarySubTab)}
                 className={`px-3.5 py-2 rounded-[9px] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   active ? "bg-[#1E1E1E] text-[#DDF32C]" : "text-[#333333] hover:bg-[#F2F2F7]"
                 }`}
@@ -360,9 +381,10 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
           </div>
         )}
       </div>
+      )}
 
       {/* TAB 1: Monthly Salary Sheet */}
-      {subTab === "sheet" && (
+      {!isOpsOnly && subTab === "sheet" && (
         <div className="uyol-card overflow-x-auto">
           {loading && records.length === 0 ? (
             <div className="p-8 text-center text-[13px] text-[#666666]">Maaş cədvəli yüklənir...</div>
@@ -457,10 +479,10 @@ export function SalaryManagementWorkspace({ onNotify }: { onNotify: (msg: string
       )}
 
       {/* TAB 2: Settlements (Driver Trip Fees, Manager Share & Partial Payments) */}
-      {subTab === "settlements" && <HrPayrollExtendedPanel onNotify={onNotify} />}
+      {!isOpsOnly && subTab === "settlements" && <HrPayrollExtendedPanel onNotify={onNotify} />}
 
       {/* TAB 3: Employee Salary Structure, Pay Models & Bank IBAN */}
-      {subTab === "profiles" && (
+      {!isOpsOnly && subTab === "profiles" && (
         <div className="uyol-card overflow-x-auto">
           <div className="px-4 py-3 border-b border-[#E6E6E6] flex flex-wrap items-center justify-between gap-2">
             <div>

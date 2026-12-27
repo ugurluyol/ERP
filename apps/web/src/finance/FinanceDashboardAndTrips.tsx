@@ -27,6 +27,7 @@ import {
 import { financeFetch } from "@/lib/api";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 export function fmtMoney(val: string | number | null | undefined, curr = "AZN") {
   const n = Number(val ?? 0);
@@ -289,10 +290,16 @@ export function FinanceDashboardView({
 export function FinanceTripPnlView({
   role,
   onNotify,
+  sectionMode,
 }: {
   role: string;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const tripSchema = useDynamicColumns("finance", "finance_trips");
   const [trips, setTrips] = useState<any[]>([]);
   const [threshold, setThreshold] = useState("12.00");
@@ -448,36 +455,94 @@ export function FinanceTripPnlView({
       {loading && trips.length === 0 && !err && (
         <div className="uyol-card p-6 text-center text-[12.5px]">Reys rentabelliyi yüklənir...</div>
       )}
-      <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Reys və Sifariş üzrə Rentabellik (Job Costing &amp; P&amp;L)</h3>
-          <p className="text-[11.5px] text-[#3A3A3A]">
-            Minimum marja həddi: <b>{Number(threshold).toFixed(1)}%</b> — aşağı düşən və ya zərərli reyslər avtomatik işarələnir.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setLowMarginOnly(!lowMarginOnly)}
-            className={`px-3 py-1.5 rounded-[10px] text-[12px] cursor-pointer ${
-              lowMarginOnly ? "bg-red-600 text-white font-medium" : "uyol-btn-secondary"
-            }`}
-          >
-            Yalnız Aşağı Marja / Zərər
-          </button>
-          <button onClick={handleSyncLogistics} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5 cursor-pointer">
-            <RefreshCw className="w-3.5 h-3.5" /> Lojistikadan Sinxronizasiya
-          </button>
-          <ErpLinkButton target={{ area: "work", tab: "road_trips" }}>Reyslər</ErpLinkButton>
-          <ErpLinkButton target={{ area: "work", tab: "log_expenses" }}>Əlavə Xərclər</ErpLinkButton>
-          <ErpLinkButton target={{ area: "work", tab: "fin_invoices" }}>Faktura Yaz</ErpLinkButton>
-          <SchemaManageButton schema={tripSchema} tableTitle="Reys Rentabelliyi (Trip P&L)" />
-          <button onClick={() => setShowNewTrip(true)} className="uyol-btn-primary px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
-            <Plus className="w-3.5 h-3.5" /> Yeni Reys Kartı
-          </button>
-        </div>
-      </div>
+      {!isTableOnly && (
+        <>
+          <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Reys və Sifariş üzrə Rentabellik (Job Costing &amp; P&amp;L)</h3>
+              <p className="text-[11.5px] text-[#3A3A3A]">
+                Minimum marja həddi: <b>{Number(threshold).toFixed(1)}%</b> — aşağı düşən və ya zərərli reyslər avtomatik işarələnir.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!isOpsOnly && (
+                <button
+                  onClick={() => setLowMarginOnly(!lowMarginOnly)}
+                  className={`px-3 py-1.5 rounded-[10px] text-[12px] cursor-pointer ${
+                    lowMarginOnly ? "bg-red-600 text-white font-medium" : "uyol-btn-secondary"
+                  }`}
+                >
+                  Yalnız Aşağı Marja / Zərər
+                </button>
+              )}
+              <button onClick={handleSyncLogistics} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5 cursor-pointer">
+                <RefreshCw className="w-3.5 h-3.5" /> Lojistikadan Sinxronizasiya
+              </button>
+              <ErpLinkButton target={{ area: "work", tab: "road_trips" }}>Reyslər</ErpLinkButton>
+              <ErpLinkButton target={{ area: "work", tab: "log_expenses" }}>Əlavə Xərclər</ErpLinkButton>
+              <ErpLinkButton target={{ area: "work", tab: "fin_invoices" }}>Faktura Yaz</ErpLinkButton>
+              {!isOpsOnly && <SchemaManageButton schema={tripSchema} tableTitle="Reys Rentabelliyi (Trip P&L)" />}
+              <button onClick={() => setShowNewTrip(true)} className="uyol-btn-primary px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
+                <Plus className="w-3.5 h-3.5" /> Yeni Reys Kartı
+              </button>
+            </div>
+          </div>
 
+          {isOpsOnly && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Ümumi Reys Sayı</div>
+                  <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">{trips.length}</div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Ümumi Gəlir</div>
+                  <div className="text-[22px] font-extrabold text-emerald-700 mt-1">
+                    {fmtMoney(trips.reduce((s, t) => s + Number(t.total_revenue_azn || 0), 0))}
+                  </div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Xalis Mənfəət</div>
+                  <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">
+                    {fmtMoney(trips.reduce((s, t) => s + Number(t.net_profit_azn || 0), 0))}
+                  </div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Aşağı Marja / Zərər</div>
+                  <div className="text-[22px] font-extrabold text-red-600 mt-1">
+                    {trips.filter((t) => t.low_margin_alert || t.is_loss).length}
+                  </div>
+                </div>
+              </div>
+              <SplitTableRedirectCard
+                title="Reys Rentabelliyi (P&L) Cədvəli"
+                count={trips.length}
+                tableId="fin_trips_tbl"
+                description="Bütün reyslərin gəlir/xərc detalları, aşağı marja filtri və P&L redaktəsi «Cədvəl hissəsi»-ndədir."
+              />
+            </>
+          )}
+        </>
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
+        {isTableOnly && (
+          <div className="px-4 py-3 border-b border-[#E6E6E6] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[13.5px] text-[#1E1E1E]">Reys Rentabelliyi (P&amp;L) Cədvəli ({trips.length})</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setLowMarginOnly(!lowMarginOnly)}
+                className={`px-3 py-1.5 rounded-[10px] text-[12px] cursor-pointer ${
+                  lowMarginOnly ? "bg-red-600 text-white font-medium" : "uyol-btn-secondary"
+                }`}
+              >
+                Yalnız Aşağı Marja / Zərər
+              </button>
+              <SchemaManageButton schema={tripSchema} tableTitle="Reys Rentabelliyi (Trip P&L)" />
+            </div>
+          </div>
+        )}
         <table className="w-full text-left text-[12.5px]">
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11.5px]">
             <tr>
@@ -558,6 +623,7 @@ export function FinanceTripPnlView({
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Trip P&L Detail & Add Item Modal */}
       {selectedTrip && (

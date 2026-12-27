@@ -37,6 +37,7 @@ import {
 } from "@/components/data-grid/UniversalDynamicColumns";
 import { HrDocumentVaultPanel } from "./HrDocumentsAndContractsViews";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 function fmtAzn(v: string | number | undefined) {
   return `${Number(v ?? 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
@@ -183,7 +184,17 @@ export function HrDashboardView({ onNavigate }: { onNavigate: (tab: string) => v
 // ============================================================================
 // SCREEN 2: Əməkdaşlar & Sistemə Əməkdaş Əlavə Etmə (Employees)
 // ============================================================================
-export function HrEmployeesView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function HrEmployeesView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const empSchema = useDynamicColumns("hr", "hr_employees");
   const empDynamic = useTargetFormDynamicColumns("hr", "hr_employee_hire");
   const [employees, setEmployees] = useState<any[]>([]);
@@ -333,32 +344,85 @@ export function HrEmployeesView({ onNotify }: { onNotify: (msg: string) => void 
         </div>
       )}
 
-      <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Əməkdaşlar və Sistem Hesabları ({employees.length})</h3>
-          <p className="text-[11.5px] text-[#3A3A3A]">
-            Yeni əməkdaş əlavə edərkən birbaşa sistemə giriş hesabı, rol və sürücü sənəd profili yarada bilərsiniz.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
-            <option value="">Bütün şöbələr</option>
-            {(meta.departments || []).map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <button onClick={() => downloadApiFile("/api/v1/hr/employees/export")} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
-            <Download className="w-3.5 h-3.5" /> Excel
-          </button>
-          <ErpLinkButton target={{ area: "tables", tab: "employees" }}>Əməkdaşlar Cədvəli</ErpLinkButton>
-          <ErpLinkButton target={{ area: "work", tab: "hr_payroll" }}>Maaşlar</ErpLinkButton>
-          <ErpLinkButton target={{ area: "admin", tab: "accounts" }}>Sistem Hesabları</ErpLinkButton>
-          <SchemaManageButton schema={empSchema} tableTitle="HR Əməkdaşlar" />
-          <button onClick={() => setShowModal(true)} className="uyol-btn-primary px-4 py-2 text-[12px] inline-flex items-center gap-1.5 cursor-pointer">
-            <UserPlus className="w-4 h-4" /> + Yeni Əməkdaş Əlavə Et
-          </button>
-        </div>
-      </div>
+      {!isTableOnly && (
+        <>
+          <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Əməkdaşlar və Sistem Hesabları ({employees.length})</h3>
+              <p className="text-[11.5px] text-[#3A3A3A]">
+                Yeni əməkdaş əlavə edərkən birbaşa sistemə giriş hesabı, rol və sürücü sənəd profili yarada bilərsiniz.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!isOpsOnly && (
+                <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                  <option value="">Bütün şöbələr</option>
+                  {(meta.departments || []).map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+              )}
+              <button onClick={() => downloadApiFile("/api/v1/hr/employees/export")} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
+                <Download className="w-3.5 h-3.5" /> Excel
+              </button>
+              <ErpLinkButton target={{ area: "work", tab: "hr_payroll" }}>Maaşlar</ErpLinkButton>
+              <ErpLinkButton target={{ area: "admin", tab: "accounts" }}>Sistem Hesabları</ErpLinkButton>
+              {!isOpsOnly && <SchemaManageButton schema={empSchema} tableTitle="HR Əməkdaşlar" />}
+              <button onClick={() => setShowModal(true)} className="uyol-btn-primary px-4 py-2 text-[12px] inline-flex items-center gap-1.5 cursor-pointer">
+                <UserPlus className="w-4 h-4" /> + Yeni Əməkdaş Əlavə Et
+              </button>
+            </div>
+          </div>
 
+          {isOpsOnly && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Ümumi Əməkdaş</div>
+                  <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">{employees.length}</div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Aktiv</div>
+                  <div className="text-[22px] font-extrabold text-emerald-700 mt-1">
+                    {employees.filter((e) => e.status === "active").length}
+                  </div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">TIR Sürücüləri</div>
+                  <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">
+                    {employees.filter((e) => e.is_driver).length}
+                  </div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Sistem Hesabı Olan</div>
+                  <div className="text-[22px] font-extrabold text-blue-700 mt-1">
+                    {employees.filter((e) => e.has_system_account).length}
+                  </div>
+                </div>
+              </div>
+              <SplitTableRedirectCard
+                title="Əməkdaşlar Cədvəli"
+                count={employees.length}
+                tableId="employees"
+                description="Əməkdaşların tam siyahısı, şöbə filtri, işdən çıxarma/bərpa və xüsusi sütunlar «Cədvəllər hissəsi»-ndədir."
+              />
+            </>
+          )}
+        </>
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
+        {isTableOnly && (
+          <div className="px-4 py-3 border-b border-[#E6E6E6] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[13.5px] text-[#1E1E1E]">Əməkdaşlar ({employees.length})</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                <option value="">Bütün şöbələr</option>
+                {(meta.departments || []).map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+              <SchemaManageButton schema={empSchema} tableTitle="HR Əməkdaşlar" />
+            </div>
+          </div>
+        )}
         <table className="w-full text-left text-[12px]">
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
             <tr>
@@ -423,6 +487,7 @@ export function HrEmployeesView({ onNotify }: { onNotify: (msg: string) => void 
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Add Employee Modal */}
       {showModal && (

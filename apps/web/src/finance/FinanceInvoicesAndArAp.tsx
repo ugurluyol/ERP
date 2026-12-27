@@ -24,6 +24,7 @@ import {
 } from "@/components/data-grid/UniversalDynamicColumns";
 import { fmtMoney } from "./FinanceDashboardAndTrips";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 const EQAIME_LABELS: Record<string, string> = {
   draft: "Qaralama",
@@ -45,10 +46,16 @@ const VAT_LABELS: Record<string, string> = {
 export function FinanceInvoicesView({
   role,
   onNotify,
+  sectionMode,
 }: {
   role: string;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const invSchema = useDynamicColumns("finance", "finance_invoices");
   const invDynamic = useTargetFormDynamicColumns("finance", "finance_invoice_create");
   const [invoices, setInvoices] = useState<any[]>([]);
@@ -191,51 +198,120 @@ export function FinanceInvoicesView({
           <button onClick={load} className="uyol-btn-secondary px-3 py-1 text-[11.5px] cursor-pointer">Yenidən cəhd edin</button>
         </div>
       )}
-      <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Fakturalar, Xidmət Aktları və e-Qaimə-Faktura</h3>
-          <p className="text-[11.5px] text-[#3A3A3A]">
-            AR Vergi Məcəlləsi uyğun ƏDV (0% beynəlxalq, 18% daxili, ƏDV-siz), VÖEN, POD yoxlaması və dəyişməz jurnal (Storno).
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select value={docFilter} onChange={(e) => setDocFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
-            <option value="">Bütün sənədlər</option>
-            <option value="sales_invoice">Satış Fakturası (AR)</option>
-            <option value="service_act">Təhvil-Təslim Aktı</option>
-            <option value="vendor_bill">Alış Fakturası (AP)</option>
-          </select>
-          <select value={vatFilter} onChange={(e) => setVatFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
-            <option value="">Bütün ƏDV</option>
-            <option value="vat_0">ƏDV 0%</option>
-            <option value="vat_18">ƏDV 18%</option>
-            <option value="vat_exempt">ƏDV-siz</option>
-          </select>
-          <button
-            onClick={() => setOverdueOnly(!overdueOnly)}
-            className={`px-3 py-1.5 rounded-[10px] text-[12px] cursor-pointer ${overdueOnly ? "bg-red-600 text-white" : "uyol-btn-secondary"}`}
-          >
-            Vaxtı Keçmişlər
-          </button>
-          <button
-            onClick={() => downloadApiFile("/api/v1/finance/invoices/export")}
-            className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
-          </button>
-          <ErpLinkButton target={{ area: "tables", tab: "invoices" }}>Fakturalar Cədvəli</ErpLinkButton>
-          <ErpLinkButton target={{ area: "work", tab: "fin_arap" }}>Debitor / Kreditor</ErpLinkButton>
-          <ErpLinkButton target={{ area: "tables", tab: "documents_vault" }}>Sənədlər (Drive)</ErpLinkButton>
-          <SchemaManageButton schema={invSchema} tableTitle="Fakturalar & e-Qaimə" />
-          {role !== "operations_manager" && (
-            <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
-              <Plus className="w-3.5 h-3.5" /> Yeni Faktura
-            </button>
-          )}
-        </div>
-      </div>
+      {!isTableOnly && (
+        <>
+          <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Fakturalar, Xidmət Aktları və e-Qaimə-Faktura</h3>
+              <p className="text-[11.5px] text-[#3A3A3A]">
+                AR Vergi Məcəlləsi uyğun ƏDV (0% beynəlxalq, 18% daxili, ƏDV-siz), VÖEN, POD yoxlaması və dəyişməz jurnal (Storno).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!isOpsOnly && (
+                <>
+                  <select value={docFilter} onChange={(e) => setDocFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                    <option value="">Bütün sənədlər</option>
+                    <option value="sales_invoice">Satış Fakturası (AR)</option>
+                    <option value="service_act">Təhvil-Təslim Aktı</option>
+                    <option value="vendor_bill">Alış Fakturası (AP)</option>
+                  </select>
+                  <select value={vatFilter} onChange={(e) => setVatFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                    <option value="">Bütün ƏDV</option>
+                    <option value="vat_0">ƏDV 0%</option>
+                    <option value="vat_18">ƏDV 18%</option>
+                    <option value="vat_exempt">ƏDV-siz</option>
+                  </select>
+                  <button
+                    onClick={() => setOverdueOnly(!overdueOnly)}
+                    className={`px-3 py-1.5 rounded-[10px] text-[12px] cursor-pointer ${overdueOnly ? "bg-red-600 text-white" : "uyol-btn-secondary"}`}
+                  >
+                    Vaxtı Keçmişlər
+                  </button>
+                </>
+              )}
+              <button
+                onClick={() => downloadApiFile("/api/v1/finance/invoices/export")}
+                className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+              </button>
+              <ErpLinkButton target={{ area: "work", tab: "fin_arap" }}>Debitor / Kreditor</ErpLinkButton>
+              <ErpLinkButton target={{ area: "tables", tab: "documents_vault" }}>Sənədlər (Drive)</ErpLinkButton>
+              {!isOpsOnly && <SchemaManageButton schema={invSchema} tableTitle="Fakturalar & e-Qaimə" />}
+              {role !== "operations_manager" && (
+                <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
+                  <Plus className="w-3.5 h-3.5" /> Yeni Faktura
+                </button>
+              )}
+            </div>
+          </div>
 
+          {isOpsOnly && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Ümumi Sənədlər</div>
+                  <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">{invoices.length}</div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Təsdiqlənmiş</div>
+                  <div className="text-[22px] font-extrabold text-emerald-700 mt-1">
+                    {invoices.filter((i) => i.status === "posted").length}
+                  </div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Qaralama</div>
+                  <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">
+                    {invoices.filter((i) => i.status === "draft").length}
+                  </div>
+                </div>
+                <div className="uyol-card p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Vaxtı Keçmiş</div>
+                  <div className="text-[22px] font-extrabold text-red-600 mt-1">
+                    {invoices.filter((i) => i.is_overdue).length}
+                  </div>
+                </div>
+              </div>
+              <SplitTableRedirectCard
+                title="Fakturalar & e-Qaimələr Cədvəli"
+                count={invoices.length}
+                tableId="invoices"
+                description="Fakturaların siyahısı, ƏDV/vaxtı keçmiş filtrləri, təsdiqləmə, e-Qaimə göndərişi və Storno əməliyyatları «Cədvəl hissəsi»-ndədir."
+              />
+            </>
+          )}
+        </>
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
+        {isTableOnly && (
+          <div className="px-4 py-3 border-b border-[#E6E6E6] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[13.5px] text-[#1E1E1E]">Fakturalar &amp; e-Qaimələr ({invoices.length})</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={docFilter} onChange={(e) => setDocFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                <option value="">Bütün sənədlər</option>
+                <option value="sales_invoice">Satış Fakturası (AR)</option>
+                <option value="service_act">Təhvil-Təslim Aktı</option>
+                <option value="vendor_bill">Alış Fakturası (AP)</option>
+              </select>
+              <select value={vatFilter} onChange={(e) => setVatFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                <option value="">Bütün ƏDV</option>
+                <option value="vat_0">ƏDV 0%</option>
+                <option value="vat_18">ƏDV 18%</option>
+                <option value="vat_exempt">ƏDV-siz</option>
+              </select>
+              <button
+                onClick={() => setOverdueOnly(!overdueOnly)}
+                className={`px-3 py-1.5 rounded-[10px] text-[12px] cursor-pointer ${overdueOnly ? "bg-red-600 text-white" : "uyol-btn-secondary"}`}
+              >
+                Vaxtı Keçmişlər
+              </button>
+              <SchemaManageButton schema={invSchema} tableTitle="Fakturalar & e-Qaimə" />
+            </div>
+          </div>
+        )}
         <table className="w-full text-left text-[12px]">
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
             <tr>
@@ -343,6 +419,7 @@ export function FinanceInvoicesView({
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Create Invoice Modal */}
       {showCreate && (
@@ -440,12 +517,22 @@ export function FinanceInvoicesView({
 export function FinanceArApView({
   role,
   onNotify,
+  sectionMode,
+  initialSubTab,
 }: {
   role: string;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+  initialSubTab?: "balances" | "aging" | "reconciliation" | "notes";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const cpSchema = useDynamicColumns("finance", "finance_counterparties");
-  const [subTab, setSubTab] = useState<"balances" | "aging" | "reconciliation" | "notes">("balances");
+  const [subTab, setSubTab] = useState<"balances" | "aging" | "reconciliation" | "notes">(
+    initialSubTab || (isOpsOnly ? "reconciliation" : "balances")
+  );
   const [counterparties, setCounterparties] = useState<any[]>([]);
   const [agingSide, setAgingSide] = useState<"ar" | "ap">("ar");
   const [aging, setAging] = useState<any>(null);
@@ -570,14 +657,22 @@ export function FinanceArApView({
           <button onClick={load} className="uyol-btn-secondary px-3 py-1 text-[11.5px] cursor-pointer">Yenidən cəhd edin</button>
         </div>
       )}
+      {!isTableOnly && (
       <div className="uyol-card p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-        {[
-          { id: "balances", label: "Kontragent Balansları (AR / AP)" },
-          { id: "aging", label: "Gecikmə Hesabatı (Aging 0–90+)" },
-          { id: "reconciliation", label: "Üzləşdirmə Aktı (Акт сверки)" },
-          { id: "notes", label: "Reklamasiya & Credit/Debit Notes" },
-        ].map((t) => (
+        {(isOpsOnly
+          ? [
+              { id: "reconciliation", label: "Üzləşdirmə Aktı (Акт сверки)" },
+              { id: "aging", label: "Gecikmə Xülasəsi (Aging 0–90+)" },
+              { id: "notes", label: "Yeni Credit/Debit Note" },
+            ]
+          : [
+              { id: "balances", label: "Kontragent Balansları (AR / AP)" },
+              { id: "aging", label: "Gecikmə Hesabatı (Aging 0–90+)" },
+              { id: "reconciliation", label: "Üzləşdirmə Aktı (Акт сверки)" },
+              { id: "notes", label: "Reklamasiya & Credit/Debit Notes" },
+            ]
+        ).map((t) => (
           <button
             key={t.id}
             onClick={() => setSubTab(t.id as any)}
@@ -593,7 +688,7 @@ export function FinanceArApView({
           <ErpLinkButton target={{ area: "work", tab: "fin_invoices" }}>Fakturalar</ErpLinkButton>
           <ErpLinkButton target={{ area: "work", tab: "fin_treasury", slide: "treasury" }}>Bank &amp; Kassa</ErpLinkButton>
           <ErpLinkButton target={{ area: "work", tab: "crm_sales" }}>Müştərilər (CRM)</ErpLinkButton>
-          <SchemaManageButton schema={cpSchema} tableTitle="Kontragentlər & AR/AP" />
+          {!isOpsOnly && <SchemaManageButton schema={cpSchema} tableTitle="Kontragentlər & AR/AP" />}
           {role !== "operations_manager" && (
             <button onClick={() => setShowNewCp(true)} className="uyol-btn-primary px-3.5 py-2 text-[12px] inline-flex items-center gap-1 cursor-pointer">
               <Plus className="w-3.5 h-3.5" /> Yeni Kontragent (VÖEN)
@@ -601,8 +696,18 @@ export function FinanceArApView({
           )}
         </div>
       </div>
+      )}
 
-      {subTab === "balances" && (
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Kontragent Balansları (AR/AP) & Credit/Debit Notes"
+          count={counterparties.length}
+          tableId="fin_counterparties"
+          description="Kontragentlərin balans cədvəli və Credit/Debit Note siyahısı «Cədvəllər hissəsi»-ndədir."
+        />
+      )}
+
+      {!isOpsOnly && subTab === "balances" && (
         <div className="uyol-card overflow-x-auto">
           <table className="w-full text-left text-[12px]">
             <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
@@ -677,6 +782,7 @@ export function FinanceArApView({
             ))}
           </div>
 
+          {!isOpsOnly && (
           <div className="uyol-card overflow-x-auto">
             <table className="w-full text-left text-[12px]">
               <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
@@ -705,6 +811,7 @@ export function FinanceArApView({
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -758,32 +865,24 @@ export function FinanceArApView({
                 </div>
               </div>
 
-              <table className="w-full text-left text-[12px]">
-                <thead className="bg-[#F2F2F7]">
-                  <tr>
-                    <th className="px-3 py-2">Tarix</th>
-                    <th className="px-3 py-2">Sənəd №</th>
-                    <th className="px-3 py-2">Növ</th>
-                    <th className="px-3 py-2">Təsvir</th>
-                    <th className="px-3 py-2 text-right">Debet (AZN)</th>
-                    <th className="px-3 py-2 text-right">Kredit (AZN)</th>
-                    <th className="px-3 py-2 text-right">Qalıq (AZN)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E6E6E6]">
-                  {(recAct.rows || []).map((r: any, idx: number) => (
-                    <tr key={idx}>
-                      <td className="px-3 py-2">{r.date}</td>
-                      <td className="px-3 py-2 font-mono">{r.doc_no}</td>
-                      <td className="px-3 py-2">{r.doc_type}</td>
-                      <td className="px-3 py-2">{r.description}</td>
-                      <td className="px-3 py-2 text-right">{fmtMoney(r.debit_azn)}</td>
-                      <td className="px-3 py-2 text-right">{fmtMoney(r.credit_azn)}</td>
-                      <td className="px-3 py-2 text-right font-semibold">{fmtMoney(r.running_balance_azn)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="divide-y divide-[#ECECF2] rounded-[10px] border border-[#E6E6E6] overflow-hidden">
+                {(recAct.rows || []).map((r: any, idx: number) => (
+                  <div key={idx} className="px-3.5 py-2.5 bg-white flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                    <div className="min-w-0">
+                      <span className="font-mono font-semibold text-[#1E1E1E]">{r.doc_no}</span>
+                      <span className="text-[#666666] mx-1.5">·</span>
+                      <span className="text-[#555555]">{r.date}</span>
+                      <span className="text-[#666666] mx-1.5">·</span>
+                      <span className="text-[#333333]">{r.description || r.doc_type}</span>
+                    </div>
+                    <div className="flex items-center gap-4 text-[11.5px] font-mono shrink-0">
+                      <span className="text-blue-700">Dt: {fmtMoney(r.debit_azn)}</span>
+                      <span className="text-orange-700">Kt: {fmtMoney(r.credit_azn)}</span>
+                      <span className="font-bold text-[#1E1E1E]">Qalıq: {fmtMoney(r.running_balance_azn)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
 
               <div className="p-3.5 rounded-[10px] bg-[#1E1E1E] text-[#F2F2F2] flex flex-wrap justify-between items-center text-[12.5px]">
                 <span>Dövr üzrə dövriyyə: Debet <b>{fmtMoney(recAct.total_debit_azn)}</b> · Kredit <b>{fmtMoney(recAct.total_credit_azn)}</b></span>
@@ -796,7 +895,7 @@ export function FinanceArApView({
 
       {subTab === "notes" && (
         <div className="space-y-4">
-          {role !== "operations_manager" && (
+          {!isTableOnly && role !== "operations_manager" && (
             <form onSubmit={handleCreateNote} className="uyol-card p-4 grid grid-cols-1 sm:grid-cols-6 gap-2.5 text-[12px]">
               <select value={noteType} onChange={(e) => setNoteType(e.target.value as any)} className="uyol-input px-3 py-2">
                 <option value="debit_note">Debit Note (Cərimə / Artım)</option>
@@ -816,6 +915,7 @@ export function FinanceArApView({
             </form>
           )}
 
+          {!isOpsOnly && (
           <div className="uyol-card overflow-x-auto">
             <table className="w-full text-left text-[12px]">
               <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
@@ -846,6 +946,7 @@ export function FinanceArApView({
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
       {showNewCp && (

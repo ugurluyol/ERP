@@ -28,6 +28,7 @@ import {
 } from "recharts";
 import { apiFetch, downloadApiFile } from "@/lib/api";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 import {
   DynamicTargetInputs,
   SchemaManageButton,
@@ -167,7 +168,17 @@ export function CrmDashboardView({ onNavigate }: { onNavigate: (tab: string) => 
 // ============================================================================
 // SCREEN 2: Müştəri Bazası (Accounts & VÖEN -> Finance Sync)
 // ============================================================================
-export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function CrmAccountsView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const accSchema = useDynamicColumns("crm", "crm_accounts");
   const accDynamic = useTargetFormDynamicColumns("crm", "crm_account_create");
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -243,33 +254,83 @@ export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void 
 
   return (
     <div className="space-y-4">
+      {!isTableOnly && (
       <div className="uyol-card p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Müştəri Bazası (B2B / VIP / Marşrut Profilləri)</h3>
           <p className="text-[11.5px] text-[#3A3A3A]">Şirkət profilləri, 10-rəqəmli VÖEN, kredit limiti, NPS və birbaşa Maliyyə servisi sinxronizasiyası.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select value={tierFilter} onChange={(e) => setTierFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
-            <option value="">Bütün dərəcələr</option>
-            <option value="VIP">VIP</option>
-            <option value="A-Korporativ">A-Korporativ</option>
-            <option value="B-Orta">B-Orta</option>
-            <option value="Yeni">Yeni</option>
-          </select>
+          {!isOpsOnly && (
+            <select value={tierFilter} onChange={(e) => setTierFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+              <option value="">Bütün dərəcələr</option>
+              <option value="VIP">VIP</option>
+              <option value="A-Korporativ">A-Korporativ</option>
+              <option value="B-Orta">B-Orta</option>
+              <option value="Yeni">Yeni</option>
+            </select>
+          )}
           <button onClick={() => downloadApiFile("/api/v1/crm/accounts/export")} className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 cursor-pointer">
             <Download className="w-3.5 h-3.5" /> Excel
           </button>
-          <ErpLinkButton target={{ area: "tables", tab: "clients" }}>Müştərilər Cədvəli</ErpLinkButton>
           <ErpLinkButton target={{ area: "work", tab: "legal_contracts" }}>Müqavilələr</ErpLinkButton>
           <ErpLinkButton target={{ area: "work", tab: "road_new" }}>+ Yeni Reys</ErpLinkButton>
-          <SchemaManageButton schema={accSchema} tableTitle="CRM Müştəri Bazası" />
+          {!isOpsOnly && <SchemaManageButton schema={accSchema} tableTitle="CRM Müştəri Bazası" />}
           <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-2 text-[12px] inline-flex items-center gap-1 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /> Yeni Müştəri
           </button>
         </div>
       </div>
+      )}
 
+      {isOpsOnly && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="uyol-card p-4">
+              <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Ümumi Müştəri</div>
+              <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">{accounts.length}</div>
+            </div>
+            <div className="uyol-card p-4">
+              <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">VIP Müştəri</div>
+              <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">{accounts.filter((a) => a.tier === "VIP").length}</div>
+            </div>
+            <div className="uyol-card p-4">
+              <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Maliyyəyə Sinxron</div>
+              <div className="text-[22px] font-extrabold text-emerald-700 mt-1">{accounts.filter((a) => a.finance_synced).length}</div>
+            </div>
+            <div className="uyol-card p-4">
+              <div className="text-[11px] uppercase tracking-wider text-[#666666] font-semibold">Ümumi Kredit Limiti</div>
+              <div className="text-[22px] font-extrabold text-[#1E1E1E] mt-1">
+                {fmtMoney(accounts.reduce((s, a) => s + Number(a.credit_limit_azn || 0), 0))}
+              </div>
+            </div>
+          </div>
+          <SplitTableRedirectCard
+            title="Müştərilər Cədvəli (VÖEN)"
+            count={accounts.length}
+            tableId="clients"
+            description="Bütün müştəri bazası, dərəcə filtri, Maliyyə sinxronizasiyası və xüsusi sütunlar «Cədvəllər hissəsi»-ndədir."
+          />
+        </>
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
+        {isTableOnly && (
+          <div className="px-4 py-3 border-b border-[#E6E6E6] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[13.5px] text-[#1E1E1E]">Müştərilər Bazası ({accounts.length})</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={tierFilter} onChange={(e) => setTierFilter(e.target.value)} className="uyol-input px-3 py-1.5 text-[12px]">
+                <option value="">Bütün dərəcələr</option>
+                <option value="VIP">VIP</option>
+                <option value="A-Korporativ">A-Korporativ</option>
+                <option value="B-Orta">B-Orta</option>
+                <option value="Yeni">Yeni</option>
+              </select>
+              <SchemaManageButton schema={accSchema} tableTitle="CRM Müştəri Bazası" />
+            </div>
+          </div>
+        )}
         <table className="w-full text-left text-[12px]">
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
             <tr>
@@ -322,6 +383,7 @@ export function CrmAccountsView({ onNotify }: { onNotify: (msg: string) => void 
           </tbody>
         </table>
       </div>
+      )}
 
       {showCreate && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
@@ -558,7 +620,17 @@ export function CrmDealsPipelineView({ onNotify }: { onNotify: (msg: string) => 
 // ============================================================================
 // SCREEN 4: Kommersiya Qiymət Təklifləri (Quotes & Margin Calculator)
 // ============================================================================
-export function CrmQuotesView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function CrmQuotesView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const quoteSchema = useDynamicColumns("crm", "crm_quotes");
   const [quotes, setQuotes] = useState<any[]>([]);
   const [preview, setPreview] = useState<any>(null);
@@ -614,20 +686,40 @@ export function CrmQuotesView({ onNotify }: { onNotify: (msg: string) => void })
 
   return (
     <div className="space-y-4">
-      <div className="uyol-card p-4 flex flex-wrap justify-between items-center gap-3">
-        <div>
-          <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Kommersiya Qiymət Təklifləri (Alış vs Satış &amp; Incoterms)</h3>
-          <p className="text-[11.5px] text-[#3A3A3A]">Müştəriyə göndərilən rəsmi qiymət təklifləri, avtomatik marja kalkulyatoru və PDF çap görünüşü.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <SchemaManageButton schema={quoteSchema} tableTitle="Qiymət Təklifləri" />
-          <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-2 text-[12px] inline-flex items-center gap-1 cursor-pointer">
-            <Plus className="w-3.5 h-3.5" /> Yeni Qiymət Təklifi
-          </button>
-        </div>
-      </div>
+      {!isTableOnly && (
+        <>
+          <div className="uyol-card p-4 flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Kommersiya Qiymət Təklifləri (Alış vs Satış &amp; Incoterms)</h3>
+              <p className="text-[11.5px] text-[#3A3A3A]">Müştəriyə göndərilən rəsmi qiymət təklifləri, avtomatik marja kalkulyatoru və PDF çap görünüşü.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {!isOpsOnly && <SchemaManageButton schema={quoteSchema} tableTitle="Qiymət Təklifləri" />}
+              <button onClick={() => setShowCreate(true)} className="uyol-btn-primary px-3.5 py-2 text-[12px] inline-flex items-center gap-1 cursor-pointer">
+                <Plus className="w-3.5 h-3.5" /> Yeni Qiymət Təklifi
+              </button>
+            </div>
+          </div>
 
+          {isOpsOnly && (
+            <SplitTableRedirectCard
+              title="Qiymət Təklifləri Cədvəli"
+              count={quotes.length}
+              tableId="crm_quotes"
+              description="Bütün qiymət təklifləri, marja analizi, önizləmə və təsdiq düymələri «Cədvəllər hissəsi»-ndədir."
+            />
+          )}
+        </>
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
+        {isTableOnly && (
+          <div className="px-4 py-3 border-b border-[#E6E6E6] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[13.5px] text-[#1E1E1E]">Qiymət Təklifləri ({quotes.length})</span>
+            <SchemaManageButton schema={quoteSchema} tableTitle="Qiymət Təklifləri" />
+          </div>
+        )}
         <table className="w-full text-left text-[12px]">
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
             <tr>
@@ -683,6 +775,7 @@ export function CrmQuotesView({ onNotify }: { onNotify: (msg: string) => void })
           </tbody>
         </table>
       </div>
+      )}
 
       {showCreate && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">

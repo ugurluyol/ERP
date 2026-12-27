@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 export interface BalanceTransactionItem {
   id: string;
@@ -54,6 +55,7 @@ interface BalanceWorkspaceViewProps {
   onBalanceUpdated: (summary: { balance: number; currency: string; pending_count: number }) => void;
   onOpenMarketplace: () => void;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
 }
 
 const PRESET_AMOUNTS = [50, 100, 250, 500, 1000];
@@ -89,7 +91,12 @@ export function BalanceWorkspaceView({
   onBalanceUpdated,
   onOpenMarketplace,
   onNotify,
+  sectionMode,
 }: BalanceWorkspaceViewProps) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const [data, setData] = useState<BusinessBalancePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "completed" | "pending" | "cancelled">("ALL");
@@ -195,6 +202,8 @@ export function BalanceWorkspaceView({
 
   return (
     <div className="space-y-6">
+      {!isTableOnly && (
+      <>
       {/* Dark Brand Hero Wallet Banner */}
       <div className="rounded-[16px] bg-[#1E1E1E] text-[#F2F2F2] p-6 md:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-2.5">
@@ -473,8 +482,20 @@ export function BalanceWorkspaceView({
           </div>
         </div>
       </div>
+      </>
+      )}
+
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Balans Əməliyyatları Tarixçəsi"
+          count={transactions.length}
+          tableId="admin_balance"
+          description="Bütün balans artırımları, servis ödənişləri və gözləyən sorğular «Cədvəl hissəsi»-ndə yerləşir."
+        />
+      )}
 
       {/* Transactions History */}
+      {!isOpsOnly && (
       <div className="uyol-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -612,6 +633,7 @@ export function BalanceWorkspaceView({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -206,6 +206,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     id: "invoices",
     label: "Fakturalar & e-Qaimələr",
     permission: "tables.invoices.view",
+    anyPermissions: ["tables.invoices.view", "finance.invoice.create", "finance.invoice.mark_paid"],
     service: "finance",
     entityType: "finance_invoices",
     endpoint: "/api/v1/finance/invoices",
@@ -213,11 +214,12 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     columns: [
       { key: "invoice_number", label: "Faktura №" },
       { key: "counterparty_name", label: "Kontragent" },
-      { key: "direction", label: "İstiqamət" },
-      { key: "total_amount", label: "Məbləğ" },
+      { key: "doc_type", label: "Növ" },
+      { key: "total_orig", label: "Məbləğ" },
       { key: "currency", label: "Valyuta" },
-      { key: "vat_rate", label: "ƏDV %" },
+      { key: "vat_mode", label: "ƏDV rejimi" },
       { key: "status", label: "Status" },
+      { key: "payment_status", label: "Ödəniş" },
       { key: "due_date", label: "Ödəniş tarixi" },
     ],
     taskPageId: "fin_invoices",
@@ -232,6 +234,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     id: "employees",
     label: "Əməkdaşlar Cədvəli",
     permission: "tables.employees.view",
+    anyPermissions: ["tables.employees.view", "hr.employee.view", "hr.employee.hire", "hr.employee.edit"],
     service: "hr",
     entityType: "hr_employees",
     endpoint: "/api/v1/hr/employees",
@@ -242,7 +245,8 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "department", label: "Şöbə" },
       { key: "position", label: "Vəzifə" },
       { key: "phone", label: "Telefon" },
-      { key: "employment_type", label: "Növ" },
+      { key: "contract_type", label: "Müqavilə növü" },
+      { key: "base_salary_azn", label: "Əsas Maaş (AZN)" },
       { key: "status", label: "Status" },
     ],
     taskPageId: "hr_hiring",
@@ -257,18 +261,20 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     id: "payroll",
     label: "Maaşlar Cədvəli",
     permission: "tables.payroll.view",
+    anyPermissions: ["tables.payroll.view", "hr.payroll.calculate", "hr.payroll.transfer"],
     service: "hr",
     entityType: "hr_payroll",
     endpoint: "/api/v1/hr/payroll",
     extractRows: (d) => d?.records || d?.runs || d?.items || (Array.isArray(d) ? d : []),
     columns: [
-      { key: "period", label: "Dövr" },
+      { key: "period_month", label: "Dövr" },
       { key: "employee_name", label: "Əməkdaş" },
-      { key: "gross_salary", label: "Gross" },
-      { key: "bonuses", label: "Bonus" },
-      { key: "deductions", label: "Tutulma" },
-      { key: "net_salary", label: "Net Maaş" },
-      { key: "currency", label: "Valyuta" },
+      { key: "department", label: "Şöbə" },
+      { key: "base_salary_azn", label: "Əsas Maaş (AZN)" },
+      { key: "gross_taxable_azn", label: "Gross (AZN)" },
+      { key: "trip_bonus_azn", label: "Bonus (AZN)" },
+      { key: "deductions_fines_azn", label: "Tutulma (AZN)" },
+      { key: "net_payable_azn", label: "Net Maaş (AZN)" },
       { key: "status", label: "Status" },
     ],
     taskPageId: "hr_payroll",
@@ -282,6 +288,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     id: "clients",
     label: "Müştərilər Cədvəli (VÖEN)",
     permission: "tables.clients.view",
+    anyPermissions: ["tables.clients.view", "crm.client.create", "crm.client.manage"],
     service: "crm",
     entityType: "crm_accounts",
     endpoint: "/api/v1/crm/accounts",
@@ -290,8 +297,8 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "company_name", label: "Şirkət" },
       { key: "voen", label: "VÖEN" },
       { key: "contact_name", label: "Əlaqə şəxsi" },
-      { key: "phone", label: "Telefon" },
-      { key: "email", label: "E-poçt" },
+      { key: "contact_phone", label: "Telefon" },
+      { key: "contact_email", label: "E-poçt" },
       { key: "tier", label: "Seqment" },
       { key: "status", label: "Status" },
     ],
@@ -307,15 +314,17 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     id: "deals",
     label: "Satış Əqdləri Cədvəli",
     permission: "tables.deals.view",
+    anyPermissions: ["tables.deals.view", "crm.deals.manage"],
     service: "crm",
     entityType: "crm_deals",
     endpoint: "/api/v1/crm/deals",
     extractRows: (d) => d?.deals || d?.items || (Array.isArray(d) ? d : []),
     columns: [
+      { key: "deal_code", label: "Kod" },
       { key: "title", label: "Əqd" },
-      { key: "company_name", label: "Müştəri" },
+      { key: "customer_name", label: "Müştəri" },
       { key: "stage", label: "Mərhələ" },
-      { key: "value", label: "Məbləğ" },
+      { key: "sell_price_orig", label: "Məbləğ" },
       { key: "currency", label: "Valyuta" },
       { key: "owner_name", label: "Menecer" },
     ],
@@ -327,17 +336,21 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     id: "contracts",
     label: "Müqavilələr Cədvəli",
     permission: "tables.contracts.view",
+    anyPermissions: ["tables.contracts.view", "legal.contract.create", "legal.contract.manage"],
     service: "legal",
     entityType: "legal_contracts",
     endpoint: "/api/v1/legal/contracts",
     extractRows: (d) => d?.contracts || d?.items || (Array.isArray(d) ? d : []),
     columns: [
       { key: "contract_number", label: "Müqavilə №" },
-      { key: "title", label: "Başlıq" },
       { key: "counterparty_name", label: "Tərəfdaş" },
+      { key: "counterparty_voen", label: "VÖEN" },
       { key: "contract_type", label: "Növ" },
-      { key: "status", label: "Status" },
+      { key: "contract_value_azn", label: "Məbləğ (AZN)" },
+      { key: "start_date", label: "Başlanğıc" },
       { key: "end_date", label: "Bitmə tarixi" },
+      { key: "status", label: "Status" },
+      { key: "esign_status", label: "İmza statusu" },
     ],
     taskPageId: "legal_contracts",
     taskPageLabel: "Müqavilə Hazırlamaq",
@@ -347,6 +360,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     id: "customs",
     label: "Gömrük (DGK) Cədvəli",
     permission: "tables.customs.view",
+    anyPermissions: ["tables.customs.view", "legal.customs.declare"],
     service: "legal",
     entityType: "legal_customs",
     endpoint: "/api/v1/legal/customs",
@@ -354,9 +368,11 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     columns: [
       { key: "declaration_number", label: "Bəyannamə №" },
       { key: "regime", label: "Rejim" },
-      { key: "importer_exporter", label: "İdxalçı / İxracatçı" },
+      { key: "shipment_code", label: "Reys №" },
+      { key: "customer_name", label: "İdxalçı / İxracatçı" },
       { key: "customs_post", label: "Gömrük postu" },
-      { key: "duty_amount", label: "Rüsum" },
+      { key: "total_payable_azn", label: "Cəmi Rüsum/ƏDV (AZN)" },
+      { key: "corridor_lane", label: "Dəhliz" },
       { key: "status", label: "Status" },
     ],
     taskPageId: "legal_customs",
@@ -367,6 +383,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     id: "leads",
     label: "Sayt Müraciətləri Cədvəli",
     permission: "tables.leads.view",
+    anyPermissions: ["tables.leads.view", "webpage.leads.manage"],
     service: "webpage",
     entityType: "webpage_leads",
     endpoint: "/api/v1/webpage/leads",
@@ -376,6 +393,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "company_name", label: "Şirkət" },
       { key: "email", label: "E-poçt" },
       { key: "phone", label: "Telefon" },
+      { key: "subject", label: "Mövzu" },
       { key: "status", label: "Status" },
       { key: "created_at", label: "Tarix" },
     ],
@@ -456,10 +474,11 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "shipment_code", label: "Reys / Sifariş №" },
       { key: "customer_name", label: "Müştəri" },
       { key: "route_label", label: "Marşrut" },
-      { key: "revenue_azn", label: "Gəlir (AZN)" },
-      { key: "cost_azn", label: "Maya Dəyəri (AZN)" },
-      { key: "net_profit_azn", label: "Xalis Mənfəət" },
+      { key: "total_revenue_azn", label: "Gəlir (AZN)" },
+      { key: "total_cost_azn", label: "Maya Dəyəri (AZN)" },
+      { key: "net_profit_azn", label: "Xalis Mənfəət (AZN)" },
       { key: "margin_pct", label: "Marja %" },
+      { key: "status", label: "Status" },
     ],
   },
   {
@@ -475,9 +494,9 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "name", label: "Kontragent" },
       { key: "counterparty_type", label: "Növ" },
       { key: "voen", label: "VÖEN" },
-      { key: "ar_balance_azn", label: "Debitor (AR)" },
-      { key: "ap_balance_azn", label: "Kreditor (AP)" },
-      { key: "net_balance_azn", label: "Xalis Balans" },
+      { key: "receivable_azn", label: "Debitor (AR, AZN)" },
+      { key: "payable_azn", label: "Kreditor (AP, AZN)" },
+      { key: "net_balance_azn", label: "Xalis Balans (AZN)" },
     ],
   },
   {
@@ -496,6 +515,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "reason_text", label: "Səbəb" },
       { key: "amount_orig", label: "Məbləğ" },
       { key: "currency", label: "Valyuta" },
+      { key: "status", label: "Status" },
     ],
   },
   {
@@ -508,6 +528,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     endpoint: "/api/v1/finance/payments",
     extractRows: (d) => d?.payments || [],
     columns: [
+      { key: "payment_number", label: "Ödəniş №" },
       { key: "payment_date", label: "Tarix" },
       { key: "direction", label: "İstiqamət" },
       { key: "account_name", label: "Hesab / Kassa" },
@@ -535,6 +556,43 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     ],
   },
   {
+    id: "fin_driver_settlements",
+    label: "Sürücü Hesablaşmaları Cədvəli",
+    permission: "finance.fleet_costs.manage",
+    anyPermissions: ["finance.fleet_costs.manage"],
+    service: "finance",
+    entityType: "finance_driver_settlements",
+    endpoint: "/api/v1/finance/drivers/settlements",
+    extractRows: (d) => d?.settlements || [],
+    columns: [
+      { key: "driver_name", label: "Sürücü" },
+      { key: "vehicle_plate", label: "Maşın №" },
+      { key: "period_label", label: "Dövr" },
+      { key: "base_earnings_azn", label: "Əsas Haqq (AZN)" },
+      { key: "per_diem_advance_azn", label: "Ezamiyyət (AZN)" },
+      { key: "fine_deductions_azn", label: "Cərimə (AZN)" },
+      { key: "net_payable_azn", label: "Xalis Ödəniləcək (AZN)" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "fin_fx_rates",
+    label: "Valyuta Məzənnələri Cədvəli",
+    permission: "finance.fx.manage",
+    anyPermissions: ["finance.fx.manage", "finance.export_1c"],
+    service: "finance",
+    entityType: "finance_exchange_rates",
+    endpoint: "/api/v1/finance/exchange-rates",
+    extractRows: (d) => d?.history || d?.rates || [],
+    columns: [
+      { key: "rate_date", label: "Tarix" },
+      { key: "currency_code", label: "Valyuta" },
+      { key: "rate_to_azn", label: "Məzənnə (AZN)" },
+      { key: "source", label: "Mənbə" },
+      { key: "notes", label: "Qeyd" },
+    ],
+  },
+  {
     id: "fin_ledger",
     label: "Mühasibat Jurnalı (1C) Cədvəli",
     permission: "finance.export_1c",
@@ -545,11 +603,12 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     extractRows: (d) => d?.entries || d?.ledger || d?.items || [],
     columns: [
       { key: "entry_date", label: "Tarix" },
-      { key: "doc_ref", label: "Sənəd №" },
-      { key: "debit_account", label: "Debet" },
-      { key: "credit_account", label: "Kredit" },
-      { key: "amount_azn", label: "Məbləğ (AZN)" },
+      { key: "entry_number", label: "Jurnal №" },
+      { key: "source_type", label: "Mənbə" },
+      { key: "total_debit_azn", label: "Debet (AZN)" },
+      { key: "total_credit_azn", label: "Kredit (AZN)" },
       { key: "description", label: "Təsvir" },
+      { key: "created_by", label: "İcraçı" },
     ],
   },
 
@@ -567,8 +626,46 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "title", label: "Vakansiya" },
       { key: "department", label: "Şöbə" },
       { key: "salary_range", label: "Maaş aralığı" },
-      { key: "candidates_count", label: "Namizəd" },
+      { key: "open_positions", label: "Açıq yer" },
+      { key: "is_driver_role", label: "Sürücü vakansiyası" },
       { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "hr_candidates",
+    label: "Namizədlər Cədvəli",
+    permission: "hr.vacancy.create",
+    anyPermissions: ["hr.vacancy.create", "hr.safety.manage", "hr.dashboard.view"],
+    service: "hr",
+    entityType: "hr_candidates",
+    endpoint: "/api/v1/hr/recruitment",
+    extractRows: (d) => d?.candidates || [],
+    columns: [
+      { key: "full_name", label: "Namizəd" },
+      { key: "vacancy_title", label: "Vakansiya" },
+      { key: "phone", label: "Telefon" },
+      { key: "experience_years", label: "Təcrübə (il)" },
+      { key: "expected_salary_azn", label: "Gözlənilən Maaş (AZN)" },
+      { key: "stage", label: "Mərhələ" },
+    ],
+  },
+  {
+    id: "hr_trainings",
+    label: "SƏTƏM Təlimləri Cədvəli",
+    permission: "hr.safety.manage",
+    anyPermissions: ["hr.safety.manage", "hr.vacancy.create"],
+    service: "hr",
+    entityType: "hr_trainings",
+    endpoint: "/api/v1/hr/trainings",
+    extractRows: (d) => d?.trainings || [],
+    columns: [
+      { key: "employee_name", label: "Əməkdaş" },
+      { key: "training_type", label: "Növ" },
+      { key: "title", label: "Təlim" },
+      { key: "completed_date", label: "Keçilmə tarixi" },
+      { key: "valid_until", label: "Etibarlıdır" },
+      { key: "score_pct", label: "Nəticə %" },
+      { key: "certificate_no", label: "Sertifikat №" },
     ],
   },
   {
@@ -583,9 +680,11 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     columns: [
       { key: "work_date", label: "Tarix" },
       { key: "employee_name", label: "Əməkdaş" },
+      { key: "shift_label", label: "Növbə" },
       { key: "status", label: "Status" },
-      { key: "hours_worked", label: "İş saatı" },
+      { key: "worked_hours", label: "İş saatı" },
       { key: "driving_hours", label: "AETR Sürmə" },
+      { key: "aetr_violation", label: "AETR Pozuntu" },
       { key: "notes", label: "Qeyd" },
     ],
   },
@@ -603,8 +702,28 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "leave_type", label: "Növ" },
       { key: "start_date", label: "Başlanğıc" },
       { key: "end_date", label: "Bitmə" },
-      { key: "days", label: "Gün" },
+      { key: "days_count", label: "Gün" },
+      { key: "destination_or_reason", label: "Səbəb / Məkan" },
       { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "hr_birthdays",
+    label: "Ad Günləri Cədvəli",
+    permission: "hr.birthdays.view",
+    anyPermissions: ["hr.birthdays.view", "hr.attendance.manage"],
+    service: "hr",
+    entityType: "hr_birthdays",
+    endpoint: "/api/v1/hr/birthdays",
+    extractRows: (d) => d?.all_employees || [],
+    columns: [
+      { key: "employee_code", label: "Kod" },
+      { key: "full_name", label: "Əməkdaş" },
+      { key: "department", label: "Şöbə" },
+      { key: "position", label: "Vəzifə" },
+      { key: "birth_date", label: "Doğum Tarixi" },
+      { key: "days_until_birthday", label: "Qalan Gün" },
+      { key: "age_turning", label: "Yaş" },
     ],
   },
   {
@@ -623,7 +742,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "license_expiry", label: "Vəsiqə bitmə" },
       { key: "tachograph_expiry", label: "Taxoqraf bitmə" },
       { key: "medical_expiry", label: "Tibbi arayış" },
-      { key: "compliance_status", label: "Status" },
+      { key: "status", label: "Status" },
     ],
   },
   {
@@ -638,7 +757,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     columns: [
       { key: "contract_number", label: "Müqavilə №" },
       { key: "employee_name", label: "Əməkdaş" },
-      { key: "contract_type", label: "Növ" },
+      { key: "contract_type_label", label: "Növ" },
       { key: "start_date", label: "Başlanğıc" },
       { key: "end_date", label: "Bitmə" },
       { key: "status", label: "Status" },
@@ -657,11 +776,13 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     extractRows: (d) => d?.permits || [],
     columns: [
       { key: "permit_number", label: "İcazə №" },
-      { key: "country", label: "Ölkə" },
+      { key: "title", label: "Başlıq" },
+      { key: "country_or_authority", label: "Ölkə / Qurum" },
       { key: "permit_type", label: "Növ" },
       { key: "vehicle_plate", label: "Maşın" },
-      { key: "valid_until", label: "Etibarlıdır" },
-      { key: "status", label: "Status" },
+      { key: "quota_remaining", label: "Qalıq Kvota" },
+      { key: "expiry_date", label: "Etibarlıdır" },
+      { key: "days_left", label: "Qalan gün" },
     ],
   },
   {
@@ -674,12 +795,14 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     endpoint: "/api/v1/legal/claims",
     extractRows: (d) => d?.claims || [],
     columns: [
-      { key: "claim_number", label: "İddia №" },
+      { key: "case_number", label: "İddia №" },
       { key: "shipment_code", label: "Reys №" },
-      { key: "claimant_name", label: "İddiaçı" },
+      { key: "counterparty_name", label: "Tərəfdaş" },
       { key: "claim_type", label: "Növ" },
-      { key: "claimed_amount_azn", label: "Məbləğ (AZN)" },
-      { key: "status", label: "Status" },
+      { key: "claim_amount_azn", label: "Məbləğ (AZN)" },
+      { key: "insured_recovery_azn", label: "Sığorta Ödənişi (AZN)" },
+      { key: "stage", label: "Mərhələ" },
+      { key: "incident_date", label: "Hadisə tarixi" },
     ],
   },
   {
@@ -694,10 +817,31 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     columns: [
       { key: "protocol_number", label: "Akt №" },
       { key: "shipment_code", label: "Reys №" },
+      { key: "receiver_company", label: "Qəbul edən" },
       { key: "incident_date", label: "Hadisə tarixi" },
-      { key: "damage_summary", label: "Zərər təsviri" },
-      { key: "estimated_loss_azn", label: "Zərər (AZN)" },
-      { key: "status", label: "Status" },
+      { key: "location", label: "Məkan" },
+      { key: "damage_type_labels", label: "Zərər növləri" },
+      { key: "total_damaged_kg", label: "Zərər çəki (kq)" },
+      { key: "seal_status", label: "Plomb statusu" },
+    ],
+  },
+  {
+    id: "legal_esign",
+    label: "Müqavilə İmza İzləmə Cədvəli",
+    permission: "legal.damage_act.create",
+    anyPermissions: ["legal.damage_act.create", "legal.contract.manage"],
+    service: "legal",
+    entityType: "legal_contracts_signing",
+    endpoint: "/api/v1/legal/contracts-signing",
+    extractRows: (d) => d?.contracts || [],
+    columns: [
+      { key: "contract_number", label: "Müqavilə №" },
+      { key: "counterparty_name", label: "Tərəfdaş" },
+      { key: "our_role", label: "Rolumuz" },
+      { key: "sign_prepared_at", label: "Hazırlandı" },
+      { key: "sign_downloaded_at", label: "Endirildi" },
+      { key: "sign_uploaded_at", label: "İmzalı Yükləndi" },
+      { key: "esign_status", label: "İmza statusu" },
     ],
   },
 
@@ -713,11 +857,12 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     extractRows: (d) => d?.quotes || [],
     columns: [
       { key: "quote_number", label: "Təklif №" },
-      { key: "company_name", label: "Müştəri" },
-      { key: "route", label: "Marşrut" },
-      { key: "total_amount", label: "Məbləğ" },
+      { key: "customer_name", label: "Müştəri" },
+      { key: "route_label", label: "Marşrut" },
+      { key: "total_sell_orig", label: "Məbləğ" },
       { key: "currency", label: "Valyuta" },
       { key: "status", label: "Status" },
+      { key: "valid_until", label: "Etibarlıdır" },
     ],
   },
   {
@@ -732,8 +877,9 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     columns: [
       { key: "activity_type", label: "Növ" },
       { key: "subject", label: "Mövzu" },
-      { key: "company_name", label: "Müştəri" },
+      { key: "customer_name", label: "Müştəri" },
       { key: "owner_name", label: "Menecer" },
+      { key: "priority", label: "Prioritet" },
       { key: "due_date", label: "Tarix" },
       { key: "status", label: "Status" },
     ],
@@ -749,9 +895,11 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     extractRows: (d) => d?.campaigns || [],
     columns: [
       { key: "name", label: "Kampaniya" },
-      { key: "channel", label: "Kanal" },
+      { key: "platform", label: "Platforma" },
       { key: "budget_azn", label: "Büdcə (AZN)" },
+      { key: "spent_azn", label: "Xərclənən (AZN)" },
       { key: "leads_generated", label: "Müraciət" },
+      { key: "deals_won", label: "Qazanılan" },
       { key: "status", label: "Status" },
     ],
   },
@@ -767,6 +915,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     endpoint: "/api/v1/tasks/items",
     extractRows: (d) => (Array.isArray(d) ? d : d?.items || d?.tasks || []),
     columns: [
+      { key: "task_code", label: "Kod" },
       { key: "title", label: "Tapşırıq" },
       { key: "category", label: "Kateqoriya" },
       { key: "assignee_name", label: "Məsul şəxs" },
@@ -786,10 +935,10 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     extractRows: (d) => d?.drivers || [],
     columns: [
       { key: "full_name", label: "Sürücü" },
-      { key: "phone_number", label: "Telefon" },
-      { key: "vehicle_plate", label: "Maşın №" },
+      { key: "phone", label: "Telefon" },
+      { key: "truck_plate", label: "Maşın №" },
       { key: "telegram_username", label: "Telegram" },
-      { key: "link_status", label: "Status" },
+      { key: "status", label: "Status" },
       { key: "unread_count", label: "Oxunmamış" },
     ],
   },
@@ -917,10 +1066,12 @@ export function ReadOnlyTablesWorkspace({
     ].join(",");
     const body = filtered
       .map((row, idx) => {
-        const rid = String(row?.id ?? row?.plate ?? row?.number ?? idx);
-        const builtinVals = tableDef.columns.map(
-          (c) => `"${String(row?.[c.key] ?? "").replace(/"/g, '""')}"`
-        );
+        const rid = String(row?.id ?? row?.employee_id ?? row?.plate ?? row?.number ?? idx);
+        const builtinVals = tableDef.columns.map((c) => {
+          const v = row?.[c.key];
+          const text = Array.isArray(v) ? v.join(", ") : String(v ?? "");
+          return `"${text.replace(/"/g, '""')}"`;
+        });
         const customVals = customCols.map((c) => {
           const cell = schema.values[rid]?.[c.column_key];
           const val = cell?.file_name || cell?.value || c.default_value || "";
@@ -1126,23 +1277,32 @@ export function ReadOnlyTablesWorkspace({
                   </tr>
                 ) : (
                   filtered.map((row, idx) => {
-                    const rid = String(row?.id ?? row?.plate ?? row?.number ?? idx);
+                    const rid = String(row?.id ?? row?.employee_id ?? row?.plate ?? row?.number ?? idx);
                     return (
                       <tr key={rid} className="hover:bg-[#F7F7FB]">
                         {tableDef.columns
                           .filter((c) => !schema.hiddenColumns.includes(c.key))
                           .map((c) => {
                             const raw = row?.[c.key];
-                            const display =
-                              typeof raw === "boolean"
-                                ? raw
-                                  ? "Bəli"
-                                  : "Xeyr"
-                                : typeof raw === "number"
-                                  ? raw.toLocaleString("az-AZ", { maximumFractionDigits: 2 })
-                                  : raw === null || raw === undefined || raw === ""
-                                    ? "—"
-                                    : String(raw);
+                            const formatCell = (val: any): string => {
+                              if (val === null || val === undefined || val === "") return "—";
+                              if (typeof val === "boolean") return val ? "Bəli" : "Xeyr";
+                              if (typeof val === "number") {
+                                return val.toLocaleString("az-AZ", { maximumFractionDigits: 2 });
+                              }
+                              if (Array.isArray(val)) {
+                                return val.length ? val.map((x) => formatCell(x)).join(", ") : "—";
+                              }
+                              if (typeof val === "object") {
+                                return JSON.stringify(val);
+                              }
+                              const s = String(val);
+                              if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) {
+                                return s.slice(0, 16).replace("T", " ");
+                              }
+                              return s;
+                            };
+                            const display = formatCell(raw);
                             return (
                               <td key={c.key} className="px-4 py-2.5 whitespace-nowrap">
                                 {display}

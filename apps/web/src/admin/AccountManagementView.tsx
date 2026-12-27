@@ -37,18 +37,26 @@ import {
   ServiceSectionPermissionsEditor,
   getSectionsForService,
 } from "@/admin/ServiceSectionPermissionsEditor";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 export function AccountManagementView({
   currentUser,
   onUserUpdated,
   onLogout,
   onNotify,
+  sectionMode,
 }: {
   currentUser: any;
   onUserUpdated: () => void;
   onLogout: () => void;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
+
   const canManageOwners = Boolean(currentUser?.permissions?.can_manage_owners || currentUser?.role_code === "super_admin");
   const canManageEmployees = Boolean(
     currentUser?.permissions?.can_manage_employees ||
@@ -57,7 +65,13 @@ export function AccountManagementView({
   );
 
   const [tab, setTab] = useState<"accounts" | "roles" | "outbox" | "profile">(
-    canManageEmployees ? "accounts" : "profile"
+    isTableOnly
+      ? "accounts"
+      : canManageEmployees
+        ? isOpsOnly
+          ? "roles"
+          : "accounts"
+        : "profile"
   );
   const [accounts, setAccounts] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
@@ -564,6 +578,7 @@ export function AccountManagementView({
   return (
     <div className="space-y-4">
       {/* Header Banner */}
+      {!isTableOnly && (
       <div className="rounded-[14px] bg-[#1E1E1E] text-[#F2F2F2] p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#DDF32C] uppercase">
@@ -598,6 +613,7 @@ export function AccountManagementView({
           )}
         </div>
       </div>
+      )}
 
       {/* Latest Password Link Dispatched Confirmation (NO secret link exposed to owner!) */}
       {latestInvite && (
@@ -624,18 +640,21 @@ export function AccountManagementView({
       )}
 
       {/* Sub-Tabs */}
+      {!isTableOnly && (
       <div className="uyol-card p-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {canManageEmployees && (
             <>
-              <button
-                onClick={() => setTab("accounts")}
-                className={`px-3.5 py-2 rounded-[9px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                  tab === "accounts" ? "bg-[#1E1E1E] text-[#DDF32C]" : "bg-[#F2F2F7] text-[#333333]"
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" /> İstifadəçi Hesabları ({accounts.length})
-              </button>
+              {!isOpsOnly && (
+                <button
+                  onClick={() => setTab("accounts")}
+                  className={`px-3.5 py-2 rounded-[9px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                    tab === "accounts" ? "bg-[#1E1E1E] text-[#DDF32C]" : "bg-[#F2F2F7] text-[#333333]"
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" /> İstifadəçi Hesabları ({accounts.length})
+                </button>
+              )}
               <button
                 onClick={() => setTab("roles")}
                 className={`px-3.5 py-2 rounded-[9px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
@@ -667,9 +686,19 @@ export function AccountManagementView({
           <RefreshCw className="w-3.5 h-3.5" />
         </button>
       </div>
+      )}
+
+      {isOpsOnly && canManageEmployees && (
+        <SplitTableRedirectCard
+          title="İstifadəçi Hesabları Cədvəli"
+          count={accounts.length}
+          tableId="admin_accounts"
+          description="Bütün istifadəçi hesabları, rol dəyişikliyi, şifrə sıfırlama və silmə/bərpa əməliyyatları «Cədvəllər hissəsi»-ndə yerləşir."
+        />
+      )}
 
       {/* TAB 1: ACCOUNTS TABLE */}
-      {tab === "accounts" && canManageEmployees && (
+      {(isTableOnly || (!isOpsOnly && tab === "accounts")) && canManageEmployees && (
         <div className="space-y-3">
           <div className="uyol-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <div className="flex flex-wrap items-center gap-3">
@@ -930,7 +959,7 @@ export function AccountManagementView({
       )}
 
       {/* TAB 2: GRANULAR ROLES & ATOMIC PERMISSIONS STUDIO */}
-      {tab === "roles" && canManageEmployees && (
+      {!isTableOnly && tab === "roles" && canManageEmployees && (
         <RolesAndPermissionsPanel
           roles={roles}
           categories={permissionCategories}
@@ -942,8 +971,8 @@ export function AccountManagementView({
         />
       )}
 
-      {/* TAB 3: EMAIL OUTBOX (Audit Log Only — NO secret password links shown!) */}
-      {tab === "outbox" && canManageEmployees && (
+      {/* TAB 3: EMAIL OUTBOX (Audit Log Cards — NO raw table in Operations, NO secret password links shown!) */}
+      {!isTableOnly && tab === "outbox" && canManageEmployees && (
         <div className="space-y-3">
           <div className="uyol-card p-3.5 text-[12px] flex flex-wrap items-center justify-between gap-2">
             <span>
@@ -954,25 +983,23 @@ export function AccountManagementView({
               Təhlükəsizlik səbəbilə şifrə linkləri gizlidir və yalnız istifadəçinin əsas e-poçt ünvanına göndərilir.
             </span>
           </div>
-          <div className="uyol-card overflow-x-auto">
-            <table className="w-full text-left text-[12px]">
-              <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
-                <tr>
-                  <th className="px-4 py-2.5">Alıcı / Əsas E-poçt</th>
-                  <th className="px-4 py-2.5">Mövzu</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Tarix</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECECF2]">
-                {outbox.map((em) => (
-                  <tr key={em.id}>
-                    <td className="px-4 py-2.5">
-                      <div className="font-semibold text-[#1E1E1E]">{em.recipient_name}</div>
-                      <div className="text-[11px] font-mono text-[#555555]">{em.recipient_email} · {em.recipient_role}</div>
-                    </td>
-                    <td className="px-4 py-2.5">{em.subject}</td>
-                    <td className="px-4 py-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {outbox.length === 0 ? (
+              <div className="uyol-card p-8 text-center text-[12.5px] text-[#666666] md:col-span-2">
+                Hələ dəvət e-poçtu göndərilməyib.
+              </div>
+            ) : (
+              outbox.map((em) => (
+                <div key={em.id} className="uyol-card p-4 flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="font-semibold text-[13px] text-[#1E1E1E]">{em.recipient_name}</div>
+                    <div className="text-[11.5px] font-mono text-[#555555] truncate">
+                      {em.recipient_email} · {em.recipient_role}
+                    </div>
+                    <div className="text-[12px] text-[#333333]">{em.subject}</div>
+                  </div>
+                  <div className="text-right shrink-0 space-y-1.5">
+                    <div>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
                           em.delivery_status === "smtp_sent"
@@ -988,20 +1015,20 @@ export function AccountManagementView({
                             ? "Göndəriş Xətası"
                             : "SMTP Gözləyir"}
                       </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right text-[11px] font-mono text-[#555555]">
+                    </div>
+                    <div className="text-[11px] font-mono text-[#666666]">
                       {String(em.created_at || "").slice(0, 16).replace("T", " ")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}
 
       {/* TAB 4: MY ACCOUNT & SECURITY (Every Logged-In User!) */}
-      {tab === "profile" && (
+      {!isTableOnly && tab === "profile" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <form onSubmit={handleSaveProfile} className="uyol-card p-5 space-y-3.5 text-[12.5px]">
             <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Şəxsi Profil Məlumatları</h3>

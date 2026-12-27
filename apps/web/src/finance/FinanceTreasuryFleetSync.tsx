@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { downloadApiFile, financeFetch } from "@/lib/api";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 import { fmtMoney } from "./FinanceDashboardAndTrips";
 
 // ============================================================================
@@ -29,12 +30,20 @@ import { fmtMoney } from "./FinanceDashboardAndTrips";
 export function FinanceTreasuryView({
   role,
   onNotify,
+  sectionMode,
 }: {
   role: string;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const paySchema = useDynamicColumns("finance", "finance_payments");
-  const [subTab, setSubTab] = useState<"accounts" | "payments" | "calendar" | "import">("accounts");
+  const [subTab, setSubTab] = useState<"accounts" | "payments" | "calendar" | "import">(
+    isTableOnly ? "payments" : "accounts"
+  );
   const [accountsData, setAccountsData] = useState<any>(null);
   const [payments, setPayments] = useState<any[]>([]);
   const [calendar, setCalendar] = useState<any>(null);
@@ -233,14 +242,22 @@ export function FinanceTreasuryView({
 
   return (
     <div className="space-y-4">
+      {!isTableOnly && (
       <div className="uyol-card p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {[
-            { id: "accounts", label: "Bank & Kassa Hesabları" },
-            { id: "payments", label: "Ödənişlər & Bağlanma" },
-            { id: "calendar", label: "Ödəniş Təqvimi (Cash Gap)" },
-            { id: "import", label: "Bank Çıxarışı (CSV/Excel)" },
-          ].map((t) => (
+          {(isOpsOnly
+            ? [
+                { id: "accounts", label: "Bank & Kassa Hesabları" },
+                { id: "calendar", label: "Ödəniş Təqvimi (Cash Gap)" },
+                { id: "import", label: "Bank Çıxarışı (CSV/Excel)" },
+              ]
+            : [
+                { id: "accounts", label: "Bank & Kassa Hesabları" },
+                { id: "payments", label: "Ödənişlər & Bağlanma" },
+                { id: "calendar", label: "Ödəniş Təqvimi (Cash Gap)" },
+                { id: "import", label: "Bank Çıxarışı (CSV/Excel)" },
+              ]
+          ).map((t) => (
             <button
               key={t.id}
               onClick={() => setSubTab(t.id as any)}
@@ -261,6 +278,16 @@ export function FinanceTreasuryView({
           </button>
         </div>
       </div>
+      )}
+
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Bank & Kassa Hərəkətləri Cədvəli"
+          count={payments.length}
+          tableId="fin_payments"
+          description="Bütün daxilolma, məxaric, FX fərqi və Storno əməliyyatları «Cədvəllər hissəsi»-ndə yerləşir."
+        />
+      )}
 
       {subTab === "accounts" && accountsData && (
         <div className="space-y-4">
@@ -293,7 +320,7 @@ export function FinanceTreasuryView({
         </div>
       )}
 
-      {subTab === "payments" && (
+      {!isOpsOnly && subTab === "payments" && (
         <div className="uyol-card overflow-x-auto">
           <div className="px-4 py-2.5 border-b border-[#E6E6E6] flex items-center justify-between">
             <span className="text-[13px] font-semibold text-[#1E1E1E]">Ödənişlər &amp; Faktura Bağlanması ({payments.length})</span>
@@ -397,6 +424,7 @@ export function FinanceTreasuryView({
             <button type="submit" className="uyol-btn-primary py-2 cursor-pointer">Təqvimə Əlavə Et</button>
           </form>
 
+          {!isOpsOnly && (
           <div className="uyol-card overflow-x-auto">
             <table className="w-full text-left text-[12px]">
               <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
@@ -433,6 +461,7 @@ export function FinanceTreasuryView({
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -460,36 +489,27 @@ export function FinanceTreasuryView({
           </div>
 
           {stmtRows.length > 0 && (
-            <table className="w-full text-left text-[12px] border border-[#E6E6E6]">
-              <thead className="bg-[#F2F2F7]">
-                <tr>
-                  <th className="px-3 py-2">Tarix</th>
-                  <th className="px-3 py-2">Məbləğ</th>
-                  <th className="px-3 py-2">Təsvir</th>
-                  <th className="px-3 py-2">Tapılan Kontragent</th>
-                  <th className="px-3 py-2">Təklif Olunan Faktura</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E6E6E6]">
-                {stmtRows.map((r) => (
-                  <tr key={r.row_no}>
-                    <td className="px-3 py-2">{r.date}</td>
-                    <td className="px-3 py-2 font-semibold">{fmtMoney(r.amount, r.currency)}</td>
-                    <td className="px-3 py-2">{r.description}</td>
-                    <td className="px-3 py-2">{r.matched_counterparty_name || "Tapılmadı"}</td>
-                    <td className="px-3 py-2">
-                      {r.suggested_invoice_number ? (
-                        <span className="px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] font-semibold text-[11px]">
-                          {r.suggested_invoice_number} (Yüksək uyğunluq)
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="space-y-2">
+              {stmtRows.map((r) => (
+                <div key={r.row_no} className="p-3 rounded-[10px] border border-[#E6E6E6] bg-[#FAFAFC] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                  <div className="min-w-0">
+                    <span className="font-mono text-[#555555]">{r.date}</span>
+                    <span className="mx-1.5 text-[#999999]">·</span>
+                    <span className="font-semibold text-[#1E1E1E]">{fmtMoney(r.amount, r.currency)}</span>
+                    <span className="mx-1.5 text-[#999999]">·</span>
+                    <span className="text-[#333333]">{r.description}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] text-[#555555]">{r.matched_counterparty_name || "Kontragent tapılmadı"}</span>
+                    {r.suggested_invoice_number && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] font-semibold text-[11px]">
+                        {r.suggested_invoice_number}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -608,10 +628,18 @@ export function FinanceTreasuryView({
 export function FinanceFleetFinanceView({
   role,
   onNotify,
+  sectionMode,
+  tableKind,
 }: {
   role: string;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+  tableKind?: "expenses" | "settlements";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const fleetExpSchema = useDynamicColumns("finance", "finance_fleet_expenses");
   const drvSetSchema = useDynamicColumns("finance", "finance_driver_settlements");
   const [analytics, setAnalytics] = useState<any>(null);
@@ -724,7 +752,7 @@ export function FinanceFleetFinanceView({
         </div>
       )}
       {/* Fleet Analytics Summary */}
-      {analytics && (
+      {!isTableOnly && analytics && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div className="uyol-card p-4">
             <div className="text-[11.5px] text-[#3A3A3A]">Ümumi Avtopark Xərcləri</div>
@@ -744,6 +772,7 @@ export function FinanceFleetFinanceView({
       )}
 
       {/* Vehicle Analytics Table */}
+      {effectiveSection === "all" && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-3 border-b border-[#E6E6E6] font-semibold text-[13.5px]">Nəqliyyat Vasitəsi üzrə Xərc və Yanacaq Normativ Analizi</div>
         <table className="w-full text-left text-[12px]">
@@ -783,8 +812,10 @@ export function FinanceFleetFinanceView({
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Add Fleet Expense Form */}
+      {!isTableOnly && (
       <form onSubmit={handleAddFleet} className="uyol-card p-4 grid grid-cols-1 sm:grid-cols-7 gap-2 text-[12px]">
         <input value={plate} onChange={(e) => setPlate(e.target.value)} placeholder="Qeydiyyat №" className="uyol-input px-2.5 py-2" required />
         <select value={cat} onChange={(e) => setCat(e.target.value)} className="uyol-input px-2.5 py-2">
@@ -809,8 +840,10 @@ export function FinanceFleetFinanceView({
           <button type="submit" className="uyol-btn-primary px-3 py-2 cursor-pointer shrink-0">+ Yaz</button>
         </div>
       </form>
+      )}
 
       {/* Detailed Fleet Expenses Log */}
+      {!isOpsOnly && (!isTableOnly || !tableKind || tableKind === "expenses") && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-3 border-b border-[#E6E6E6] flex items-center justify-between gap-2">
           <span className="font-semibold text-[13px]">Avtopark Xərc Qeydləri ({expenses.length})</span>
@@ -850,8 +883,10 @@ export function FinanceFleetFinanceView({
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Driver Settlements Table */}
+      {!isOpsOnly && (!isTableOnly || tableKind === "settlements") && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-3 border-b border-[#E6E6E6] flex flex-wrap justify-between items-center gap-2">
           <span className="font-semibold text-[13.5px]">Sürücü Hesablaşma Cədvəli (Reys / km / Ton / % + Ezamiyyət − Cərimə)</span>
@@ -902,8 +937,10 @@ export function FinanceFleetFinanceView({
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Add Driver Settlement */}
+      {!isTableOnly && (
       <form onSubmit={handleAddDriver} className="uyol-card p-3.5 grid grid-cols-1 sm:grid-cols-8 gap-2 text-[12px]">
         <input value={drvName} onChange={(e) => setDrvName(e.target.value)} placeholder="Sürücü Ad Soyad" className="uyol-input px-2.5 py-2 sm:col-span-2" required />
         <select value={drvBasis} onChange={(e) => setDrvBasis(e.target.value)} className="uyol-input px-2.5 py-2">
@@ -925,6 +962,16 @@ export function FinanceFleetFinanceView({
         <input type="number" step="0.01" value={drvFine} onChange={(e) => setDrvFine(e.target.value)} placeholder="Cərimə (−)" className="uyol-input px-2.5 py-2" />
         <button type="submit" className="uyol-btn-dark py-2 cursor-pointer">Hesabla</button>
       </form>
+      )}
+
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Avtopark Xərcləri & Sürücü Hesablaşmaları Cədvəlləri"
+          count={expenses.length + settlements.length}
+          tableId="fin_fleet_expenses"
+          description="Avtopark xərc qeydləri və sürücü hesablaşma təsdiqləri «Cədvəllər hissəsi»-ndə yerləşir."
+        />
+      )}
     </div>
   );
 }
@@ -935,10 +982,16 @@ export function FinanceFleetFinanceView({
 export function FinanceFxAnd1cView({
   role,
   onNotify,
+  sectionMode,
 }: {
   role: string;
   onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const fxSchema = useDynamicColumns("finance", "finance_exchange_rates");
   const onecSchema = useDynamicColumns("finance", "finance_1c_logs");
   const [subTab, setSubTab] = useState<"fx" | "onec" | "ledger" | "audit" | "settings">("fx");
@@ -1041,6 +1094,7 @@ export function FinanceFxAnd1cView({
 
   return (
     <div className="space-y-4">
+      {!isTableOnly && (
       <div className="uyol-card p-3 flex flex-wrap gap-2">
         {[
           { id: "fx", label: "Məzənnələr (AZN Əsas)" },
@@ -1060,9 +1114,12 @@ export function FinanceFxAnd1cView({
           </button>
         ))}
       </div>
+      )}
 
       {subTab === "fx" && fxData && (
         <div className="space-y-4">
+          {!isTableOnly && (
+          <>
           <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
             {["AZN", "USD", "EUR", "GBP", "TRY", "RUB"].map((code) => {
               const info = fxData.latest?.[code];
@@ -1087,7 +1144,10 @@ export function FinanceFxAnd1cView({
               <RefreshCw className="w-3.5 h-3.5" /> Canlı API-dən Yenilə
             </button>
           </form>
+          </>
+          )}
 
+          {!isOpsOnly && (
           <div className="uyol-card overflow-x-auto">
             <div className="px-4 py-2.5 border-b border-[#E6E6E6] flex items-center justify-between">
               <span className="text-[13px] font-semibold">Məzənnə Tarixçəsi</span>
@@ -1116,6 +1176,15 @@ export function FinanceFxAnd1cView({
               </tbody>
             </table>
           </div>
+          )}
+          {isOpsOnly && (
+            <SplitTableRedirectCard
+              title="Valyuta Məzənnələri & Mühasibat Jurnalı Cədvəlləri"
+              count={(fxData.history || []).length}
+              tableId="fin_fx_rates"
+              description="Tarixi məzənnə cədvəli və 1C Mühasibat Jurnalı «Cədvəllər hissəsi»-ndə yerləşir."
+            />
+          )}
         </div>
       )}
 
@@ -1160,6 +1229,7 @@ export function FinanceFxAnd1cView({
             </div>
           )}
 
+          {!isOpsOnly && (
           <div className="uyol-card overflow-x-auto">
             <div className="px-4 py-2.5 border-b border-[#E6E6E6] flex items-center justify-between">
               <span className="font-semibold text-[13px]">1C Sinxronizasiya Logları</span>
@@ -1190,6 +1260,7 @@ export function FinanceFxAnd1cView({
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -1230,30 +1301,23 @@ export function FinanceFxAnd1cView({
       )}
 
       {subTab === "audit" && (
-        <div className="uyol-card overflow-x-auto">
-          <div className="px-4 py-3 border-b border-[#E6E6E6] font-semibold text-[13px]">
+        <div className="uyol-card p-4 space-y-2.5">
+          <div className="font-semibold text-[13px] text-[#1E1E1E]">
             Maliyyə Audit Logları (Dəyişməz · Silinmə qadağandır)
           </div>
-          <table className="w-full text-left text-[12px]">
-            <thead className="bg-[#F2F2F7]">
-              <tr>
-                <th className="px-3.5 py-2">Tarix / Vaxt</th>
-                <th className="px-3.5 py-2">İstifadəçi / Rol</th>
-                <th className="px-3.5 py-2">Əməliyyat</th>
-                <th className="px-3.5 py-2">Təsvir</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E6E6E6]">
-              {auditLogs.map((l) => (
-                <tr key={l.id}>
-                  <td className="px-3.5 py-2 font-mono text-[11px]">{l.created_at?.slice(0, 19).replace("T", " ")}</td>
-                  <td className="px-3.5 py-2"><b>{l.actor_name}</b> <span className="text-[10.5px] text-[#3A3A3A]">({l.actor_role})</span></td>
-                  <td className="px-3.5 py-2"><span className="px-2 py-0.5 rounded bg-[#F2F2F7] font-mono text-[10.5px]">{l.action}</span></td>
-                  <td className="px-3.5 py-2">{l.summary}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="divide-y divide-[#ECECF2]">
+            {auditLogs.map((l) => (
+              <div key={l.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <div className="min-w-0">
+                  <span className="px-2 py-0.5 rounded bg-[#F2F2F7] font-mono text-[10.5px] mr-2">{l.action}</span>
+                  <span className="text-[#1E1E1E]">{l.summary}</span>
+                </div>
+                <div className="text-[11px] text-[#555555] font-mono shrink-0">
+                  <b>{l.actor_name}</b> ({l.actor_role}) · {l.created_at?.slice(0, 19).replace("T", " ")}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

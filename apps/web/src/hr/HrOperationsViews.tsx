@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { apiFetch, downloadApiFile } from "@/lib/api";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 function fmtAzn(v: string | number | undefined) {
   return `${Number(v ?? 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
@@ -20,7 +21,17 @@ function fmtAzn(v: string | number | undefined) {
 // ============================================================================
 // SCREEN 4: Davamiyyət, Növbə və AETR Sürücü Sürmə Saatı
 // ============================================================================
-export function HrAttendanceView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function HrAttendanceView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const attSchema = useDynamicColumns("hr", "hr_attendance");
   const [records, setRecords] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
@@ -69,6 +80,7 @@ export function HrAttendanceView({ onNotify }: { onNotify: (msg: string) => void
 
   return (
     <div className="space-y-4">
+      {!isTableOnly && (
       <form onSubmit={handleAdd} className="uyol-card p-4 grid grid-cols-1 sm:grid-cols-7 gap-2 text-[12px]">
         <select value={empId} onChange={(e) => setEmpId(e.target.value)} className="uyol-input px-2.5 py-2 sm:col-span-2" required>
           {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name} ({e.department})</option>)}
@@ -85,7 +97,18 @@ export function HrAttendanceView({ onNotify }: { onNotify: (msg: string) => void
         <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Qeyd" className="uyol-input px-2.5 py-2" />
         <button type="submit" className="uyol-btn-primary py-2 cursor-pointer">+ Tabel Yaz</button>
       </form>
+      )}
 
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Davamiyyət & AETR Cədvəli"
+          count={records.length}
+          tableId="hr_attendance"
+          description="Bütün davamiyyət qeydləri və AETR sürmə saatı pozuntuları «Cədvəllər hissəsi»-ndədir."
+        />
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-2.5 border-b border-[#E6E6E6] flex items-center justify-between">
           <span className="text-[13px] font-semibold text-[#1E1E1E]">Davamiyyət &amp; AETR Jurnalı ({records.length})</span>
@@ -125,6 +148,7 @@ export function HrAttendanceView({ onNotify }: { onNotify: (msg: string) => void
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }
@@ -132,7 +156,17 @@ export function HrAttendanceView({ onNotify }: { onNotify: (msg: string) => void
 // ============================================================================
 // SCREEN 5: Məzuniyyət, Xəstəlik & Beynəlxalq Ezamiyyət
 // ============================================================================
-export function HrLeavesView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function HrLeavesView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const leaveSchema = useDynamicColumns("hr", "hr_leaves");
   const [leaves, setLeaves] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
@@ -190,6 +224,7 @@ export function HrLeavesView({ onNotify }: { onNotify: (msg: string) => void }) 
 
   return (
     <div className="space-y-4">
+      {!isTableOnly && (
       <form onSubmit={handleAdd} className="uyol-card p-4 grid grid-cols-1 sm:grid-cols-7 gap-2 text-[12px]">
         <select value={empId} onChange={(e) => setEmpId(e.target.value)} className="uyol-input px-2.5 py-2 sm:col-span-2">
           {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name} (Qalıq: {e.annual_leave_balance_days}g)</option>)}
@@ -205,7 +240,18 @@ export function HrLeavesView({ onNotify }: { onNotify: (msg: string) => void }) 
         <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Marşrut / Səbəb" className="uyol-input px-2.5 py-2" required />
         <button type="submit" className="uyol-btn-primary py-2 cursor-pointer">+ Müraciət</button>
       </form>
+      )}
 
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Məzuniyyət & Ezamiyyət Cədvəli"
+          count={leaves.length}
+          tableId="hr_leaves"
+          description="Məzuniyyət və ezamiyyət sorğularının siyahısı, təsdiq və imtina düymələri «Cədvəllər hissəsi»-ndədir."
+        />
+      )}
+
+      {!isOpsOnly && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-2.5 border-b border-[#E6E6E6] flex items-center justify-between">
           <span className="text-[13px] font-semibold text-[#1E1E1E]">Məzuniyyət &amp; Ezamiyyətlər ({leaves.length})</span>
@@ -255,6 +301,7 @@ export function HrLeavesView({ onNotify }: { onNotify: (msg: string) => void }) 
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }
@@ -372,7 +419,19 @@ export function HrPayrollView({ onNotify }: { onNotify: (msg: string) => void })
 // ============================================================================
 // SCREEN 7: İşə Qəbul (Recruitment -> One-Click Hire) & SƏTƏM Təlimləri
 // ============================================================================
-export function HrRecruitmentAndSafetyView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function HrRecruitmentAndSafetyView({
+  onNotify,
+  sectionMode,
+  tableKind,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+  tableKind?: "candidates" | "trainings";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const candSchema = useDynamicColumns("hr", "hr_candidates");
   const trainSchema = useDynamicColumns("hr", "hr_trainings");
   const [rec, setRec] = useState<any>({ vacancies: [], candidates: [] });
@@ -425,31 +484,45 @@ export function HrRecruitmentAndSafetyView({ onNotify }: { onNotify: (msg: strin
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        {(rec.vacancies || []).map((v: any) => (
-          <div key={v.id} className="uyol-card p-4 space-y-1.5">
-            <div className="flex justify-between items-start">
-              <div className="text-[14px] font-bold text-[#1E1E1E]">{v.title}</div>
-              <span className="px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-semibold">
-                {v.open_positions} açıq yer
-              </span>
-            </div>
-            <div className="text-[11.5px] text-[#3A3A3A]">{v.department} · <b>{v.salary_range}</b></div>
-            <div className="text-[11.5px] text-[#3A3A3A]">{v.requirements}</div>
+      {!isTableOnly && (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {(rec.vacancies || []).map((v: any) => (
+              <div key={v.id} className="uyol-card p-4 space-y-1.5">
+                <div className="flex justify-between items-start">
+                  <div className="text-[14px] font-bold text-[#1E1E1E]">{v.title}</div>
+                  <span className="px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-semibold">
+                    {v.open_positions} açıq yer
+                  </span>
+                </div>
+                <div className="text-[11.5px] text-[#3A3A3A]">{v.department} · <b>{v.salary_range}</b></div>
+                <div className="text-[11.5px] text-[#3A3A3A]">{v.requirements}</div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
 
-      <form onSubmit={handleAddCandidate} className="uyol-card p-3.5 grid grid-cols-1 sm:grid-cols-5 gap-2 text-[12px]">
-        <input value={candName} onChange={(e) => setCandName(e.target.value)} placeholder="Namizəd Ad Soyad" className="uyol-input px-2.5 py-2" required />
-        <input value={candPhone} onChange={(e) => setCandPhone(e.target.value)} placeholder="Telefon" className="uyol-input px-2.5 py-2" required />
-        <input value={candVac} onChange={(e) => setCandVac(e.target.value)} placeholder="Vakansiya" className="uyol-input px-2.5 py-2" />
-        <input value={candLic} onChange={(e) => setCandLic(e.target.value)} placeholder="Vəsiqə (CE / ADR)" className="uyol-input px-2.5 py-2" />
-        <button type="submit" className="uyol-btn-primary py-2 inline-flex items-center justify-center gap-1 cursor-pointer">
-          <Plus className="w-3.5 h-3.5" /> Namizəd Əlavə Et
-        </button>
-      </form>
+          <form onSubmit={handleAddCandidate} className="uyol-card p-3.5 grid grid-cols-1 sm:grid-cols-5 gap-2 text-[12px]">
+            <input value={candName} onChange={(e) => setCandName(e.target.value)} placeholder="Namizəd Ad Soyad" className="uyol-input px-2.5 py-2" required />
+            <input value={candPhone} onChange={(e) => setCandPhone(e.target.value)} placeholder="Telefon" className="uyol-input px-2.5 py-2" required />
+            <input value={candVac} onChange={(e) => setCandVac(e.target.value)} placeholder="Vakansiya" className="uyol-input px-2.5 py-2" />
+            <input value={candLic} onChange={(e) => setCandLic(e.target.value)} placeholder="Vəsiqə (CE / ADR)" className="uyol-input px-2.5 py-2" />
+            <button type="submit" className="uyol-btn-primary py-2 inline-flex items-center justify-center gap-1 cursor-pointer">
+              <Plus className="w-3.5 h-3.5" /> Namizəd Əlavə Et
+            </button>
+          </form>
 
+          {isOpsOnly && (
+            <SplitTableRedirectCard
+              title="Namizədlər & SƏTƏM Təlimləri Cədvəlləri"
+              count={(rec.candidates || []).length + trainings.length}
+              tableId="hr_candidates"
+              description="Namizədləri bir kliklə işə qəbul etmək və SƏTƏM sertifikat cədvəlinə baxmaq üçün «Cədvəllər hissəsi»-nə keçin."
+            />
+          )}
+        </>
+      )}
+
+      {!isOpsOnly && (!isTableOnly || !tableKind || tableKind === "candidates") && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-3 border-b border-[#E6E6E6] flex items-center justify-between gap-2">
           <span className="font-semibold text-[13.5px]">Namizədlər — Bir Kliklə İşə Qəbul</span>
@@ -491,7 +564,9 @@ export function HrRecruitmentAndSafetyView({ onNotify }: { onNotify: (msg: strin
           </tbody>
         </table>
       </div>
+      )}
 
+      {!isOpsOnly && (!isTableOnly || tableKind === "trainings") && (
       <div className="uyol-card overflow-x-auto">
         <div className="px-4 py-3 border-b border-[#E6E6E6] flex items-center justify-between gap-2">
           <span className="font-semibold text-[13.5px] flex items-center gap-1.5">
@@ -522,6 +597,7 @@ export function HrRecruitmentAndSafetyView({ onNotify }: { onNotify: (msg: strin
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

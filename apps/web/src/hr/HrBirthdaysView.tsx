@@ -4,14 +4,20 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Cake, Calendar, Check, Megaphone, RefreshCw, Save, Sparkles } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 
 export function HrBirthdaysView({
   onNotify,
   onOpenChat,
+  sectionMode,
 }: {
   onNotify: (msg: string) => void;
   onOpenChat?: () => void;
+  sectionMode?: "operations" | "table";
 }) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
   const bdaySchema = useDynamicColumns("hr", "hr_birthdays");
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -204,7 +210,17 @@ export function HrBirthdaysView({
         </div>
       )}
 
+      {isOpsOnly && (
+        <SplitTableRedirectCard
+          title="Əməkdaşların Doğum Tarixləri Cədvəli"
+          count={allEmployees.length}
+          tableId="hr_birthdays"
+          description="Bütün əməkdaşların doğum tarixlərini cədvəldən redaktə etmək üçün «Cədvəllər hissəsi»-nə keçin."
+        />
+      )}
+
       {/* ALL EMPLOYEES BIRTHDAY DIRECTORY & INLINE EDITOR */}
+      {!isOpsOnly && (
       <div className="uyol-card overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#E6E6E6] flex items-center justify-between gap-2">
           <div>
@@ -289,6 +305,7 @@ export function HrBirthdaysView({
           </table>
         </div>
       </div>
+      )}
     </div>
   );
 }

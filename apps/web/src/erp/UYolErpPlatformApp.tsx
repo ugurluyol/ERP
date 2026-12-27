@@ -117,7 +117,7 @@ import {
   HrRecruitmentAndSafetyView,
 } from "@/hr/HrOperationsViews";
 import { SalaryManagementWorkspace } from "@/hr/SalaryManagementWorkspace";
-import { HrContractsView } from "@/hr/HrDocumentsAndContractsViews";
+import { HrContractsView, HrDocumentVaultPanel } from "@/hr/HrDocumentsAndContractsViews";
 import { HrBirthdaysView } from "@/hr/HrBirthdaysView";
 import {
   CrmAccountsView,
@@ -221,17 +221,17 @@ const PAGE_EMBEDDED_TABLES: Record<string, string[]> = {
   "work:fin_trips": ["fin_trips_tbl"],
   "work:fin_invoices": ["invoices"],
   "work:fin_arap": ["fin_counterparties", "fin_notes"],
-  "work:fin_treasury": ["fin_payments", "fin_fleet_expenses", "fin_ledger"],
+  "work:fin_treasury": ["fin_payments", "fin_fleet_expenses", "fin_driver_settlements", "fin_fx_rates", "fin_ledger"],
   // HR
-  "work:hr_hiring": ["employees", "hr_vacancies"],
+  "work:hr_hiring": ["employees", "hr_vacancies", "hr_candidates", "hr_trainings"],
   "work:hr_payroll": ["payroll"],
-  "work:hr_attendance": ["hr_attendance", "hr_leaves"],
+  "work:hr_attendance": ["hr_attendance", "hr_leaves", "hr_birthdays"],
   "work:hr_docs": ["hr_driver_docs", "hr_contracts"],
   // Legal
   "work:legal_contracts": ["contracts"],
   "work:legal_customs": ["customs"],
   "work:legal_docs": ["legal_permits"],
-  "work:legal_claims": ["legal_claims", "legal_damage"],
+  "work:legal_claims": ["legal_claims", "legal_damage", "legal_esign"],
   // CRM
   "work:crm_sales": ["clients", "deals", "crm_quotes"],
   "work:crm_social": ["crm_activities", "crm_campaigns"],
@@ -1700,6 +1700,141 @@ export default function UYolErpPlatformApp() {
     }
   };
 
+  /**
+   * Maps embedded table IDs to their interactive management table renderers (strictly 1 table per sub-section),
+   * preserving every row action (Edit, Delete, Approve, Storno, Reset Password, 1-Click Hire, Status Dropdown, PDF).
+   * Users can also switch any table to the pure DB / CSV / Drive Document Links view right from the toolbar.
+   */
+  const getInteractiveTableRenderers = (pageKey: string): Record<string, () => React.ReactNode> | undefined => {
+    switch (pageKey) {
+      case "admin:accounts":
+        return {
+          admin_accounts: () => (
+            <AccountManagementView
+              currentUser={currentUser}
+              onUserUpdated={loadAuth}
+              onLogout={handleLogout}
+              onNotify={notify}
+              sectionMode="table"
+            />
+          ),
+        };
+      case "admin:balance":
+        return {
+          admin_balance: () => (
+            <BalanceWorkspaceView
+              allowedServices={allowedServices}
+              serviceLicenses={serviceLicenses}
+              focusTopupTick={balanceTopupFocusTick}
+              onBalanceUpdated={setBusinessBalance}
+              onOpenMarketplace={() => {
+                setActiveArea("admin");
+                setActiveTab("services");
+                setSelectedMarketplaceServiceId(null);
+              }}
+              onNotify={notify}
+              sectionMode="table"
+            />
+          ),
+        };
+      case "tasks:kanban":
+        return {
+          tasks_items: () => <TasksWorkspace onNotify={notify} sectionMode="table" />,
+        };
+      case "work:fin_trips":
+        return {
+          fin_trips_tbl: () => <FinanceTripPnlView role={financeRole} onNotify={notify} sectionMode="table" />,
+        };
+      case "work:fin_invoices":
+        return {
+          invoices: () => <FinanceInvoicesView role={financeRole} onNotify={notify} sectionMode="table" />,
+        };
+      case "work:fin_arap":
+        return {
+          fin_counterparties: () => (
+            <FinanceArApView role={financeRole} onNotify={notify} sectionMode="table" initialSubTab="balances" />
+          ),
+          fin_notes: () => (
+            <FinanceArApView role={financeRole} onNotify={notify} sectionMode="table" initialSubTab="notes" />
+          ),
+        };
+      case "work:fin_treasury":
+        return {
+          fin_payments: () => <FinanceTreasuryView role={financeRole} onNotify={notify} sectionMode="table" />,
+          fin_fleet_expenses: () => (
+            <FinanceFleetFinanceView role={financeRole} onNotify={notify} sectionMode="table" tableKind="expenses" />
+          ),
+          fin_driver_settlements: () => (
+            <FinanceFleetFinanceView role={financeRole} onNotify={notify} sectionMode="table" tableKind="settlements" />
+          ),
+          fin_fx_rates: () => <FinanceFxAnd1cView role={financeRole} onNotify={notify} sectionMode="table" />,
+        };
+      case "work:hr_hiring":
+        return {
+          employees: () => <HrEmployeesView onNotify={notify} sectionMode="table" />,
+          hr_candidates: () => (
+            <HrRecruitmentAndSafetyView onNotify={notify} sectionMode="table" tableKind="candidates" />
+          ),
+          hr_trainings: () => (
+            <HrRecruitmentAndSafetyView onNotify={notify} sectionMode="table" tableKind="trainings" />
+          ),
+        };
+      case "work:hr_payroll":
+        return {
+          payroll: () => <SalaryManagementWorkspace onNotify={notify} sectionMode="table" />,
+        };
+      case "work:hr_attendance":
+        return {
+          hr_attendance: () => <HrAttendanceView onNotify={notify} sectionMode="table" />,
+          hr_leaves: () => <HrLeavesView onNotify={notify} sectionMode="table" />,
+          hr_birthdays: () => <HrBirthdaysView onNotify={notify} sectionMode="table" />,
+        };
+      case "work:hr_docs":
+        return {
+          hr_driver_docs: () => <HrDocumentVaultPanel onNotify={notify} sectionMode="table" />,
+          hr_contracts: () => <HrContractsView onNotify={notify} sectionMode="table" />,
+        };
+      case "work:legal_contracts":
+        return {
+          contracts: () => <LegalContractsHubView onNotify={notify} sectionMode="table" />,
+        };
+      case "work:legal_customs":
+        return {
+          customs: () => <LegalCustomsView onNotify={notify} sectionMode="table" />,
+        };
+      case "work:legal_claims":
+        return {
+          legal_claims: () => <LegalClaimsView onNotify={notify} sectionMode="table" />,
+        };
+      case "work:crm_sales":
+        return {
+          clients: () => <CrmAccountsView onNotify={notify} sectionMode="table" />,
+          crm_quotes: () => <CrmQuotesView onNotify={notify} sectionMode="table" />,
+        };
+      case "work:crm_social":
+        return {
+          crm_activities: () => <CrmActivitiesView onNotify={notify} sectionMode="table" />,
+        };
+      case "work:web_leads":
+        return {
+          leads: () => (
+            <WebPageWorkspace
+              activeTab="leads"
+              onSelectTab={(nextTab) => {
+                if (nextTab !== "leads") {
+                  navigateTo({ area: "work", tab: "web_studio", slide: nextTab });
+                }
+              }}
+              onNotify={notify}
+              sectionMode="table"
+            />
+          ),
+        };
+      default:
+        return undefined;
+    }
+  };
+
   const ActiveHeaderIcon: React.ComponentType<{ className?: string }> =
     activeArea === "__profile__"
       ? KeyRound
@@ -1986,6 +2121,7 @@ export default function UYolErpPlatformApp() {
                 <PageOperationsTablesSplit
                   pageKey="admin:accounts"
                   tableIds={PAGE_EMBEDDED_TABLES["admin:accounts"]}
+                  interactiveTableRenderers={getInteractiveTableRenderers("admin:accounts")}
                   canViewOperations={canManageAccounts}
                   canViewTable={canViewTable}
                   requestedView={requestedSplitView}
@@ -2011,6 +2147,7 @@ export default function UYolErpPlatformApp() {
                 <PageOperationsTablesSplit
                   pageKey="admin:balance"
                   tableIds={PAGE_EMBEDDED_TABLES["admin:balance"]}
+                  interactiveTableRenderers={getInteractiveTableRenderers("admin:balance")}
                   canViewOperations={canViewBalance}
                   canViewTable={canViewTable}
                   requestedView={requestedSplitView}
@@ -2082,6 +2219,7 @@ export default function UYolErpPlatformApp() {
                 <PageOperationsTablesSplit
                   pageKey="tasks:kanban"
                   tableIds={PAGE_EMBEDDED_TABLES["tasks:kanban"]}
+                  interactiveTableRenderers={getInteractiveTableRenderers("tasks:kanban")}
                   canViewOperations={isPrivilegedOwner || hasPerm("tasks.kanban.manage")}
                   canViewTable={canViewTable}
                   requestedView={requestedSplitView}
@@ -2169,6 +2307,7 @@ export default function UYolErpPlatformApp() {
               <PageOperationsTablesSplit
                 pageKey={`work:${activeTaskDef.id}`}
                 tableIds={PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`]}
+                interactiveTableRenderers={getInteractiveTableRenderers(`work:${activeTaskDef.id}`)}
                 canViewOperations={hasAnyPerm(activeTaskDef.anyPermissions)}
                 canViewTable={canViewTable}
                 requestedView={requestedSplitView}

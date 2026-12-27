@@ -20,6 +20,7 @@ import {
 import { HR_API_BASE, LEGAL_API_BASE, apiFetch, downloadApiFile } from "@/lib/api";
 import { LegalTemplatesBuilderView } from "./LegalDocsAndTemplatesViews";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
+import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 import {
   DynamicTargetInputs,
   SchemaManageButton,
@@ -73,9 +74,19 @@ interface UnifiedContractRow {
   raw: any;
 }
 
-export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function LegalContractsHubView({
+  onNotify,
+  sectionMode,
+}: {
+  onNotify: (msg: string) => void;
+  sectionMode?: "operations" | "table";
+}) {
+  const split = usePageSplitMode();
+  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const isOpsOnly = effectiveSection === "operations";
+  const isTableOnly = effectiveSection === "table";
   const contractsSchema = useDynamicColumns("legal", "legal_contracts");
-  const [subTab, setSubTab] = useState<HubTab>("all");
+  const [subTab, setSubTab] = useState<HubTab>(isOpsOnly ? "templates" : "all");
   const [search, setSearch] = useState("");
   const [expiringOnly, setExpiringOnly] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -287,6 +298,8 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
   return (
     <div className="space-y-4">
       {/* KPI Header */}
+      {!isTableOnly && (
+      <>
       <div className="rounded-[14px] bg-[#1E1E1E] text-[#F2F2F2] p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#DDF32C] uppercase tracking-wider">
@@ -301,25 +314,21 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <ErpLinkButton
-            target={{ area: "tables", tab: "contracts" }}
-            className="px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-          >
-            Müqavilələr Cədvəli
-          </ErpLinkButton>
-          <ErpLinkButton
             target={{ area: "tables", tab: "documents_vault" }}
             className="px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             Sənədlər (Drive)
           </ErpLinkButton>
-          <button
-            type="button"
-            onClick={() => setSubTab("templates")}
-            className="px-3.5 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-[#DDF32C]" />
-            <span>Şablondan Müqavilə Yarat</span>
-          </button>
+          {!isTableOnly && (
+            <button
+              type="button"
+              onClick={() => setSubTab("templates")}
+              className="px-3.5 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-[#DDF32C]" />
+              <span>Şablondan Müqavilə Yarat</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowCreate(true)}
@@ -363,17 +372,33 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
           <div className="text-[11px] text-[#555555] mt-0.5">{expiringOnly ? "Filtr aktivdir (kliklə sıfırla)" : "Filtr etmək üçün kliklə"}</div>
         </div>
       </div>
+      </>
+      )}
 
       {/* Inner Sub-Tabs */}
+      {isOpsOnly ? (
+        <SplitTableRedirectCard
+          title="Şirkətin Bütün Müqavilələri Cədvəli"
+          count={unifiedRows.length}
+          tableId="contracts"
+          description="Kommersiya, HR və şablon müqavilələrinin tam siyahısı, axtarışı, bağlanması və silinməsi «Cədvəl hissəsi»-ndədir."
+        />
+      ) : (
       <div className="uyol-card p-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {(
-            [
-              { id: "all", label: `Bütün Müqavilələr (${unifiedRows.length})`, icon: FileSignature },
-              { id: "templates", label: "Şablon Studiyası", icon: Sparkles },
-              { id: "commercial", label: `Kommersiya (${commercialContracts.length})`, icon: Briefcase },
-              { id: "hr", label: `Əmək / HR (${hrContracts.length})`, icon: Users },
-            ] as const
+            isTableOnly
+              ? [
+                  { id: "all", label: `Bütün Müqavilələr (${unifiedRows.length})`, icon: FileSignature },
+                  { id: "commercial", label: `Kommersiya (${commercialContracts.length})`, icon: Briefcase },
+                  { id: "hr", label: `Əmək / HR (${hrContracts.length})`, icon: Users },
+                ]
+              : [
+                  { id: "all", label: `Bütün Müqavilələr (${unifiedRows.length})`, icon: FileSignature },
+                  { id: "templates", label: "Şablon Studiyası", icon: Sparkles },
+                  { id: "commercial", label: `Kommersiya (${commercialContracts.length})`, icon: Briefcase },
+                  { id: "hr", label: `Əmək / HR (${hrContracts.length})`, icon: Users },
+                ]
           ).map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -381,7 +406,7 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setSubTab(t.id)}
+                onClick={() => setSubTab(t.id as HubTab)}
                 className={`px-3.5 py-2 rounded-[9px] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   active
                     ? "bg-[#1E1E1E] text-[#DDF32C]"
@@ -410,9 +435,10 @@ export function LegalContractsHubView({ onNotify }: { onNotify: (msg: string) =>
           </div>
         )}
       </div>
+      )}
 
       {/* Tab Content */}
-      {subTab === "templates" ? (
+      {isOpsOnly || subTab === "templates" ? (
         <LegalTemplatesBuilderView
           onNotify={onNotify}
           onGenerated={() => {
