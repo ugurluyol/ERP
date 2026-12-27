@@ -4,16 +4,144 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 
 export const UPDATE_STAGES = [
-  { idx: 0, name: "1. Sifariş", desc: "Sifariş qeydə alındı" },
-  { idx: 1, name: "2. Maşın", desc: "Dartıcı, qoşqu və sürücü təyin edildi" },
-  { idx: 2, name: "3. Qiymət", desc: "Daşıma qiyməti və şərtlər razılaşdırıldı" },
-  { idx: 3, name: "4. Sənədlər", desc: "CMR, TIR, DOZVOL və gömrük sənədləri hazırdır" },
-  { idx: 4, name: "5. Yükləndi", desc: "Yük maşına yükləndi və yola çıxdı" },
-  { idx: 5, name: "6. Yolda", desc: "Tranzit və sərhəd keçidləri" },
-  { idx: 6, name: "7. Boşaldı", desc: "Yük təyinat ünvanında boşaldıldı (POD)" },
-  { idx: 7, name: "8. Ödəniş", desc: "Müştəri ödənişi və hesablaşmalar" },
-  { idx: 8, name: "9. Bağlandı", desc: "Reys tam bağlandı və arxivləndi" },
+  { idx: 0, short: "Sifariş", name: "1. Sifariş", desc: "Sifariş qeydə alındı" },
+  { idx: 1, short: "Maşın", name: "2. Maşın", desc: "Dartıcı, qoşqu və sürücü təyin edildi" },
+  { idx: 2, short: "Qiymət", name: "3. Qiymət", desc: "Daşıma qiyməti və şərtlər razılaşdırıldı" },
+  { idx: 3, short: "Sənədlər", name: "4. Sənədlər", desc: "CMR, TIR, DOZVOL və gömrük sənədləri hazırdır" },
+  { idx: 4, short: "Yükləndi", name: "5. Yükləndi", desc: "Yük maşına yükləndi və yola çıxdı" },
+  { idx: 5, short: "Yolda", name: "6. Yolda", desc: "Tranzit, sərhəd keçidləri və nəqliyyat dəyişimləri" },
+  { idx: 6, short: "Boşaltma", name: "7. Boşaldı", desc: "Yük təyinat ünvanında boşaldıldı (POD)" },
+  { idx: 7, short: "Ödəniş", name: "8. Ödəniş", desc: "Müştəri ödənişi və hesablaşmalar" },
+  { idx: 8, short: "Bağlandı", name: "9. Bağlandı", desc: "Reys tam bağlandı və arxivləndi" },
 ];
+
+export type TransportMode = "avto" | "demiryol" | "deniz" | "bere" | "hava";
+
+export interface TransportLeg {
+  id: string;
+  seq: number;
+  mode: TransportMode;
+  from: string;
+  to: string;
+  vehicle: string;
+  driver: string;
+  carrier: string;
+  status: "planned" | "loaded" | "in_transit" | "completed";
+  startDate?: string;
+  endDate?: string;
+  transferHub?: string;
+  transferReason?: string;
+  note?: string;
+}
+
+export const TRANSPORT_MODE_META: Record<
+  TransportMode,
+  {
+    label: string;
+    short: string;
+    badgeCls: string;
+    borderCls: string;
+    dotCls: string;
+    vehiclePlaceholder: string;
+  }
+> = {
+  avto: {
+    label: "Avtomobil (TIR)",
+    short: "TIR",
+    badgeCls: "bg-[#1E1E1E] text-[#DDF32C]",
+    borderCls: "border-[#1E1E1E]",
+    dotCls: "bg-[#1E1E1E] text-[#DDF32C]",
+    vehiclePlaceholder: "99-UY-101 / 99-ZP-401",
+  },
+  demiryol: {
+    label: "Qatar (Dəmiryolu)",
+    short: "Qatar",
+    badgeCls: "bg-indigo-600 text-white",
+    borderCls: "border-indigo-500",
+    dotCls: "bg-indigo-600 text-white",
+    vehiclePlaceholder: "ADY Vaqon #62019487",
+  },
+  deniz: {
+    label: "Gəmi (Dəniz / Konteyner)",
+    short: "Gəmi",
+    badgeCls: "bg-sky-600 text-white",
+    borderCls: "border-sky-500",
+    dotCls: "bg-sky-600 text-white",
+    vehiclePlaceholder: "MSC Isabella · 40'HC MSKU-904122",
+  },
+  bere: {
+    label: "Bərə (Ro-Ro)",
+    short: "Bərə",
+    badgeCls: "bg-teal-600 text-white",
+    borderCls: "border-teal-500",
+    dotCls: "bg-teal-600 text-white",
+    vehiclePlaceholder: "Bərə «Merkuri-2» (Ro-Ro)",
+  },
+  hava: {
+    label: "Hava Kargo (Təyyarə)",
+    short: "Hava",
+    badgeCls: "bg-violet-600 text-white",
+    borderCls: "border-violet-500",
+    dotCls: "bg-violet-600 text-white",
+    vehiclePlaceholder: "LH-8412 · AWB 020-8841209",
+  },
+};
+
+export const LEG_STATUS_META: Record<
+  TransportLeg["status"],
+  { label: string; pillCls: string; stepIndex: number }
+> = {
+  planned: { label: "Planlaşdırılıb", pillCls: "bg-slate-100 text-slate-700 border-slate-200", stepIndex: 0 },
+  loaded: { label: "Yükləndi", pillCls: "bg-amber-100 text-amber-900 border-amber-200", stepIndex: 1 },
+  in_transit: { label: "Yoldadır", pillCls: "bg-[#F5FBD1] text-[#1E1E1E] border-[#DDF32C]", stepIndex: 2 },
+  completed: { label: "Təhvil verildi ✓", pillCls: "bg-emerald-100 text-emerald-900 border-emerald-200", stepIndex: 3 },
+};
+
+export function getTripLegs(trip: any): TransportLeg[] {
+  if (Array.isArray(trip?.legs) && trip.legs.length > 0) {
+    return trip.legs.map((lg: any, i: number) => ({
+      id: String(lg.id || `leg-${trip?.id || "t"}-${i + 1}`),
+      seq: i + 1,
+      mode: (["avto", "demiryol", "deniz", "bere", "hava"].includes(lg.mode) ? lg.mode : "avto") as TransportMode,
+      from: String(lg.from || trip?.from || "—"),
+      to: String(lg.to || trip?.to || "—"),
+      vehicle: String(lg.vehicle || "—"),
+      driver: String(lg.driver || ""),
+      carrier: String(lg.carrier || ""),
+      status: (["planned", "loaded", "in_transit", "completed"].includes(lg.status)
+        ? lg.status
+        : "planned") as TransportLeg["status"],
+      startDate: lg.startDate || "",
+      endDate: lg.endDate || "",
+      transferHub: lg.transferHub || "",
+      transferReason: lg.transferReason || "",
+      note: lg.note || "",
+    }));
+  }
+  const done = getTripDoneCount(trip);
+  const v0 = Array.isArray(trip?.veh) && trip.veh[0] ? trip.veh[0] : {};
+  const mode = (["avto", "demiryol", "deniz", "bere", "hava"].includes(trip?.mode) ? trip.mode : "avto") as TransportMode;
+  const inferredStatus: TransportLeg["status"] =
+    done >= 7 ? "completed" : done >= 5 ? "in_transit" : done === 4 ? "loaded" : "planned";
+  return [
+    {
+      id: `leg-${trip?.id || "t"}-1`,
+      seq: 1,
+      mode,
+      from: String(trip?.from || "—"),
+      to: String(trip?.to || "—"),
+      vehicle: [v0.truck, v0.trailer].filter(Boolean).join(" / ") || "Təyin edilməyib",
+      driver: String(v0.driver || ""),
+      carrier: String(v0.carrier || "UYOL Parkı"),
+      status: inferredStatus,
+      startDate: trip?.load || "",
+      endDate: "",
+      transferHub: "",
+      transferReason: "",
+      note: "",
+    },
+  ];
+}
 
 export const TIR_STATUS_OPTIONS = [
   { value: "anbar", label: "Anbarda" },
@@ -255,6 +383,26 @@ export function useUpdateRoadState(onNotify?: (msg: string) => void) {
     }
   }, [persist, onNotify]);
 
+  /** Reloads rich Azerbaijani multimodal test dataset (8 trips, fleet, TIR, DOZVOL, routes) */
+  const loadDemoTestData = useCallback(async () => {
+    setSaving(true);
+    try {
+      const res = await apiFetch<any>("/api/v1/update/road/seed-demo", { method: "POST" });
+      if (res?.state) {
+        setState(normalizeState(res.state));
+        setExistsInDb(true);
+        if (res.version) setVersion(Number(res.version));
+        onNotify?.(
+          `Update test məlumatları yükləndi (${res.state.trips?.length || 0} reys, multimodal zəncirlər, avtopark, TIR & DOZVOL) ✓`
+        );
+      }
+    } catch (e: any) {
+      onNotify?.(`Test datası yüklənmədi: ${e?.message || ""}`);
+    } finally {
+      setSaving(false);
+    }
+  }, [onNotify]);
+
   return {
     state,
     existsInDb,
@@ -264,5 +412,6 @@ export function useUpdateRoadState(onNotify?: (msg: string) => void) {
     reload: load,
     persist,
     copyFromLiveLogistics,
+    loadDemoTestData,
   };
 }

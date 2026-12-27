@@ -258,3 +258,439 @@ async def seed_logistics_data(db: AsyncSession) -> None:
     )
 
     await db.commit()
+
+
+def build_update_test_state() -> dict:
+    """
+    Rich Azerbaijani test dataset for `16-update` showcasing:
+      - 3 Direct single-vehicle trips (0 transfers)
+      - 1 Single-transfer trip (TIR -> TIR at Sarp border)
+      - 1 Two-transfer multimodal trip (Ship -> Rail -> TIR)
+      - 1 Three-transfer multimodal trip (Air -> TIR -> Ferry -> TIR)
+      - 1 Fresh booking in stage 3 (Qiymət)
+      - 1 Closed multimodal trip (9/9 completed, Rail -> TIR)
+    Plus realistic fleet, trailers, drivers, TIR carnets, DOZVOL permits, clients, carriers, and routes.
+    """
+    from datetime import date, timedelta
+
+    today = date.today()
+
+    def d_off(days: int) -> str:
+        return (today + timedelta(days=days)).isoformat()
+
+    stage_names = [
+        "1. Sifariş",
+        "2. Maşın",
+        "3. Qiymət",
+        "4. Sənədlər",
+        "5. Yükləndi",
+        "6. Yolda",
+        "7. Boşaldı",
+        "8. Ödəniş",
+        "9. Bağlandı",
+    ]
+
+    def make_tl(done_count: int, start_offset: int) -> list[dict]:
+        items = []
+        for idx, nm in enumerate(stage_names):
+            done = idx < done_count
+            dt = d_off(start_offset + idx) if done else ""
+            items.append({"name": nm, "done": done, "date": dt, "at": f"{dt} 10:00" if dt else "", "note": ""})
+        return items
+
+    trucks = [
+        {
+            "plate": "99-UY-101", "own": "oz", "brand": "Mercedes-Benz", "model": "Actros 1848 LS", "year": 2024,
+            "driver": "Rəşad Məmmədov", "trailer": "99-ZP-401", "active": True,
+            "docs": {"tex": d_off(120), "sig": d_off(22), "adr": d_off(190)},
+        },
+        {
+            "plate": "77-UY-205", "own": "ortaq", "brand": "Volvo", "model": "FH 500", "year": 2023,
+            "driver": "Elvin Quliyev", "trailer": "77-ZP-502", "active": True,
+            "docs": {"tex": d_off(85), "sig": d_off(14), "adr": d_off(240)},
+        },
+        {
+            "plate": "77-UY-508", "own": "oz", "brand": "MAN", "model": "TGX 18.510", "year": 2024,
+            "driver": "Fərid Məmmədli", "trailer": "77-ZP-508", "active": True,
+            "docs": {"tex": d_off(160), "sig": d_off(180), "adr": d_off(110)},
+        },
+        {
+            "plate": "90-UY-701", "own": "oz", "brand": "Scania", "model": "R500 Highline", "year": 2023,
+            "driver": "Kamran Həsənov", "trailer": "90-ZP-701", "active": True,
+            "docs": {"tex": d_off(6), "sig": d_off(140), "adr": d_off(210)},
+        },
+        {
+            "plate": "90-UY-445", "own": "oz", "brand": "DAF", "model": "XF 480 FT", "year": 2022,
+            "driver": "Teymur Vəliyev", "trailer": "90-ZP-445", "active": True,
+            "docs": {"tex": d_off(200), "sig": d_off(95), "adr": d_off(180)},
+        },
+        {
+            "plate": "34-TR-812", "own": "kenar", "brand": "Ford F-MAX", "model": "500", "year": 2023,
+            "driver": "Murat Kaya", "trailer": "34-DT-812", "active": True,
+            "docs": {"tex": d_off(150), "sig": d_off(150)},
+        },
+    ]
+
+    trailers = [
+        {"plate": "99-ZP-401", "type": "Tent 92m³", "ton": 22, "m3": 92, "truck": "99-UY-101", "active": True},
+        {"plate": "77-ZP-502", "type": "Tent 90m³", "ton": 22, "m3": 90, "truck": "77-UY-205", "active": True},
+        {"plate": "77-ZP-508", "type": "Refrijerator (-20°C)", "ton": 20, "m3": 86, "truck": "77-UY-508", "active": True},
+        {"plate": "90-ZP-701", "type": "Konteyner platforması", "ton": 26, "m3": 68, "truck": "90-UY-701", "active": True},
+        {"plate": "90-ZP-445", "type": "Mega Tent 100m³", "ton": 24, "m3": 100, "truck": "90-UY-445", "active": True},
+    ]
+
+    drivers = [
+        {"id": "drv-1", "name": "Rəşad Məmmədov", "pos": "Beynəlxalq Sürücü", "emp": "Öz əməkdaşımız", "phone": "+994 50 321 45 67", "cat": "CE", "active": True, "docs": {"ves": d_off(300), "tax": d_off(120), "pas": d_off(500), "viz": d_off(19)}},
+        {"id": "drv-2", "name": "Elvin Quliyev", "pos": "Beynəlxalq Sürücü", "emp": "Partnyor", "phone": "+994 55 412 88 90", "cat": "CE", "active": True, "docs": {"ves": d_off(240), "tax": d_off(95), "pas": d_off(410), "viz": d_off(60)}},
+        {"id": "drv-3", "name": "Fərid Məmmədli", "pos": "Beynəlxalq Sürücü", "emp": "Öz əməkdaşımız", "phone": "+994 70 212 99 04", "cat": "CE", "active": True, "docs": {"ves": d_off(360), "tax": d_off(180), "pas": d_off(480), "viz": d_off(90)}},
+        {"id": "drv-4", "name": "Kamran Həsənov", "pos": "Beynəlxalq Sürücü", "emp": "Öz əməkdaşımız", "phone": "+994 50 311 45 20", "cat": "CE", "active": True, "docs": {"ves": d_off(180), "tax": d_off(12), "pas": d_off(380), "viz": d_off(110)}},
+        {"id": "drv-5", "name": "Teymur Vəliyev", "pos": "Beynəlxalq Sürücü", "emp": "Öz əməkdaşımız", "phone": "+994 50 908 11 42", "cat": "CE", "active": True, "docs": {"ves": d_off(400), "tax": d_off(200), "pas": d_off(600), "viz": d_off(130)}},
+        {"id": "drv-6", "name": "Murat Kaya", "pos": "Kənar Sürücü", "emp": "Anadolu Trans", "phone": "+90 532 411 22 33", "cat": "CE", "active": True, "docs": {"ves": d_off(320), "tax": d_off(160), "pas": d_off(450)}},
+    ]
+
+    tirs = [
+        {"no": "XZ-8841201", "sheets": 14, "used": 4, "valid": d_off(45), "status": "reys", "trip": "U-501", "truck": "99-UY-101", "driver": "Rəşad Məmmədov"},
+        {"no": "XZ-8841202", "sheets": 14, "used": 2, "valid": d_off(16), "status": "reys", "trip": "U-502", "truck": "77-UY-205", "driver": "Elvin Quliyev"},
+        {"no": "XZ-8841203", "sheets": 6, "used": 4, "valid": d_off(90), "status": "sur", "trip": "U-504", "truck": "99-UY-101", "driver": "Rəşad Məmmədov"},
+        {"no": "XZ-8841204", "sheets": 14, "used": 0, "valid": d_off(120), "status": "anbar", "trip": "", "truck": "", "driver": ""},
+        {"no": "XZ-8841190", "sheets": 14, "used": 14, "valid": d_off(30), "status": "tehvil", "trip": "U-508", "truck": "90-UY-445", "driver": "Teymur Vəliyev"},
+    ]
+
+    permits = [
+        {"id": "prm-1", "country": "RU", "type": "İkitərəfli", "no": "RU-2026-0412", "valid": d_off(150), "status": "reys", "trip": "U-501", "truck": "99-UY-101"},
+        {"id": "prm-2", "country": "TR", "type": "İkitərəfli", "no": "TR-2026-0891", "valid": d_off(180), "status": "reys", "trip": "U-502", "truck": "77-UY-205"},
+        {"id": "prm-3", "country": "GE", "type": "Tranzit", "no": "GE-2026-0215", "valid": d_off(120), "status": "reys", "trip": "U-504", "truck": "99-UY-101"},
+        {"id": "prm-4", "country": "KZ", "type": "Üçüncü ölkə", "no": "KZ-2026-0094", "valid": d_off(200), "status": "reys", "trip": "U-506", "truck": "KZ-412-AA"},
+        {"id": "prm-5", "country": "TR", "type": "Tranzit", "no": "TR-2026-0910", "valid": d_off(240), "status": "anbar", "trip": "", "truck": ""},
+        {"id": "prm-6", "country": "GE", "type": "İkitərəfli", "no": "GE-2026-0301", "valid": d_off(240), "status": "anbar", "trip": "", "truck": ""},
+    ]
+
+    clients = [
+        {"name": "AFEZCO", "voen": "9000000161", "phone": "+994 12 404 10 20", "email": "logistics@afezco.az"},
+        {"name": "AzərSənaye Holdinq MMC", "voen": "1401234561", "phone": "+994 12 490 22 11", "email": "ops@azersanaye.az"},
+        {"name": "Qafqaz Qida İxrac MMC", "voen": "1700987651", "phone": "+994 50 220 30 40", "email": "export@qafqazqida.az"},
+        {"name": "Med al Metal MMC", "voen": "1905837331", "phone": "+994 55 310 55 12", "email": "supply@medalmetal.az"},
+        {"name": "Baku Electro Tech ASC", "voen": "1500443321", "phone": "+994 12 511 90 00", "email": "cargo@bakuelectro.az"},
+        {"name": "Caspian Pharma MMC", "voen": "1300778891", "phone": "+994 12 566 44 10", "email": "coldchain@caspianpharma.az"},
+        {"name": "Xəzər Tekstil Qrup MMC", "voen": "1600221141", "phone": "+994 50 441 77 88", "email": "import@xezertekstil.az"},
+        {"name": "Metkons Səkinə MMC", "voen": "1800991121", "phone": "+994 50 612 33 44", "email": "logistics@metkons.az"},
+    ]
+
+    carriers = [
+        {"name": "UYOL Parkı", "phone": "+994 12 555 00 00", "country": "AZ"},
+        {"name": "Anadolu Trans", "phone": "+90 212 555 44 33", "country": "TR"},
+        {"name": "Maersk Line", "phone": "+995 32 220 11 00", "country": "DK"},
+        {"name": "ADY Express", "phone": "+994 12 599 10 00", "country": "AZ"},
+        {"name": "ASCO Ro-Ro Bərə", "phone": "+994 12 404 37 00", "country": "AZ"},
+        {"name": "Lufthansa Cargo", "phone": "+49 69 696 0", "country": "DE"},
+    ]
+
+    routes = [
+        {"id": "rt-1", "from": "Ələt (AZ)", "to": "Moskva (RU)", "via": "Samur · Mahaçqala · Volqoqrad", "km": 2180, "days": 6, "cross": 1, "tolls": 160, "ferry": 0, "pay": 420},
+        {"id": "rt-2", "from": "Bakı (AZ)", "to": "İstanbul (TR)", "via": "Tbilisi · Sarp · Trabzon", "km": 2210, "days": 4, "cross": 2, "tolls": 180, "ferry": 0, "pay": 450},
+        {"id": "rt-3", "from": "İstanbul (TR)", "to": "Bakı (AZ)", "via": "Sarp · Tbilisi · Qırmızı Körpü", "km": 2210, "days": 4, "cross": 2, "tolls": 180, "ferry": 0, "pay": 450},
+        {"id": "rt-4", "from": "Bakı (AZ)", "to": "Ankara (TR)", "via": "Qırmızı Körpü · Sarp (Yükötürmə)", "km": 1760, "days": 4, "cross": 2, "tolls": 140, "ferry": 0, "pay": 390},
+        {"id": "rt-5", "from": "Şanxay (CN)", "to": "Gəncə (AZ)", "via": "Poti Limanı · Bakı-Keşlə (Multimodal)", "km": 9400, "days": 28, "cross": 3, "tolls": 220, "ferry": 0, "pay": 650},
+        {"id": "rt-6", "from": "Frankfurt (DE)", "to": "Almatı (KZ)", "via": "Bakı GYD · Ələt Bərə · Aktau", "km": 5850, "days": 9, "cross": 3, "tolls": 190, "ferry": 950, "pay": 720},
+        {"id": "rt-7", "from": "Bakı (AZ)", "to": "Tbilisi (GE)", "via": "Qırmızı Körpü", "km": 560, "days": 1.5, "cross": 1, "tolls": 45, "ferry": 0, "pay": 150},
+        {"id": "rt-8", "from": "Çerepovets (RU)", "to": "Ağdam (AZ)", "via": "Yalama · Yevlax D/Y Terminal", "km": 2480, "days": 8, "cross": 1, "tolls": 110, "ferry": 0, "pay": 380},
+    ]
+
+    trips = [
+        # 1) Direct TIR (0 transfers) — Yolda
+        {
+            "id": "U-501", "co": "E", "mgr": "Simran İbrahimzadə", "client": "AFEZCO",
+            "from": "Ələt (AZ)", "to": "Moskva (RU)", "via": "Yalama – Samur · Mahaçqala",
+            "load": d_off(-4), "mode": "avto", "price": 3400, "cur": "USD", "tirNo": "XZ-8841201",
+            "cargo": {"name": "Alüminium profillər", "type": "FTL", "kg": 20500, "m3": 84, "pcs": 32},
+            "veh": [{"truck": "99-UY-101", "trailer": "99-ZP-401", "driver": "Rəşad Məmmədov", "carrier": "UYOL Parkı"}],
+            "legs": [
+                {
+                    "id": "leg-501-1", "seq": 1, "mode": "avto",
+                    "from": "Ələt (AZ)", "to": "Moskva (RU)",
+                    "vehicle": "99-UY-101 / 99-ZP-401", "driver": "Rəşad Məmmədov", "carrier": "UYOL Parkı",
+                    "status": "in_transit", "startDate": d_off(-4), "endDate": d_off(2),
+                    "transferHub": "", "transferReason": "", "note": "Birbaşa TIR daşıması · Samur sərhədini keçdi",
+                }
+            ],
+            "tl": make_tl(5, -7),
+            "exp": [
+                {"id": "e501-1", "date": d_off(-3), "cat": "Yanacaq", "amt": 420, "cur": "USD", "note": "Bakı → Mahaçqala dizel"},
+                {"id": "e501-2", "date": d_off(-2), "cat": "Yol rüsumu", "amt": 95, "cur": "USD", "note": "Platon yol kartı"},
+            ],
+            "pay": [{"id": "p501-1", "date": d_off(-5), "dir": "in", "amt": 1700, "cur": "USD", "note": "50% avans"}],
+            "ev": [{"date": d_off(-2), "time": "14:20", "type": "Sərhəd keçidi", "place": "Yalama – Samur", "note": "Problemsiz keçdi"}],
+            "notes": "Birbaşa FTL reys · nəqliyyat dəyişimi yoxdur",
+        },
+        # 2) Direct TIR (0 transfers) — Yükləndi
+        {
+            "id": "U-502", "co": "E", "mgr": "Tələt Zülfüqarov", "client": "AzərSənaye Holdinq MMC",
+            "from": "Bakı (AZ)", "to": "İstanbul (TR)", "via": "Qırmızı Körpü · Sarp",
+            "load": d_off(-2), "mode": "avto", "price": 3150, "cur": "USD", "tirNo": "XZ-8841202",
+            "cargo": {"name": "Sənaye kompressorları", "type": "FTL", "kg": 18400, "m3": 76, "pcs": 24},
+            "veh": [{"truck": "77-UY-205", "trailer": "77-ZP-502", "driver": "Elvin Quliyev", "carrier": "UYOL Parkı"}],
+            "legs": [
+                {
+                    "id": "leg-502-1", "seq": 1, "mode": "avto",
+                    "from": "Bakı (AZ)", "to": "İstanbul (TR)",
+                    "vehicle": "77-UY-205 / 77-ZP-502", "driver": "Elvin Quliyev", "carrier": "UYOL Parkı",
+                    "status": "loaded", "startDate": d_off(-2), "endDate": d_off(3),
+                    "transferHub": "", "transferReason": "", "note": "CMR və TIR Carnet təsdiqləndi",
+                }
+            ],
+            "tl": make_tl(4, -5),
+            "exp": [{"id": "e502-1", "date": d_off(-2), "cat": "Yanacaq", "amt": 360, "cur": "USD", "note": "İlkin yanacaq"}],
+            "pay": [{"id": "p502-1", "date": d_off(-3), "dir": "in", "amt": 1500, "cur": "USD", "note": "Avans"}],
+            "ev": [],
+            "notes": "Birbaşa Bakı → İstanbul TIR reysi",
+        },
+        # 3) Direct Refrijerator TIR (0 transfers) — Boşaldı (Ödəniş gözləyir)
+        {
+            "id": "U-503", "co": "S", "mgr": "Simran İbrahimzadə", "client": "Qafqaz Qida İxrac MMC",
+            "from": "İstanbul (TR)", "to": "Bakı (AZ)", "via": "Sarp · Tbilisi",
+            "load": d_off(-9), "mode": "avto", "price": 2950, "cur": "USD", "tirNo": "",
+            "cargo": {"name": "Soyudulmuş qida (+4°C)", "type": "REF", "kg": 15200, "m3": 68, "pcs": 22},
+            "veh": [{"truck": "77-UY-508", "trailer": "77-ZP-508", "driver": "Fərid Məmmədli", "carrier": "UYOL Parkı"}],
+            "legs": [
+                {
+                    "id": "leg-503-1", "seq": 1, "mode": "avto",
+                    "from": "İstanbul (TR)", "to": "Bakı (AZ)",
+                    "vehicle": "77-UY-508 / 77-ZP-508 (Ref)", "driver": "Fərid Məmmədli", "carrier": "UYOL Parkı",
+                    "status": "completed", "startDate": d_off(-9), "endDate": d_off(-2),
+                    "transferHub": "", "transferReason": "", "note": "+4°C temperatur qorundu · POD imzalandı",
+                }
+            ],
+            "tl": make_tl(7, -11),
+            "exp": [
+                {"id": "e503-1", "date": d_off(-8), "cat": "Yanacaq", "amt": 480, "cur": "USD", "note": "Ref dizel daxil"},
+                {"id": "e503-2", "date": d_off(-6), "cat": "Gömrük / Sərhəd", "amt": 140, "cur": "USD", "note": "Sarp keçid"},
+            ],
+            "pay": [{"id": "p503-1", "date": d_off(-9), "dir": "in", "amt": 1000, "cur": "USD", "note": "Avans · qalıq 1950 USD"}],
+            "ev": [{"date": d_off(-2), "time": "16:40", "type": "Boşaltma", "place": "Bakı Abşeron Anbarı", "note": "POD imzalandı"}],
+            "notes": "Ödəniş gözləyir (qalıq borc $1,950)",
+        },
+        # 4) 1 Transfer (TIR -> TIR at Sarp border)
+        {
+            "id": "U-504", "co": "E", "mgr": "Tələt Zülfüqarov", "client": "Med al Metal MMC",
+            "from": "Bakı (AZ)", "to": "Ankara (TR)", "via": "Tbilisi · Sarp (TIR Dəyişimi)",
+            "load": d_off(-5), "mode": "avto", "price": 4200, "cur": "USD", "tirNo": "XZ-8841203",
+            "cargo": {"name": "Polad rulonlar", "type": "FTL", "kg": 21200, "m3": 64, "pcs": 6},
+            "veh": [
+                {"truck": "99-UY-101", "trailer": "99-ZP-401", "driver": "Rəşad Məmmədov", "carrier": "UYOL Parkı"},
+                {"truck": "34-TR-812", "trailer": "34-DT-812", "driver": "Murat Kaya", "carrier": "Anadolu Trans"},
+            ],
+            "legs": [
+                {
+                    "id": "leg-504-1", "seq": 1, "mode": "avto",
+                    "from": "Bakı (AZ)", "to": "Sarp Gömrük Terminalı (GE/TR)",
+                    "vehicle": "99-UY-101 / 99-ZP-401", "driver": "Rəşad Məmmədov", "carrier": "UYOL Parkı",
+                    "status": "completed", "startDate": d_off(-5), "endDate": d_off(-2),
+                    "transferHub": "Sarp Terminalı", "transferReason": "Türkiyə daxili DOZVOL məhdudiyyəti — TR dartıcısına ötürmə",
+                    "note": "Sarp terminalında təhlükəsiz ötürüldü",
+                },
+                {
+                    "id": "leg-504-2", "seq": 2, "mode": "avto",
+                    "from": "Sarp Gömrük Terminalı (TR)", "to": "Ankara (TR)",
+                    "vehicle": "34-TR-812 / 34-DT-812", "driver": "Murat Kaya", "carrier": "Anadolu Trans",
+                    "status": "in_transit", "startDate": d_off(-2), "endDate": d_off(1),
+                    "transferHub": "", "transferReason": "",
+                    "note": "Trabzon → Samsun magistralında hərəkətdədir",
+                },
+            ],
+            "tl": make_tl(5, -8),
+            "exp": [
+                {"id": "e504-1", "date": d_off(-4), "cat": "Yanacaq", "amt": 260, "cur": "USD", "note": "Etap 1: Bakı→Sarp"},
+                {"id": "e504-2", "date": d_off(-2), "cat": "Yükötürmə / Kran", "amt": 180, "cur": "USD", "note": "Sarp terminalında rulon yüklənməsi"},
+                {"id": "e504-3", "date": d_off(-2), "cat": "Daşıyıcı haqqı", "amt": 1450, "cur": "USD", "note": "Etap 2: Anadolu Trans (Sarp→Ankara)"},
+            ],
+            "pay": [{"id": "p504-1", "date": d_off(-5), "dir": "in", "amt": 2100, "cur": "USD", "note": "50% avans"}],
+            "ev": [{"date": d_off(-2), "time": "11:15", "type": "Nəqliyyat dəyişimi", "place": "Sarp Terminalı", "note": "99-UY-101 → 34-TR-812 (Anadolu Trans)"}],
+            "notes": "1 dəfə nəqliyyat dəyişimi (TIR → TIR)",
+        },
+        # 5) 2 Transfers — Multimodal (Gəmi -> Qatar -> TIR)
+        {
+            "id": "U-505", "co": "S", "mgr": "Tələt Zülfüqarov", "client": "Baku Electro Tech ASC",
+            "from": "Şanxay (CN)", "to": "Gəncə (AZ)", "via": "Poti Limanı (Gəmi→Qatar) · Bakı-Keşlə (Qatar→TIR)",
+            "load": d_off(-21), "mode": "deniz", "price": 7850, "cur": "USD", "tirNo": "",
+            "cargo": {"name": "Günəş panelləri & İnverterlər (40'HC)", "type": "FTL", "kg": 22800, "m3": 66, "pcs": 36},
+            "veh": [
+                {"truck": "MSC Isabella (40'HC)", "trailer": "MSKU-904122", "driver": "Kapitan Heyəti", "carrier": "Maersk Line"},
+                {"truck": "ADY Vaqon #62019487", "trailer": "MSKU-904122", "driver": "ADY Express", "carrier": "ADY Express"},
+                {"truck": "90-UY-445", "trailer": "90-ZP-445", "driver": "Teymur Vəliyev", "carrier": "UYOL Parkı"},
+            ],
+            "legs": [
+                {
+                    "id": "leg-505-1", "seq": 1, "mode": "deniz",
+                    "from": "Şanxay Limanı (CN)", "to": "Poti Limanı (GE)",
+                    "vehicle": "MSC Isabella · Konteyner MSKU-904122", "driver": "Maersk Line", "carrier": "Maersk Line",
+                    "status": "completed", "startDate": d_off(-21), "endDate": d_off(-4),
+                    "transferHub": "Poti Dəniz Limanı (GE)", "transferReason": "Gəmidən dəmiryol platformasına konteyner ötürməsi",
+                    "note": "Konteyner Poti limanında boşaldıldı və gömrük tranziti açıldı",
+                },
+                {
+                    "id": "leg-505-2", "seq": 2, "mode": "demiryol",
+                    "from": "Poti Stansiyası (GE)", "to": "Bakı-Keşlə Terminalı (AZ)",
+                    "vehicle": "ADY Vaqon #62019487", "driver": "ADY Express Blok Qatarı", "carrier": "ADY Express",
+                    "status": "in_transit", "startDate": d_off(-3), "endDate": d_off(1),
+                    "transferHub": "Bakı-Keşlə D/Y Terminalı", "transferReason": "Son mil çatdırılması — qatardan TIR-a yükləmə",
+                    "note": "Tbilisi → Böyük Kəsik sərhəd stansiyasında yoxlamadadır",
+                },
+                {
+                    "id": "leg-505-3", "seq": 3, "mode": "avto",
+                    "from": "Bakı-Keşlə Terminalı (AZ)", "to": "Gəncə Sənaye Parkı (AZ)",
+                    "vehicle": "90-UY-445 / 90-ZP-445", "driver": "Teymur Vəliyev", "carrier": "UYOL Parkı",
+                    "status": "planned", "startDate": d_off(1), "endDate": d_off(2),
+                    "transferHub": "", "transferReason": "",
+                    "note": "Vaqon çatan kimi kranla TIR-a yüklənib Gəncəyə yola çıxacaq",
+                },
+            ],
+            "tl": make_tl(5, -24),
+            "exp": [
+                {"id": "e505-1", "date": d_off(-20), "cat": "Dəniz fraxtı", "amt": 3350, "cur": "USD", "note": "Etap 1: Maersk 40'HC"},
+                {"id": "e505-2", "date": d_off(-4), "cat": "Liman / Terminal", "amt": 420, "cur": "USD", "note": "Poti THC + vaqona yükləmə"},
+                {"id": "e505-3", "date": d_off(-3), "cat": "Dəmiryolu tarifi", "amt": 1480, "cur": "USD", "note": "Etap 2: ADY Express"},
+            ],
+            "pay": [{"id": "p505-1", "date": d_off(-21), "dir": "in", "amt": 4000, "cur": "USD", "note": "İlkin ödəniş"}],
+            "ev": [
+                {"date": d_off(-4), "time": "09:30", "type": "Nəqliyyat dəyişimi", "place": "Poti Limanı", "note": "Gəmi → ADY Qatar (#62019487)"},
+            ],
+            "notes": "2 dəfə nəqliyyat dəyişimi · Gəmi → Qatar → TIR",
+        },
+        # 6) 3 Transfers — Multimodal (Hava -> TIR -> Bərə -> TIR)
+        {
+            "id": "U-506", "co": "S", "mgr": "Simran İbrahimzadə", "client": "Caspian Pharma MMC",
+            "from": "Frankfurt (DE)", "to": "Almatı (KZ)", "via": "Bakı GYD · Ələt Bərə · Aktau",
+            "load": d_off(-6), "mode": "hava", "price": 11400, "cur": "USD", "tirNo": "",
+            "cargo": {"name": "Tibbi diaqnostika cihazları", "type": "REF", "kg": 6500, "m3": 28, "pcs": 14},
+            "veh": [
+                {"truck": "LH-8412 Cargo", "trailer": "AWB 020-8841209", "driver": "Lufthansa Cargo", "carrier": "Lufthansa Cargo"},
+                {"truck": "90-UY-701", "trailer": "90-ZP-701", "driver": "Kamran Həsənov", "carrier": "UYOL Parkı"},
+                {"truck": "Bərə Merkuri-2", "trailer": "Ro-Ro Deck B", "driver": "ASCO", "carrier": "ASCO Ro-Ro Bərə"},
+                {"truck": "KZ-412-AA", "trailer": "KZ-TR-88", "driver": "Serik Nurlybek", "carrier": "KazTrans Partner"},
+            ],
+            "legs": [
+                {
+                    "id": "leg-506-1", "seq": 1, "mode": "hava",
+                    "from": "Frankfurt FRA (DE)", "to": "Bakı GYD Kargo (AZ)",
+                    "vehicle": "LH-8412 · AWB 020-8841209", "driver": "Lufthansa Cargo", "carrier": "Lufthansa Cargo",
+                    "status": "completed", "startDate": d_off(-6), "endDate": d_off(-5),
+                    "transferHub": "Bakı GYD Kargo Terminalı", "transferReason": "Hava kargosundan yerüstü TIR-a ötürmə",
+                    "note": "Təyyarə vaxtında endi, tranzit gömrüyü bitdi",
+                },
+                {
+                    "id": "leg-506-2", "seq": 2, "mode": "avto",
+                    "from": "Bakı GYD (AZ)", "to": "Ələt Beynəlxalq Limanı (AZ)",
+                    "vehicle": "90-UY-701 / 90-ZP-701", "driver": "Kamran Həsənov", "carrier": "UYOL Parkı",
+                    "status": "completed", "startDate": d_off(-5), "endDate": d_off(-4),
+                    "transferHub": "Ələt Ro-Ro Limanı", "transferReason": "Xəzər dənizi keçidi — Ro-Ro bərəyə yüklənmə",
+                    "note": "Limana çatdırıldı və bərəyə yerləşdirildi",
+                },
+                {
+                    "id": "leg-506-3", "seq": 3, "mode": "bere",
+                    "from": "Ələt Limanı (AZ)", "to": "Aktau Limanı (KZ)",
+                    "vehicle": "Bərə «Merkuri-2» (Ro-Ro)", "driver": "ASCO Ekipajı", "carrier": "ASCO Ro-Ro Bərə",
+                    "status": "in_transit", "startDate": d_off(-3), "endDate": d_off(0),
+                    "transferHub": "Aktau Limanı (KZ)", "transferReason": "Qazaxıstan daxili daşıması — KZ TIR-ına ötürmə",
+                    "note": "Xəzər dənizində · Aktau limanına yanaşır",
+                },
+                {
+                    "id": "leg-506-4", "seq": 4, "mode": "avto",
+                    "from": "Aktau (KZ)", "to": "Almatı (KZ)",
+                    "vehicle": "KZ-412-AA / KZ-TR-88", "driver": "Serik Nurlybek", "carrier": "KazTrans Partner",
+                    "status": "planned", "startDate": d_off(1), "endDate": d_off(4),
+                    "transferHub": "", "transferReason": "",
+                    "note": "Aktau limanında qarşılanmağa hazırdır",
+                },
+            ],
+            "tl": make_tl(5, -8),
+            "exp": [
+                {"id": "e506-1", "date": d_off(-6), "cat": "Hava fraxtı", "amt": 3800, "cur": "USD", "note": "Etap 1: Lufthansa Cargo"},
+                {"id": "e506-2", "date": d_off(-3), "cat": "Bərə keçidi", "amt": 1150, "cur": "USD", "note": "Etap 3: ASCO Ələt→Aktau"},
+                {"id": "e506-3", "date": d_off(-2), "cat": "Daşıyıcı haqqı", "amt": 2400, "cur": "USD", "note": "Etap 4: KazTrans Aktau→Almatı"},
+            ],
+            "pay": [{"id": "p506-1", "date": d_off(-6), "dir": "in", "amt": 6000, "cur": "USD", "note": "Avans"}],
+            "ev": [
+                {"date": d_off(-5), "time": "18:00", "type": "Nəqliyyat dəyişimi", "place": "Bakı GYD", "note": "Təyyarə → 90-UY-701"},
+                {"date": d_off(-3), "time": "22:10", "type": "Nəqliyyat dəyişimi", "place": "Ələt Limanı", "note": "90-UY-701 → Bərə Merkuri-2"},
+            ],
+            "notes": "3 dəfə nəqliyyat dəyişimi · Hava → TIR → Bərə → TIR",
+        },
+        # 7) New order in stage 3 (Qiymət)
+        {
+            "id": "U-507", "co": "E", "mgr": "Simran İbrahimzadə", "client": "Xəzər Tekstil Qrup MMC",
+            "from": "Bakı (AZ)", "to": "Tbilisi (GE)", "via": "Qırmızı Körpü",
+            "load": d_off(2), "mode": "avto", "price": 1250, "cur": "USD", "tirNo": "",
+            "cargo": {"name": "Tekstil xammalı", "type": "LTL", "kg": 14000, "m3": 48, "pcs": 18},
+            "veh": [{"truck": "77-UY-205", "trailer": "77-ZP-502", "driver": "Elvin Quliyev", "carrier": "UYOL Parkı"}],
+            "legs": [
+                {
+                    "id": "leg-507-1", "seq": 1, "mode": "avto",
+                    "from": "Bakı (AZ)", "to": "Tbilisi (GE)",
+                    "vehicle": "77-UY-205 / 77-ZP-502", "driver": "Elvin Quliyev", "carrier": "UYOL Parkı",
+                    "status": "planned", "startDate": d_off(2), "endDate": d_off(4),
+                    "transferHub": "", "transferReason": "", "note": "Qiymət təsdiqi və sənədlər hazırlanır",
+                }
+            ],
+            "tl": make_tl(2, -1),
+            "exp": [],
+            "pay": [],
+            "ev": [],
+            "notes": "Yükləmə 2 gün sonra planlaşdırılıb",
+        },
+        # 8) Closed Multimodal (9/9 — Qatar -> TIR)
+        {
+            "id": "U-508", "co": "E", "mgr": "Tələt Zülfüqarov", "client": "Metkons Səkinə MMC",
+            "from": "Çerepovets (RU)", "to": "Ağdam (AZ)", "via": "Yalama · Yevlax D/Y Terminalı",
+            "load": d_off(-25), "mode": "demiryol", "price": 5600, "cur": "USD", "tirNo": "XZ-8841190",
+            "cargo": {"name": "Polad məftil (bunt)", "type": "FTL", "kg": 58000, "m3": 72, "pcs": 30},
+            "veh": [
+                {"truck": "Vaqon #54109822", "trailer": "", "driver": "ADY Express", "carrier": "ADY Express"},
+                {"truck": "90-UY-445", "trailer": "90-ZP-445", "driver": "Teymur Vəliyev", "carrier": "UYOL Parkı"},
+            ],
+            "legs": [
+                {
+                    "id": "leg-508-1", "seq": 1, "mode": "demiryol",
+                    "from": "Çerepovets (RU)", "to": "Yevlax D/Y Stansiyası (AZ)",
+                    "vehicle": "RJD/ADY Vaqon #54109822", "driver": "ADY Express", "carrier": "ADY Express",
+                    "status": "completed", "startDate": d_off(-25), "endDate": d_off(-14),
+                    "transferHub": "Yevlax D/Y Terminalı", "transferReason": "Dəmiryolundan tikinti sahəsinə TIR çatdırılması",
+                    "note": "Vaqon Yevlaxda boşaldıldı",
+                },
+                {
+                    "id": "leg-508-2", "seq": 2, "mode": "avto",
+                    "from": "Yevlax D/Y Terminalı (AZ)", "to": "Ağdam Sənaye Zonası (AZ)",
+                    "vehicle": "90-UY-445 / 90-ZP-445", "driver": "Teymur Vəliyev", "carrier": "UYOL Parkı",
+                    "status": "completed", "startDate": d_off(-14), "endDate": d_off(-13),
+                    "transferHub": "", "transferReason": "",
+                    "note": "Tam təhvil verildi · akt imzalandı",
+                },
+            ],
+            "tl": make_tl(9, -28),
+            "exp": [
+                {"id": "e508-1", "date": d_off(-24), "cat": "Dəmiryolu tarifi", "amt": 3600, "cur": "USD", "note": "ADY Express"},
+                {"id": "e508-2", "date": d_off(-14), "cat": "Yükötürmə / Kran", "amt": 280, "cur": "USD", "note": "Yevlax terminalı"},
+                {"id": "e508-3", "date": d_off(-13), "cat": "Yanacaq", "amt": 140, "cur": "USD", "note": "Yevlax → Ağdam"},
+            ],
+            "pay": [{"id": "p508-1", "date": d_off(-10), "dir": "in", "amt": 5600, "cur": "USD", "note": "Tam ödənilib ✓"}],
+            "ev": [{"date": d_off(-14), "time": "10:00", "type": "Nəqliyyat dəyişimi", "place": "Yevlax D/Y", "note": "Vaqon #54109822 → 90-UY-445"}],
+            "notes": "Tamamlanmış multimodal reys",
+        },
+    ]
+
+    return {
+        "trips": trips,
+        "trucks": trucks,
+        "trailers": trailers,
+        "drivers": drivers,
+        "tirs": tirs,
+        "permits": permits,
+        "clients": clients,
+        "carriers": carriers,
+        "routes": routes,
+        "staff": [
+            {"id": "simran", "name": "Simran İbrahimzadə"},
+            {"id": "telet", "name": "Tələt Zülfüqarov"},
+        ],
+        "carrInfo": {},
+        "carrOff": [],
+    }

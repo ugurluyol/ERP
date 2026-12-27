@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import config
 from app.database import get_db
+from app.seed import build_update_test_state
 from app.models import (
     CarrierRate,
     LogisticsRoadCarrier,
@@ -168,10 +169,17 @@ async def _sync_normalized_tables(db: AsyncSession, tenant_id: str, state: dict[
         stage_label = STAGE_LABELS[min(done_idx, len(STAGE_LABELS) - 1)]
 
         vehs = t.get("veh") if isinstance(t.get("veh"), list) else []
-        trucks = [str(v.get("truck") or "").strip() for v in vehs if isinstance(v, dict) and v.get("truck")]
-        trailers = [str(v.get("trailer") or "").strip() for v in vehs if isinstance(v, dict) and v.get("trailer")]
-        drivers = [str(v.get("driver") or "").strip() for v in vehs if isinstance(v, dict) and v.get("driver")]
-        carriers = [str(v.get("carrier") or "").strip() for v in vehs if isinstance(v, dict) and v.get("carrier")]
+        legs = t.get("legs") if isinstance(t.get("legs"), list) else []
+        if legs:
+            trucks = [str(lg.get("vehicle") or "").strip() for lg in legs if isinstance(lg, dict) and lg.get("vehicle")]
+            drivers = [str(lg.get("driver") or "").strip() for lg in legs if isinstance(lg, dict) and lg.get("driver")]
+            carriers = [str(lg.get("carrier") or "").strip() for lg in legs if isinstance(lg, dict) and lg.get("carrier")]
+            trailers = [str(v.get("trailer") or "").strip() for v in vehs if isinstance(v, dict) and v.get("trailer")]
+        else:
+            trucks = [str(v.get("truck") or "").strip() for v in vehs if isinstance(v, dict) and v.get("truck")]
+            trailers = [str(v.get("trailer") or "").strip() for v in vehs if isinstance(v, dict) and v.get("trailer")]
+            drivers = [str(v.get("driver") or "").strip() for v in vehs if isinstance(v, dict) and v.get("driver")]
+            carriers = [str(v.get("carrier") or "").strip() for v in vehs if isinstance(v, dict) and v.get("carrier")]
 
         cargo = t.get("cargo") if isinstance(t.get("cargo"), dict) else {}
         price = _num(t.get("price"), 0.0)
@@ -181,8 +189,8 @@ async def _sync_normalized_tables(db: AsyncSession, tenant_id: str, state: dict[
         paid_in = sum(_num(p.get("amt"), 0.0) for p in pays if isinstance(p, dict) and p.get("dir", "in") == "in")
         debt = max(0.0, price - paid_in)
 
-        truck_str = ", ".join(trucks)[:120]
-        driver_str = ", ".join(drivers)[:160]
+        truck_str = (" → ".join(trucks) if len(legs) > 1 else ", ".join(trucks))[:120]
+        driver_str = ", ".join(dict.fromkeys(drivers))[:160]
         origin = str(t.get("from") or "")[:160]
         dest = str(t.get("to") or "")[:160]
         client_nm = str(t.get("client") or "")[:180]
@@ -541,6 +549,35 @@ async def _sync_normalized_tables(db: AsyncSession, tenant_id: str, state: dict[
     return counts
 
 
+async def _ensure_tenant_seeded(db: AsyncSession, tenant_id: str) -> LogisticsRoadTenantState:
+    """Ensures a tenant has initial Update test data on first access from ANY endpoint."""
+    row = (
+        await db.execute(select(LogisticsRoadTenantState).where(LogisticsRoadTenantState.tenant_id == tenant_id))
+    ).scalar_one_or_none()
+    if row is not None and row.state_json:
+        return row
+    demo_state = build_update_test_state()
+    serialized = json.dumps(demo_state, ensure_ascii=False)
+    if row is None:
+        row = LogisticsRoadTenantState(
+            tenant_id=tenant_id,
+            state_json=serialized,
+            version=1,
+            updated_by="UYOL Test Seed",
+            updated_at=_utcnow(),
+        )
+        db.add(row)
+    else:
+        row.state_json = serialized
+        row.version = int(row.version or 0) + 1
+        row.updated_by = "UYOL Test Seed"
+        row.updated_at = _utcnow()
+    await _sync_normalized_tables(db, tenant_id, demo_state)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
 @router.get("/state")
 async def get_road_state(
     request: Request,
@@ -548,18 +585,7 @@ async def get_road_state(
     db: AsyncSession = Depends(get_db),
 ):
     tenant_id = _resolve_tenant(request, x_tenant_id)
-    row = (
-        await db.execute(select(LogisticsRoadTenantState).where(LogisticsRoadTenantState.tenant_id == tenant_id))
-    ).scalar_one_or_none()
-    if row is None or not row.state_json:
-        return {
-            "exists": False,
-            "tenant_id": tenant_id,
-            "state": None,
-            "version": 0,
-            "updated_by": None,
-            "updated_at": None,
-        }
+    row = await _ensure_tenant_seeded(db, tenant_id)
     try:
         parsed = json.loads(row.state_json)
     except Exception:
@@ -571,6 +597,49 @@ async def get_road_state(
         "version": row.version,
         "updated_by": row.updated_by,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+@router.post("/seed-demo")
+async def seed_demo_road_state(
+    request: Request,
+    x_tenant_id: Optional[str] = Header(default=None),
+    x_actor_name: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Loads/refreshes the full multimodal test dataset for the active tenant inside `16-update`."""
+    tenant_id = _resolve_tenant(request, x_tenant_id)
+    actor = _resolve_actor(request, x_actor_name)
+    demo_state = build_update_test_state()
+    serialized = json.dumps(demo_state, ensure_ascii=False)
+
+    row = (
+        await db.execute(select(LogisticsRoadTenantState).where(LogisticsRoadTenantState.tenant_id == tenant_id))
+    ).scalar_one_or_none()
+    if row is None:
+        row = LogisticsRoadTenantState(
+            tenant_id=tenant_id,
+            state_json=serialized,
+            version=1,
+            updated_by=actor,
+            updated_at=_utcnow(),
+        )
+        db.add(row)
+    else:
+        row.state_json = serialized
+        row.version = int(row.version or 0) + 1
+        row.updated_by = actor
+        row.updated_at = _utcnow()
+
+    synced_counts = await _sync_normalized_tables(db, tenant_id, demo_state)
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "ok": True,
+        "tenant_id": tenant_id,
+        "version": row.version,
+        "synced_tables": synced_counts,
+        "state": demo_state,
     }
 
 
@@ -693,6 +762,7 @@ async def get_road_trips_table(
     db: AsyncSession = Depends(get_db),
 ):
     tenant_id = _resolve_tenant(request, x_tenant_id)
+    await _ensure_tenant_seeded(db, tenant_id)
     db_rows = (
         await db.execute(
             select(LogisticsRoadTrip)
@@ -701,23 +771,42 @@ async def get_road_trips_table(
         )
     ).scalars().all()
 
-    rows = [
-        {
-            "id": t.trip_code,
-            "client": t.client_name or "-",
-            "route": f"{t.origin or '-'} → {t.destination or '-'}",
-            "stage": t.stage_label or "1. Sifariş",
-            "truck": t.truck_plate or "-",
-            "driver": t.driver_name or "-",
-            "cargo": t.cargo_name or "-",
-            "load_date": t.load_date or "-",
-            "price": round(float(t.price or 0), 2),
-            "costs": round(float(t.costs_total or 0), 2),
-            "net_profit": round(float(t.net_profit or 0), 2),
-            "currency": t.currency or "USD",
-        }
-        for t in db_rows
-    ]
+    MODE_SHORT = {
+        "avto": "TIR",
+        "demiryol": "Qatar",
+        "deniz": "Gəmi",
+        "bere": "Bərə",
+        "hava": "Hava",
+    }
+
+    rows = []
+    for t in db_rows:
+        payload = t.payload_json if isinstance(t.payload_json, dict) else {}
+        legs = payload.get("legs") if isinstance(payload.get("legs"), list) else []
+        if len(legs) > 1:
+            chain_modes = " → ".join(MODE_SHORT.get(str(lg.get("mode") or "avto"), "TIR") for lg in legs if isinstance(lg, dict))
+            transfer_info = f"{len(legs) - 1} dəyişmə ({chain_modes})"
+        else:
+            m_lbl = MODE_SHORT.get(str(t.transport_mode or "avto"), "TIR")
+            transfer_info = f"Birbaşa ({m_lbl})"
+
+        rows.append(
+            {
+                "id": t.trip_code,
+                "client": t.client_name or "-",
+                "route": f"{t.origin or '-'} → {t.destination or '-'}",
+                "transport_chain": transfer_info,
+                "stage": t.stage_label or "1. Sifariş",
+                "truck": t.truck_plate or "-",
+                "driver": t.driver_name or "-",
+                "cargo": t.cargo_name or "-",
+                "load_date": t.load_date or "-",
+                "price": round(float(t.price or 0), 2),
+                "costs": round(float(t.costs_total or 0), 2),
+                "net_profit": round(float(t.net_profit or 0), 2),
+                "currency": t.currency or "USD",
+            }
+        )
     return {"read_only": True, "source": "postgresql", "total": len(rows), "rows": rows}
 
 
@@ -728,6 +817,7 @@ async def get_road_fleet_table(
     db: AsyncSession = Depends(get_db),
 ):
     tenant_id = _resolve_tenant(request, x_tenant_id)
+    await _ensure_tenant_seeded(db, tenant_id)
     vehs = (
         await db.execute(select(LogisticsRoadVehicle).where(LogisticsRoadVehicle.tenant_id == tenant_id))
     ).scalars().all()
@@ -788,6 +878,7 @@ async def get_road_tir_table(
     db: AsyncSession = Depends(get_db),
 ):
     tenant_id = _resolve_tenant(request, x_tenant_id)
+    await _ensure_tenant_seeded(db, tenant_id)
     carnets = (
         await db.execute(
             select(LogisticsRoadTirCarnet)
@@ -818,6 +909,7 @@ async def get_road_permits_table(
     db: AsyncSession = Depends(get_db),
 ):
     tenant_id = _resolve_tenant(request, x_tenant_id)
+    await _ensure_tenant_seeded(db, tenant_id)
     perms = (
         await db.execute(
             select(LogisticsRoadPermit)
@@ -848,6 +940,7 @@ async def get_road_routes_table(
     db: AsyncSession = Depends(get_db),
 ):
     tenant_id = _resolve_tenant(request, x_tenant_id)
+    await _ensure_tenant_seeded(db, tenant_id)
     routes = (
         await db.execute(select(LogisticsRoadRoute).where(LogisticsRoadRoute.tenant_id == tenant_id))
     ).scalars().all()
@@ -895,6 +988,7 @@ async def get_road_expenses_table(
 ):
     """Unified expenses table combining Road per-trip expenses and Global Logistics expenses."""
     tenant_id = _resolve_tenant(request, x_tenant_id)
+    await _ensure_tenant_seeded(db, tenant_id)
     road_exps = (
         await db.execute(select(LogisticsRoadExpense).where(LogisticsRoadExpense.tenant_id == tenant_id))
     ).scalars().all()

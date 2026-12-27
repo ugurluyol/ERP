@@ -9,24 +9,27 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  DollarSign,
   Loader2,
-  MapPin,
   Plus,
   PlusCircle,
   RefreshCw,
+  Repeat,
   Route,
-  Search,
+  Sparkles,
   Trash2,
   Truck,
 } from "lucide-react";
 import {
+  TRANSPORT_MODE_META,
   UPDATE_STAGES,
   getTripDoneCount,
   getTripFinancials,
+  getTripLegs,
   getTripStageLabel,
+  type TransportMode,
   useUpdateRoadState,
 } from "./useUpdateRoadState";
+import { UpdateMultimodalTripsView } from "./UpdateMultimodalTripsView";
 
 function daysUntil(dateStr?: string): number | null {
   if (!dateStr) return null;
@@ -45,7 +48,7 @@ export function UpdateHomeView({
   onOpenSection: (tabId: string) => void;
   onNotify: (msg: string) => void;
 }) {
-  const { state, existsInDb, loading, saving, reload, persist, copyFromLiveLogistics } =
+  const { state, existsInDb, loading, saving, reload, persist, copyFromLiveLogistics, loadDemoTestData } =
     useUpdateRoadState(onNotify);
 
   const metrics = useMemo(() => {
@@ -151,6 +154,16 @@ export function UpdateHomeView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={loadDemoTestData}
+            className="px-3.5 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-[#DDF32C] text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title="8 nümunə reys (birbaşa + 1/2/3 dəyişimli multimodal), avtopark, TIR və DOZVOL yüklə"
+          >
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            <span>Test Datası Yüklə</span>
+          </button>
           <button
             type="button"
             disabled={saving}
@@ -322,6 +335,7 @@ export function UpdateHomeView({
               {metrics.activeTrips.slice(0, 8).map((t) => {
                 const doneCnt = getTripDoneCount(t);
                 const fin = getTripFinancials(t);
+                const legs = getTripLegs(t);
                 return (
                   <div
                     key={t.id}
@@ -338,10 +352,15 @@ export function UpdateHomeView({
                         <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[10.5px] font-bold">
                           {getTripStageLabel(t)} ({doneCnt}/9)
                         </span>
+                        {legs.length > 1 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold inline-flex items-center gap-1">
+                            <Repeat className="w-3 h-3" /> {legs.length - 1} dəyişmə ({legs.map((l) => TRANSPORT_MODE_META[l.mode].short).join(" → ")})
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11.5px] text-[#555555]">
-                        Müştəri: <b>{t.client || "—"}</b> · Maşın:{" "}
-                        <b>{t.veh?.[0]?.truck || "Təyin edilməyib"}</b> · Marja:{" "}
+                        Müştəri: <b>{t.client || "—"}</b> · Nəqliyyat:{" "}
+                        <b>{legs.map((l) => l.vehicle).join(" → ") || "Təyin edilməyib"}</b> · Marja:{" "}
                         <b className="text-emerald-700">
                           {fin.net.toFixed(0)} {fin.cur}
                         </b>
@@ -380,7 +399,7 @@ export function UpdateNewTripWizardView({
   const [step, setStep] = useState(1);
 
   const [client, setClient] = useState("");
-  const [mode, setMode] = useState<"avto" | "demiryol" | "deniz" | "hava">("avto");
+  const [mode, setMode] = useState<TransportMode>("avto");
   const [from, setFrom] = useState("Bakı");
   const [to, setTo] = useState("İstanbul");
   const [via, setVia] = useState("Tbilisi · Sarp");
@@ -395,8 +414,28 @@ export function UpdateNewTripWizardView({
   const [price, setPrice] = useState("3200");
   const [cur, setCur] = useState("USD");
 
-  const [units, setUnits] = useState<Array<{ truck: string; trailer: string; driver: string; carrier: string }>>([
-    { truck: "", trailer: "", driver: "", carrier: "UYOL Parkı" },
+  const [planLegs, setPlanLegs] = useState<
+    Array<{
+      mode: TransportMode;
+      from: string;
+      to: string;
+      vehicle: string;
+      driver: string;
+      carrier: string;
+      transferHub: string;
+      transferReason: string;
+    }>
+  >([
+    {
+      mode: "avto",
+      from: "",
+      to: "",
+      vehicle: "",
+      driver: "",
+      carrier: "UYOL Parkı",
+      transferHub: "",
+      transferReason: "",
+    },
   ]);
   const [tirNo, setTirNo] = useState("");
   const [notes, setNotes] = useState("");
@@ -414,66 +453,94 @@ export function UpdateNewTripWizardView({
       return;
     }
 
-    const baseNum = state.trips.length + 101;
-    const orderGroup = units.length > 1 ? `ORD-${Date.now().toString().slice(-5)}` : "";
-    const nowStr = new Date().toISOString().slice(0, 16).replace("T", " ");
+    const baseNum = state.trips.length + 501;
+    const code = `U-${baseNum}`;
+    const nowDate = new Date().toISOString().slice(0, 10);
+    const nowStr = `${nowDate} ${new Date().toTimeString().slice(0, 5)}`;
 
-    const newTrips = units.map((u, idx) => {
-      const code = units.length > 1 ? `R-${baseNum}-${idx + 1}` : `R-${baseNum}`;
-      const hasTruck = Boolean(u.truck.trim());
-      const hasPrice = Number(price || 0) > 0;
-      const tl = UPDATE_STAGES.map((s) => ({
-        name: s.name,
-        done: s.idx === 0 || (s.idx === 1 && hasTruck) || (s.idx === 2 && hasPrice),
-        at: s.idx === 0 ? nowStr : "",
-      }));
+    const normalizedLegs = planLegs.map((lg, idx) => {
+      const segFrom = lg.from.trim() || (idx === 0 ? from.trim() : planLegs[idx - 1]?.transferHub?.trim() || "Ötürmə məntəqəsi");
+      const segTo =
+        lg.to.trim() ||
+        (idx === planLegs.length - 1 ? to.trim() : lg.transferHub.trim() || "Ötürmə məntəqəsi");
       return {
-        id: code,
-        orderGroup,
-        co: "E",
-        client: client.trim(),
-        from: from.trim(),
-        to: to.trim(),
-        via: via.trim(),
-        load: loadDate,
-        mode,
-        cargo: {
-          name: cargoName.trim() || "Kommersiya yükü",
-          kg: Number(cargoKg || 0),
-          m3: Number(cargoM3 || 0),
-          pcs: Number(cargoPcs || 1),
-          type: cargoType,
-        },
-        price: Number(price || 0),
-        cur,
-        veh: [
-          {
-            truck: u.truck.trim(),
-            trailer: u.trailer.trim(),
-            driver: u.driver.trim(),
-            carrier: u.carrier.trim() || "UYOL Parkı",
-          },
-        ],
-        tirNo: idx === 0 ? tirNo.trim() : "",
-        exp: [],
-        pay: [],
-        tl,
-        note: notes.trim(),
+        id: `leg-${code}-${idx + 1}`,
+        seq: idx + 1,
+        mode: idx === 0 ? lg.mode || mode : lg.mode,
+        from: segFrom,
+        to: segTo,
+        vehicle: lg.vehicle.trim() || "Təyin edilməyib",
+        driver: lg.driver.trim(),
+        carrier: lg.carrier.trim() || "UYOL Parkı",
+        status: "planned" as const,
+        startDate: idx === 0 ? loadDate : "",
+        endDate: "",
+        transferHub: idx < planLegs.length - 1 ? lg.transferHub.trim() || segTo : "",
+        transferReason: idx < planLegs.length - 1 ? lg.transferReason.trim() || "Nəqliyyat dəyişimi" : "",
+        note: "",
       };
     });
+
+    const hasVehicle = normalizedLegs.some((x) => x.vehicle && x.vehicle !== "Təyin edilməyib");
+    const hasPrice = Number(price || 0) > 0;
+    const tl = UPDATE_STAGES.map((s) => ({
+      name: s.name,
+      done: s.idx === 0 || (s.idx === 1 && hasVehicle) || (s.idx === 2 && hasPrice),
+      date: s.idx === 0 ? nowDate : "",
+      at: s.idx === 0 ? nowStr : "",
+    }));
+
+    const newTrip = {
+      id: code,
+      co: "E",
+      client: client.trim(),
+      from: from.trim(),
+      to: to.trim(),
+      via: via.trim(),
+      load: loadDate,
+      mode: normalizedLegs[0]?.mode || mode,
+      cargo: {
+        name: cargoName.trim() || "Kommersiya yükü",
+        kg: Number(cargoKg || 0),
+        m3: Number(cargoM3 || 0),
+        pcs: Number(cargoPcs || 1),
+        type: cargoType,
+      },
+      price: Number(price || 0),
+      cur,
+      veh: normalizedLegs.map((lg) => ({
+        truck: lg.vehicle,
+        trailer: "",
+        driver: lg.driver,
+        carrier: lg.carrier,
+      })),
+      legs: normalizedLegs,
+      tirNo: tirNo.trim(),
+      exp: [],
+      pay: [],
+      ev: [],
+      tl,
+      note: notes.trim(),
+    };
 
     const ok = await persist((prev) => {
       const nextTirs = prev.tirs.map((t) =>
         tirNo.trim() && t.no === tirNo.trim()
-          ? { ...t, status: "reys", trip: newTrips[0].id, truck: units[0].truck, driver: units[0].driver }
+          ? {
+              ...t,
+              status: "reys",
+              trip: code,
+              truck: normalizedLegs[0]?.vehicle || "",
+              driver: normalizedLegs[0]?.driver || "",
+            }
           : t
       );
       return {
         ...prev,
-        trips: [...newTrips, ...prev.trips],
+        trips: [newTrip, ...prev.trips],
         tirs: nextTirs,
       };
-    }, `${newTrips.length} yeni reys (${newTrips.map((x) => x.id).join(", ")}) yaradıldı ✓`);
+    }, `Yeni reys ${code} (${normalizedLegs.length > 1 ? `${normalizedLegs.length} etaplı multimodal` : "birbaşa"}) yaradıldı ✓`);
 
     if (ok) onCreatedGoTrips();
   };
@@ -538,9 +605,10 @@ export function UpdateNewTripWizardView({
                 className="uyol-input w-full px-3 py-2 bg-white"
               >
                 <option value="avto">Avtomobil (TIR)</option>
-                <option value="demiryol">Dəmiryol</option>
-                <option value="deniz">Dəniz / Konteyner</option>
-                <option value="hava">Hava</option>
+                <option value="demiryol">Qatar (Dəmiryolu)</option>
+                <option value="deniz">Gəmi (Dəniz / Konteyner)</option>
+                <option value="bere">Bərə (Ro-Ro)</option>
+                <option value="hava">Hava Kargo</option>
               </select>
             </div>
             <div>
@@ -613,89 +681,138 @@ export function UpdateNewTripWizardView({
 
       {step === 3 && (
         <div className="space-y-3 text-[12.5px]">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-[#1E1E1E]">Maşın &amp; Sürücü Təyinatı ({units.length} maşın)</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-bold text-[#1E1E1E]">
+                Nəqliyyat Zənciri ({planLegs.length} etap{planLegs.length > 1 ? ` · ${planLegs.length - 1} nəqliyyat dəyişimi` : " · Birbaşa"})
+              </span>
+              <p className="text-[11px] text-[#64748B]">
+                Yük yolda TIR dəyişəcəksə və ya qatara, gəmiyə, bərəyə, təyyarəyə ötürüləcəksə ardıcıl etap əlavə edin.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() => setUnits((p) => [...p, { truck: "", trailer: "", driver: "", carrier: "UYOL Parkı" }])}
-              className="uyol-btn-secondary px-3 py-1 text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              onClick={() =>
+                setPlanLegs((p) => [
+                  ...p,
+                  {
+                    mode: "avto",
+                    from: p[p.length - 1]?.transferHub || "",
+                    to: to,
+                    vehicle: "",
+                    driver: "",
+                    carrier: "",
+                    transferHub: "",
+                    transferReason: "",
+                  },
+                ])
+              }
+              className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" /> Çox-Maşınlı Sifariş (+1 TIR)
+              <Repeat className="w-3.5 h-3.5" /> + Nəqliyyat Dəyişimi / Etap Əlavə Et
             </button>
           </div>
 
-          {units.map((u, idx) => (
-            <div key={idx} className="p-3 rounded-[11px] bg-[#F6F7FB] border border-[#E4E6EE] grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-              <select
-                value={u.truck}
-                onChange={(e) => {
-                  const plate = e.target.value;
-                  const found = state.trucks.find((x) => x.plate === plate);
-                  setUnits((p) =>
-                    p.map((item, i) =>
-                      i === idx
-                        ? {
-                            ...item,
-                            truck: plate,
-                            trailer: found?.trailer || item.trailer,
-                            driver: found?.driver || item.driver,
-                          }
-                        : item
-                    )
-                  );
-                }}
-                className="uyol-input px-2.5 py-2 bg-white"
-              >
-                <option value="">Dartıcı seç...</option>
-                {state.trucks.map((v) => (
-                  <option key={v.plate} value={v.plate}>
-                    {v.plate} ({v.brand})
-                  </option>
-                ))}
-              </select>
-              <select
-                value={u.trailer}
-                onChange={(e) => setUnits((p) => p.map((item, i) => (i === idx ? { ...item, trailer: e.target.value } : item)))}
-                className="uyol-input px-2.5 py-2 bg-white"
-              >
-                <option value="">Qoşqu seç...</option>
-                {state.trailers.map((tr) => (
-                  <option key={tr.plate} value={tr.plate}>
-                    {tr.plate} ({tr.type})
-                  </option>
-                ))}
-              </select>
-              <select
-                value={u.driver}
-                onChange={(e) => setUnits((p) => p.map((item, i) => (i === idx ? { ...item, driver: e.target.value } : item)))}
-                className="uyol-input px-2.5 py-2 bg-white"
-              >
-                <option value="">Sürücü seç...</option>
-                {state.drivers.map((d) => (
-                  <option key={d.id || d.name} value={d.name}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-              <div className="flex items-center gap-1.5">
-                <input
-                  value={u.carrier}
-                  onChange={(e) => setUnits((p) => p.map((item, i) => (i === idx ? { ...item, carrier: e.target.value } : item)))}
-                  placeholder="Daşıyıcı"
-                  className="uyol-input flex-1 px-2.5 py-2 bg-white"
-                />
-                {units.length > 1 && (
+          {planLegs.map((lg, idx) => (
+            <div key={idx} className="p-3.5 rounded-[11px] bg-[#F6F7FB] border border-[#E4E6EE] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[11px] font-extrabold">
+                  Etap {idx + 1} · {TRANSPORT_MODE_META[lg.mode].label}
+                </span>
+                {planLegs.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => setUnits((p) => p.filter((_, i) => i !== idx))}
-                    className="p-2 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                    onClick={() => setPlanLegs((p) => p.filter((_, i) => i !== idx))}
+                    className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 )}
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                <select
+                  value={lg.mode}
+                  onChange={(e) =>
+                    setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, mode: e.target.value as TransportMode } : x)))
+                  }
+                  className="uyol-input px-2.5 py-2 bg-white"
+                >
+                  <option value="avto">🚛 Avtomobil (TIR)</option>
+                  <option value="demiryol">🚆 Qatar (Dəmiryolu)</option>
+                  <option value="deniz">🚢 Gəmi (Dəniz)</option>
+                  <option value="bere">⛴️ Bərə (Ro-Ro)</option>
+                  <option value="hava">✈️ Hava Kargo</option>
+                </select>
+
+                <input
+                  value={lg.from}
+                  onChange={(e) => setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, from: e.target.value } : x)))}
+                  placeholder={idx === 0 ? `Çıxış (${from || "Bakı"})` : "Ötürmə məntəqəsi"}
+                  className="uyol-input px-2.5 py-2 bg-white"
+                />
+
+                <input
+                  value={lg.to}
+                  onChange={(e) => setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, to: e.target.value } : x)))}
+                  placeholder={idx === planLegs.length - 1 ? `Təyinat (${to || "İstanbul"})` : "Növbəti ötürmə limanı"}
+                  className="uyol-input px-2.5 py-2 bg-white"
+                />
+
+                <input
+                  value={lg.vehicle}
+                  list="upd-wiz-trucks"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const found = state.trucks.find((v) => v.plate === val || `${v.plate} / ${v.trailer}` === val);
+                    setPlanLegs((p) =>
+                      p.map((x, i) =>
+                        i === idx
+                          ? { ...x, vehicle: val, driver: found?.driver || x.driver }
+                          : x
+                      )
+                    );
+                  }}
+                  placeholder={TRANSPORT_MODE_META[lg.mode].vehiclePlaceholder}
+                  className="uyol-input px-2.5 py-2 bg-white font-mono"
+                />
+
+                <input
+                  value={lg.driver}
+                  onChange={(e) => setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, driver: e.target.value } : x)))}
+                  placeholder="Sürücü / Daşıyıcı"
+                  className="uyol-input px-2.5 py-2 bg-white"
+                />
+              </div>
+
+              {idx < planLegs.length - 1 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[#E4E6EE]">
+                  <input
+                    value={lg.transferHub}
+                    onChange={(e) =>
+                      setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, transferHub: e.target.value } : x)))
+                    }
+                    placeholder={`Yükötürmə #${idx + 1} məntəqəsi (məs: Poti Limanı, Sarp)`}
+                    className="uyol-input px-2.5 py-1.5 bg-amber-50/70 border-amber-300"
+                  />
+                  <input
+                    value={lg.transferReason}
+                    onChange={(e) =>
+                      setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, transferReason: e.target.value } : x)))
+                    }
+                    placeholder="Ötürmə səbəbi (məs: Gəmidən qatara konteyner yüklənməsi)"
+                    className="uyol-input px-2.5 py-1.5 bg-amber-50/70 border-amber-300"
+                  />
+                </div>
+              )}
             </div>
           ))}
+
+          <datalist id="upd-wiz-trucks">
+            {state.trucks.map((v) => (
+              <option key={v.plate} value={`${v.plate}${v.trailer ? ` / ${v.trailer}` : ""}`} />
+            ))}
+          </datalist>
 
           <div>
             <label className="block text-[11px] font-semibold text-[#555555] mb-1">TIR Carnet (Opsional — anbarda olanlar)</label>
@@ -738,7 +855,7 @@ export function UpdateNewTripWizardView({
           <div className="rounded-[12px] bg-[#1E1E1E] text-white p-4 space-y-1.5">
             <div className="text-[11px] font-bold text-[#DDF32C] uppercase">REYS XÜLASƏSİ</div>
             <div className="text-[15px] font-bold">
-              {client || "—"} · {from} → {to} ({units.length} maşın)
+              {client || "—"} · {from} → {to} ({planLegs.length} etap · {planLegs.map((l) => TRANSPORT_MODE_META[l.mode].short).join(" → ")})
             </div>
             <div className="text-[12px] text-[#CFCFD8]">
               Yük: {cargoName} ({cargoKg} kq · {cargoM3} m³) · Qiymət: <b>{price} {cur}</b> · Tarix: {loadDate}
@@ -781,7 +898,7 @@ export function UpdateNewTripWizardView({
 }
 
 /* ============================================================================
-   3. UPDATE: REYSLƏRİ İDARƏ ETMƏK (9-Mərhələli Kartlar, Xərc & Ödəniş)
+   3. UPDATE: REYSLƏRİ İDARƏ ETMƏK (Road-Style Track + Unlimited Multimodal)
    ============================================================================ */
 export function UpdateTripsManagerView({
   onOpenNewTrip,
@@ -790,313 +907,5 @@ export function UpdateTripsManagerView({
   onOpenNewTrip: () => void;
   onNotify: (msg: string) => void;
 }) {
-  const { state, saving, reload, persist } = useUpdateRoadState(onNotify);
-  const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string>("");
-
-  // Quick Add Expense / Payment inside selected trip
-  const [expCat, setExpCat] = useState("Yanacaq");
-  const [expAmt, setExpAmt] = useState("");
-  const [expNote, setExpNote] = useState("");
-  const [payAmt, setPayAmt] = useState("");
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return state.trips;
-    return state.trips.filter((t) =>
-      `${t.id} ${t.client} ${t.from} ${t.to} ${t.veh?.[0]?.truck || ""} ${t.veh?.[0]?.driver || ""}`
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [state.trips, search]);
-
-  const activeTrip = useMemo(
-    () => state.trips.find((t) => t.id === selectedId) || filtered[0] || null,
-    [state.trips, selectedId, filtered]
-  );
-
-  const toggleStage = async (tripId: string, stageIdx: number) => {
-    await persist((prev) => ({
-      ...prev,
-      trips: prev.trips.map((t) => {
-        if (t.id !== tripId) return t;
-        const tl = Array.isArray(t.tl) && t.tl.length === 9
-          ? t.tl.map((x: any) => ({ ...x }))
-          : UPDATE_STAGES.map((s) => ({ name: s.name, done: false, at: "" }));
-        const nextDone = !tl[stageIdx]?.done;
-        tl[stageIdx] = {
-          ...tl[stageIdx],
-          done: nextDone,
-          at: nextDone ? new Date().toISOString().slice(0, 16).replace("T", " ") : "",
-        };
-        return { ...t, tl };
-      }),
-    }), `${tripId} mərhələsi yeniləndi ✓`);
-  };
-
-  const addTripExpense = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeTrip || !expAmt) return;
-    const item = {
-      id: `exp-${Date.now()}`,
-      cat: expCat,
-      amt: Number(expAmt),
-      cur: activeTrip.cur || "USD",
-      note: expNote.trim(),
-      date: new Date().toISOString().slice(0, 10),
-    };
-    await persist((prev) => ({
-      ...prev,
-      trips: prev.trips.map((t) => (t.id === activeTrip.id ? { ...t, exp: [...(t.exp || []), item] } : t)),
-    }), `${activeTrip.id} reysinə ${expAmt} ${item.cur} xərc əlavə edildi ✓`);
-    setExpAmt("");
-    setExpNote("");
-  };
-
-  const addTripPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeTrip || !payAmt) return;
-    const item = {
-      id: `pay-${Date.now()}`,
-      dir: "in",
-      amt: Number(payAmt),
-      cur: activeTrip.cur || "USD",
-      date: new Date().toISOString().slice(0, 10),
-    };
-    await persist((prev) => ({
-      ...prev,
-      trips: prev.trips.map((t) => (t.id === activeTrip.id ? { ...t, pay: [...(t.pay || []), item] } : t)),
-    }), `${activeTrip.id} üzrə ${payAmt} ${item.cur} ödəniş qeydə alındı ✓`);
-    setPayAmt("");
-  };
-
-  const deleteTrip = async (tripId: string) => {
-    if (!window.confirm(`«${tripId}» reysini silmək istəyirsiniz?`)) return;
-    await persist(
-      (prev) => ({ ...prev, trips: prev.trips.filter((t) => t.id !== tripId) }),
-      `${tripId} silindi.`
-    );
-  };
-
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      {/* Left List */}
-      <div className="lg:col-span-4 uyol-card p-3.5 space-y-3 max-h-[680px] flex flex-col">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-[#777777] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Reys, müştəri, maşın..."
-              className="uyol-input w-full pl-8 pr-3 py-1.5 text-[12px]"
-            />
-          </div>
-          <button type="button" onClick={onOpenNewTrip} className="uyol-btn-primary p-2 cursor-pointer" title="Yeni reys">
-            <Plus className="w-4 h-4" />
-          </button>
-          <button type="button" onClick={reload} className="uyol-btn-secondary p-2 cursor-pointer" title="Yenilə">
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
-          {filtered.length === 0 ? (
-            <div className="p-8 text-center text-[12px] text-[#666666]">Reys tapılmadı.</div>
-          ) : (
-            filtered.map((t) => {
-              const sel = activeTrip?.id === t.id;
-              const done = getTripDoneCount(t);
-              return (
-                <div
-                  key={t.id}
-                  onClick={() => setSelectedId(t.id)}
-                  className={`p-3 rounded-[11px] border cursor-pointer space-y-1 ${
-                    sel ? "bg-[#1E1E1E] border-[#1E1E1E] text-white" : "bg-white border-[#E4E6EE] hover:bg-[#F7F8FC]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`font-mono text-[11.5px] font-bold px-2 py-0.5 rounded ${sel ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-[#1E1E1E] text-[#DDF32C]"}`}>
-                      {t.id}
-                    </span>
-                    <span className={`text-[10.5px] font-bold ${sel ? "text-[#DDF32C]" : "text-[#0284C7]"}`}>
-                      {getTripStageLabel(t)} ({done}/9)
-                    </span>
-                  </div>
-                  <div className="text-[13px] font-bold truncate">
-                    {t.from} → {t.to}
-                  </div>
-                  <div className={`text-[11px] truncate ${sel ? "text-neutral-300" : "text-[#555555]"}`}>
-                    {t.client || "—"} · {t.veh?.[0]?.truck || "Maşın yox"}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Right Interactive 9-Stage Card */}
-      <div className="lg:col-span-8 uyol-card p-5 space-y-4">
-        {!activeTrip ? (
-          <div className="py-16 text-center text-[13px] text-[#666666]">
-            Soldan bir reys seçin və ya yeni reys yaradın.
-          </div>
-        ) : (
-          <>
-            {(() => {
-              const fin = getTripFinancials(activeTrip);
-              const tl = Array.isArray(activeTrip.tl) && activeTrip.tl.length === 9
-                ? activeTrip.tl
-                : UPDATE_STAGES.map((s) => ({ name: s.name, done: false, at: "" }));
-              return (
-                <>
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#ECECF2] pb-3">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] font-mono text-[12.5px] font-bold">
-                          {activeTrip.id}
-                        </span>
-                        <span className="text-[12.5px] font-semibold text-[#555555]">{activeTrip.client}</span>
-                      </div>
-                      <h3 className="text-[18px] font-extrabold text-[#1E1E1E] mt-1">
-                        {activeTrip.from} → {activeTrip.to}
-                      </h3>
-                      <div className="text-[12px] text-[#555555] flex flex-wrap gap-3 mt-0.5">
-                        <span className="inline-flex items-center gap-1">
-                          <Truck className="w-3.5 h-3.5" /> {activeTrip.veh?.[0]?.truck || "—"} / {activeTrip.veh?.[0]?.driver || "—"}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5" /> {activeTrip.via || "Birbaşa"}
-                        </span>
-                        <span>TIR: <b>{activeTrip.tirNo || "—"}</b></span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => deleteTrip(activeTrip.id)}
-                      className="p-2 rounded-[9px] bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
-                      title="Reysi sil"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* Mini P&L Strip */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[12px]">
-                    <div className="p-3 rounded-[10px] bg-[#F8FAFC] border border-[#E6EAF2]">
-                      <div className="text-[10.5px] text-[#64748B]">Qiymət</div>
-                      <div className="text-[16px] font-extrabold text-[#1E1E1E]">{fin.price} {fin.cur}</div>
-                    </div>
-                    <div className="p-3 rounded-[10px] bg-[#F8FAFC] border border-[#E6EAF2]">
-                      <div className="text-[10.5px] text-[#64748B]">Xərclər</div>
-                      <div className="text-[16px] font-extrabold text-amber-700">{fin.costs} {fin.cur}</div>
-                    </div>
-                    <div className="p-3 rounded-[10px] bg-emerald-50 border border-emerald-200">
-                      <div className="text-[10.5px] text-emerald-700">Xalis Mənfəət</div>
-                      <div className="text-[16px] font-extrabold text-emerald-900">{fin.net} {fin.cur}</div>
-                    </div>
-                    <div className="p-3 rounded-[10px] bg-[#F8FAFC] border border-[#E6EAF2]">
-                      <div className="text-[10.5px] text-[#64748B]">Qalıq Borc</div>
-                      <div className="text-[16px] font-extrabold text-red-700">{fin.debt} {fin.cur}</div>
-                    </div>
-                  </div>
-
-                  {/* 9-Stage Interactive Grid */}
-                  <div className="space-y-2">
-                    <div className="text-[12.5px] font-bold text-[#1E1E1E]">9 Mərhələli Reys Axını (Klikləyərək işarələyin)</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {UPDATE_STAGES.map((st) => {
-                        const done = Boolean(tl[st.idx]?.done);
-                        return (
-                          <button
-                            key={st.idx}
-                            type="button"
-                            disabled={saving}
-                            onClick={() => toggleStage(activeTrip.id, st.idx)}
-                            className={`p-2.5 rounded-[10px] border text-left transition-all cursor-pointer ${
-                              done
-                                ? "bg-emerald-50 border-emerald-300 text-emerald-950"
-                                : "bg-white border-[#E4E6EE] hover:border-[#1E1E1E] text-[#333333]"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-[12px] font-bold">{st.name}</span>
-                              {done && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
-                            </div>
-                            <div className="text-[10px] opacity-75 mt-0.5 truncate">
-                              {tl[st.idx]?.at || st.desc}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Add Expense & Record Payment Forms */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[#ECECF2] text-[12px]">
-                    <form onSubmit={addTripExpense} className="p-3.5 rounded-[11px] bg-[#F6F7FB] space-y-2">
-                      <div className="font-bold text-[#1E1E1E]">+ Reys Xərci Əlavə Et</div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <select value={expCat} onChange={(e) => setExpCat(e.target.value)} className="uyol-input px-2.5 py-1.5 bg-white">
-                          <option value="Yanacaq">Yanacaq</option>
-                          <option value="Yol rüsumu">Yol rüsumu</option>
-                          <option value="Gömrük / Sərhəd">Gömrük / Sərhəd</option>
-                          <option value="Sürücü haqqı">Sürücü haqqı</option>
-                          <option value="Digər">Digər</option>
-                        </select>
-                        <input
-                          type="number"
-                          step="any"
-                          required
-                          value={expAmt}
-                          onChange={(e) => setExpAmt(e.target.value)}
-                          placeholder={`Məbləğ (${fin.cur})`}
-                          className="uyol-input px-2.5 py-1.5 bg-white"
-                        />
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          value={expNote}
-                          onChange={(e) => setExpNote(e.target.value)}
-                          placeholder="Qeyd..."
-                          className="uyol-input flex-1 px-2.5 py-1.5 bg-white"
-                        />
-                        <button type="submit" className="uyol-btn-primary px-3 py-1.5 font-bold cursor-pointer">
-                          Əlavə Et
-                        </button>
-                      </div>
-                    </form>
-
-                    <form onSubmit={addTripPayment} className="p-3.5 rounded-[11px] bg-[#F6F7FB] space-y-2">
-                      <div className="font-bold text-[#1E1E1E] inline-flex items-center gap-1">
-                        <DollarSign className="w-3.5 h-3.5 text-emerald-600" /> Müştəri Ödənişi Qeyd Et
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="number"
-                          step="any"
-                          required
-                          value={payAmt}
-                          onChange={(e) => setPayAmt(e.target.value)}
-                          placeholder={`Ödənilən (${fin.cur})`}
-                          className="uyol-input flex-1 px-2.5 py-1.5 bg-white"
-                        />
-                        <button type="submit" className="uyol-btn-primary px-3.5 py-1.5 font-bold cursor-pointer">
-                          Qeyd Et
-                        </button>
-                      </div>
-                      <div className="text-[11px] text-[#64748B]">
-                        Ödənilib: <b>{fin.paidIn} {fin.cur}</b> / {fin.price} {fin.cur}
-                      </div>
-                    </form>
-                  </div>
-                </>
-              );
-            })()}
-          </>
-        )}
-      </div>
-    </div>
-  );
+  return <UpdateMultimodalTripsView onOpenNewTrip={onOpenNewTrip} onNotify={onNotify} />;
 }

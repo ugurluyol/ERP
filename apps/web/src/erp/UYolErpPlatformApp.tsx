@@ -2623,6 +2623,7 @@ export default function UYolErpPlatformApp() {
                   activeTaskDef.id === "customer_tracking" ||
                   activeTaskDef.id === "upd_home" ||
                   activeTaskDef.id === "upd_new" ||
+                  activeTaskDef.id === "upd_trips" ||
                   activeTaskDef.id === "upd_fleet" ||
                   activeTaskDef.id === "upd_refs" ||
                   activeTaskDef.id === "upd_consolidation" ||
