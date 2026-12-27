@@ -1,9 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Database, Download, Eye, Filter, Link2, Paperclip, RefreshCw, RotateCcw, Search, Table2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Database, Download, Edit3, Eye, Filter, Link2, Paperclip, RefreshCw, RotateCcw, Search, Table2, X } from "lucide-react";
 import { apiFetch, financeFetch, resolveDocumentMediaUrl, trackAuditEvent } from "@/lib/api";
 import { matchesCellFilter } from "@/components/data-grid/UniversalTableFilters";
+import {
+  RecordDetailsModal,
+  RecordEditModal,
+  hasRecordEditorForTable,
+  type DetailFieldItem,
+} from "@/erp/OperationsRecordEditor";
 import {
   SchemaManageButton,
   type ServiceId,
@@ -1003,6 +1009,15 @@ export function ReadOnlyTablesWorkspace({
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
   const [showColFilters, setShowColFilters] = useState(true);
   const [sortCol, setSortCol] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
+  const [detailsTarget, setDetailsTarget] = useState<{
+    row: any;
+    rid: string;
+    title: string;
+    fields: DetailFieldItem[];
+    linkedDocs: any[];
+  } | null>(null);
+  const [editTarget, setEditTarget] = useState<any | null>(null);
+  const canEditRows = hasRecordEditorForTable(tableDef.id);
 
   const loadDocLinks = useCallback(async () => {
     try {
@@ -1249,7 +1264,7 @@ export function ReadOnlyTablesWorkspace({
                 <Database className="w-3 h-3" /> DB Cədvəli
               </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F2F2F7] border border-[#DCDCE6] text-[10.5px] font-semibold text-[#444444]">
-                <Eye className="w-3 h-3" /> Sətirlər: Yalnız Baxış
+                <Eye className="w-3 h-3" /> {canEditRows ? "Sətirə klik → Detallar · Redaktə et" : "Sətirə klik → Detallar"}
               </span>
             </div>
             <p className="text-[11.5px] text-[#555555] mt-0.5">
@@ -1465,6 +1480,11 @@ export function ReadOnlyTablesWorkspace({
                       <span>Sənədlər (Link)</span>
                     </span>
                   </th>
+                  {canEditRows && (
+                    <th className="px-4 py-2.5 font-medium whitespace-nowrap text-right">
+                      Redaktə
+                    </th>
+                  )}
                 </tr>
 
                 {/* Per-Column Filter Row inside <thead> */}
@@ -1556,6 +1576,9 @@ export function ReadOnlyTablesWorkspace({
                       );
                     })}
                     <th className="px-2.5 py-2 text-[10.5px] font-medium text-[#64748B]">—</th>
+                    {canEditRows && (
+                      <th className="px-2.5 py-2 text-[10.5px] font-medium text-[#64748B] text-right">—</th>
+                    )}
                   </tr>
                 )}
               </thead>
@@ -1566,7 +1589,8 @@ export function ReadOnlyTablesWorkspace({
                       colSpan={
                         tableDef.columns.filter((c) => !schema.hiddenColumns.includes(c.key)).length +
                         schema.columns.length +
-                        1
+                        1 +
+                        (canEditRows ? 1 : 0)
                       }
                       className="px-4 py-10 text-center text-[#666666]"
                     >
@@ -1576,8 +1600,62 @@ export function ReadOnlyTablesWorkspace({
                 ) : (
                   filtered.map((row, idx) => {
                     const rid = String(row?.id ?? row?.employee_id ?? row?.plate ?? row?.number ?? idx);
+                    const rowKeys = Array.from(
+                      new Set(
+                        [
+                          rid,
+                          row?.id,
+                          row?.number,
+                          row?.plate,
+                          row?.invoice_number,
+                          row?.contract_number,
+                          row?.declaration_number,
+                          row?.employee_code,
+                          row?.receipt_code,
+                        ]
+                          .filter((v) => v !== undefined && v !== null && String(v).trim() !== "")
+                          .map((v) => String(v))
+                      )
+                    );
+                    const linkedDocs = rowKeys.flatMap((k) => docLinksByRow[k] || []);
+                    const uniqueLinks = linkedDocs.filter(
+                      (item, index, arr) =>
+                        arr.findIndex((x) => (x.id || x.document_id) === (item.id || item.document_id)) === index
+                    );
+
+                    const openRowDetails = () => {
+                      const detailFields: DetailFieldItem[] = [
+                        ...tableDef.columns.map((c) => ({
+                          label: c.label,
+                          value: formatRawCell(row?.[c.key]) || "—",
+                        })),
+                        ...schema.columns.map((col) => {
+                          const cell = schema.values[rid]?.[col.column_key];
+                          const eff = cell?.file_name || cell?.value || col.default_value || "—";
+                          return { label: col.label, value: String(eff), isCustom: true };
+                        }),
+                      ];
+                      const firstVal = detailFields[0]?.value;
+                      setDetailsTarget({
+                        row,
+                        rid,
+                        title: firstVal && firstVal !== "—" ? firstVal : tableDef.label,
+                        fields: detailFields,
+                        linkedDocs: uniqueLinks,
+                      });
+                    };
+
                     return (
-                      <tr key={rid} className="hover:bg-[#F7F7FB]">
+                      <tr
+                        key={rid}
+                        onClick={(e) => {
+                          const t = e.target as HTMLElement | null;
+                          if (t?.closest("button, a, input, select, textarea")) return;
+                          openRowDetails();
+                        }}
+                        title="Detallara baxmaq üçün sətrin üzərinə klikləyin"
+                        className="hover:bg-[#F0F9FF]/60 cursor-pointer transition-colors"
+                      >
                         {tableDef.columns
                           .filter((c) => !schema.hiddenColumns.includes(c.key))
                           .map((c) => {
@@ -1655,51 +1733,41 @@ export function ReadOnlyTablesWorkspace({
                           );
                         })}
                         <td className="px-4 py-2.5 whitespace-nowrap">
-                          {(() => {
-                            const rowKeys = Array.from(
-                              new Set(
-                                [
-                                  rid,
-                                  row?.id,
-                                  row?.number,
-                                  row?.plate,
-                                  row?.invoice_number,
-                                  row?.contract_number,
-                                  row?.declaration_number,
-                                  row?.employee_code,
-                                  row?.receipt_code,
-                                ]
-                                  .filter((v) => v !== undefined && v !== null && String(v).trim() !== "")
-                                  .map((v) => String(v))
-                              )
-                            );
-                            const linkedDocs = rowKeys.flatMap((k) => docLinksByRow[k] || []);
-                            const uniqueLinks = linkedDocs.filter(
-                              (item, index, arr) =>
-                                arr.findIndex((x) => (x.id || x.document_id) === (item.id || item.document_id)) === index
-                            );
-                            if (uniqueLinks.length === 0) {
-                              return <span className="text-[#999999]">—</span>;
-                            }
-                            return (
-                              <div className="flex flex-wrap items-center gap-1">
-                                {uniqueLinks.map((lk: any) => (
-                                  <a
-                                    key={lk.id || lk.document_id}
-                                    href={resolveDocumentMediaUrl(lk.preview_url || lk.download_url)}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    title={`${lk.filename || lk.label} (${lk.source === "telegram" ? "Telegram" : "Sənəd Bazası"})`}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] hover:opacity-90 text-[10.5px] font-semibold"
-                                  >
-                                    <Paperclip className="w-3 h-3 shrink-0" />
-                                    <span className="max-w-[140px] truncate">{lk.label || lk.filename || "Sənəd"}</span>
-                                  </a>
-                                ))}
-                              </div>
-                            );
-                          })()}
+                          {uniqueLinks.length === 0 ? (
+                            <span className="text-[#999999]">—</span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {uniqueLinks.map((lk: any) => (
+                                <a
+                                  key={lk.id || lk.document_id}
+                                  href={resolveDocumentMediaUrl(lk.preview_url || lk.download_url)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title={`${lk.filename || lk.label} (${lk.source === "telegram" ? "Telegram" : "Sənəd Bazası"})`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] hover:opacity-90 text-[10.5px] font-semibold"
+                                >
+                                  <Paperclip className="w-3 h-3 shrink-0" />
+                                  <span className="max-w-[140px] truncate">{lk.label || lk.filename || "Sənəd"}</span>
+                                </a>
+                              ))}
+                            </div>
+                          )}
                         </td>
+                        {canEditRows && (
+                          <td className="px-4 py-2.5 whitespace-nowrap text-right">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditTarget(row);
+                              }}
+                              className="px-2.5 py-1 rounded-[8px] bg-[#1E1E1E] hover:bg-[#333333] text-[#DDF32C] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Redaktə et</span>
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     );
                   })
@@ -1709,6 +1777,38 @@ export function ReadOnlyTablesWorkspace({
           </div>
         )}
       </div>
+
+      {/* Row Details Pop-up */}
+      <RecordDetailsModal
+        open={Boolean(detailsTarget)}
+        onClose={() => setDetailsTarget(null)}
+        title={detailsTarget?.title || tableDef.label}
+        subtitle={tableDef.label}
+        fields={detailsTarget?.fields || []}
+        linkedDocs={detailsTarget?.linkedDocs}
+        canEdit={canEditRows}
+        onOpenEdit={() => {
+          if (!detailsTarget) return;
+          const targetRow = detailsTarget.row;
+          setDetailsTarget(null);
+          setEditTarget(targetRow);
+        }}
+      />
+
+      {/* Row Edit (Update) Pop-up */}
+      {canEditRows && (
+        <RecordEditModal
+          open={Boolean(editTarget)}
+          onClose={() => setEditTarget(null)}
+          tableId={tableDef.id}
+          initialRecord={editTarget}
+          financeRole={financeRole}
+          onNotify={onNotify}
+          onSaved={() => {
+            loadRows();
+          }}
+        />
+      )}
     </div>
   );
 }

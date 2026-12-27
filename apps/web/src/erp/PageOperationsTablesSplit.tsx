@@ -11,7 +11,6 @@ import {
   Wrench,
 } from "lucide-react";
 import { READ_ONLY_TABLES, ReadOnlyTablesWorkspace } from "./ReadOnlyTablesWorkspace";
-import { OperationsRecordEditor } from "./OperationsRecordEditor";
 import { UniversalTableFilterWrapper } from "@/components/data-grid/UniversalTableFilters";
 
 export type PageSectionMode = "operations" | "tables";
@@ -159,6 +158,8 @@ export function PageOperationsTablesSplit({
   const [activeTableId, setActiveTableId] = useState<string>(allowedTables[0]?.id || "");
   /** Within a table sub-section that also has an interactive table renderer, user can toggle between Interactive & DB/CSV view */
   const [tableViewKind, setTableViewKind] = useState<"interactive" | "database">("interactive");
+  /** Incremented after a row pop-up Edit/Update saves so the interactive table re-fetches fresh data */
+  const [tableRefreshTick, setTableRefreshTick] = useState(0);
 
   // Reset to Operations when navigating to a different page (unless an explicit table request targets this page)
   useEffect(() => {
@@ -387,14 +388,7 @@ export function PageOperationsTablesSplit({
 
         {/* ACTIVE SECTION CONTENT */}
         {effectiveMode === "operations" ? (
-          <div className="space-y-5">
-            {operationsContent}
-            <OperationsRecordEditor
-              pageKey={pageKey}
-              financeRole={financeRole}
-              onNotify={onNotify}
-            />
-          </div>
+          <>{operationsContent}</>
         ) : (
           <div className="space-y-4">
             {/* Sub-section bar when page has 2+ tables (strictly 1 table per sub-section!) + Interactive/DB toggle */}
@@ -467,11 +461,16 @@ export function PageOperationsTablesSplit({
               </div>
             )}
 
-            {/* Strictly ONE table rendered at full width — wrapped with universal search & per-column filters */}
+            {/* Strictly ONE table rendered at full width — wrapped with universal search, per-column filters, row Details pop-up & row Edit pop-up */}
             {hasInteractiveRenderer && tableViewKind === "interactive" ? (
               <UniversalTableFilterWrapper
-                key={`interactive-${currentTable.id}`}
+                key={`interactive-${currentTable.id}-${tableRefreshTick}`}
                 tableKey={`${pageKey}:${currentTable.id}`}
+                tableId={currentTable.id}
+                tableLabel={currentTable.label}
+                financeRole={financeRole}
+                onNotify={onNotify}
+                onRecordUpdated={() => setTableRefreshTick((t) => t + 1)}
               >
                 {interactiveTableRenderers![currentTable.id]()}
               </UniversalTableFilterWrapper>

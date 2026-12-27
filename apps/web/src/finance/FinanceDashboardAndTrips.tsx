@@ -561,7 +561,6 @@ export function FinanceTripPnlView({
             {trips.map((t) => (
               <tr
                 key={t.id}
-                onClick={() => setSelectedTrip(t)}
                 className={`cursor-pointer hover:bg-[#F2F2F7] transition-colors ${
                   t.low_margin_alert ? "bg-red-50/60" : ""
                 }`}

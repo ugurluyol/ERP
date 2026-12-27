@@ -2,6 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Filter, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
+import {
+  RecordDetailsModal,
+  RecordEditModal,
+  hasRecordEditorForTable,
+  type DetailFieldItem,
+} from "@/erp/OperationsRecordEditor";
 
 const ACTION_COL_PATTERNS = [
   /^əməliyyat/i,
@@ -90,9 +96,19 @@ interface DiscoveredColumn {
 export function UniversalTableFilterWrapper({
   children,
   tableKey,
+  tableId,
+  tableLabel,
+  financeRole = "finance_admin",
+  onNotify,
+  onRecordUpdated,
 }: {
   children: React.ReactNode;
   tableKey: string;
+  tableId?: string;
+  tableLabel?: string;
+  financeRole?: string;
+  onNotify?: (msg: string) => void;
+  onRecordUpdated?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [globalSearch, setGlobalSearch] = useState("");
@@ -101,6 +117,20 @@ export function UniversalTableFilterWrapper({
   const [showColFilters, setShowColFilters] = useState(true);
   const [counts, setCounts] = useState<{ visible: number; total: number }>({ visible: 0, total: 0 });
   const [scanTick, setScanTick] = useState(0);
+
+  // Pop-up state: Row Details & Row Edit (Update)
+  const [detailsModal, setDetailsModal] = useState<{
+    title: string;
+    fields: DetailFieldItem[];
+    rowText: string;
+    rowIndex: number;
+  } | null>(null);
+  const [editModal, setEditModal] = useState<{
+    rowText: string;
+    rowIndex: number;
+  } | null>(null);
+
+  const canEditTable = Boolean(tableId && hasRecordEditorForTable(tableId));
 
   // Reset filters when switching table
   useEffect(() => {
@@ -118,7 +148,9 @@ export function UniversalTableFilterWrapper({
       return;
     }
 
-    const ths = Array.from(table.querySelectorAll("thead tr:first-child th"));
+    const ths = Array.from(table.querySelectorAll("thead tr:first-child th")).filter(
+      (th) => !th.hasAttribute("data-uyol-edit-th")
+    );
     const trs = Array.from(table.querySelectorAll("tbody tr")).filter((tr) => {
       // Skip empty-state colspan rows
       const firstTd = tr.querySelector("td");
@@ -258,9 +290,135 @@ export function UniversalTableFilterWrapper({
     };
   }, [tableKey]);
 
+  // Inject clean per-row "Redaktə et" button + pointer hover cursor on every table row
+  const enhanceTableRows = useCallback(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    const table = root.querySelector("table");
+    if (!table) return;
+
+    const headRow = table.querySelector("thead tr:first-child");
+    const bodyRows = Array.from(table.querySelectorAll("tbody tr")).filter((tr) => {
+      const firstTd = tr.querySelector("td");
+      return !(tr.children.length === 1 && firstTd && Number(firstTd.getAttribute("colspan") || 1) > 1);
+    });
+
+    // Add pointer cursor + hover cue for row Details click
+    bodyRows.forEach((tr) => {
+      tr.classList.add("cursor-pointer");
+      if (!tr.getAttribute("title")) {
+        tr.setAttribute("title", "Detallara baxmaq üçün sətrin üzərinə klikləyin");
+      }
+    });
+
+    if (!canEditTable) return;
+
+    // Ensure a dedicated "Redaktə" header cell exists at the end of <thead>
+    if (headRow && !headRow.querySelector('[data-uyol-edit-th="1"]')) {
+      const th = document.createElement("th");
+      th.setAttribute("data-uyol-edit-th", "1");
+      th.className = "px-3 py-2.5 text-right font-medium whitespace-nowrap";
+      th.textContent = "Redaktə";
+      headRow.appendChild(th);
+    }
+
+    // Ensure every data row has a clean "Redaktə et" button cell at the end of <tr>
+    bodyRows.forEach((tr, rowIdx) => {
+      let cell = tr.querySelector('[data-uyol-edit-cell="1"]') as HTMLTableCellElement | null;
+      if (!cell) {
+        cell = document.createElement("td");
+        cell.setAttribute("data-uyol-edit-cell", "1");
+        cell.className = "px-3 py-2 text-right whitespace-nowrap";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute("data-uyol-edit-btn", "1");
+        btn.setAttribute("data-row-idx", String(rowIdx));
+        btn.className =
+          "px-2.5 py-1 rounded-[8px] bg-[#1E1E1E] hover:bg-[#333333] text-[#DDF32C] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors";
+        btn.textContent = "✎ Redaktə et";
+        cell.appendChild(btn);
+        tr.appendChild(cell);
+      } else {
+        const btn = cell.querySelector('[data-uyol-edit-btn="1"]');
+        if (btn) btn.setAttribute("data-row-idx", String(rowIdx));
+      }
+    });
+  }, [canEditTable]);
+
   useEffect(() => {
     discoverSchema();
-  }, [discoverSchema, scanTick]);
+    enhanceTableRows();
+  }, [discoverSchema, enhanceTableRows, scanTick]);
+
+  // Delegated click handler on the wrapped table:
+  //  - Clicking our injected "Redaktə et" button -> opens RecordEditModal pop-up
+  //  - Clicking any non-interactive spot on a <tbody> <tr> -> opens RecordDetailsModal pop-up
+  const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    const root = containerRef.current;
+    const table = root?.querySelector("table");
+    if (!table || !table.contains(target)) return;
+
+    const getCellText = (td: Element | undefined): string => {
+      if (!td) return "";
+      const sel = td.querySelector("select") as HTMLSelectElement | null;
+      const inp = td.querySelector("input") as HTMLInputElement | null;
+      if (sel) return (sel.options[sel.selectedIndex]?.text || sel.value || "").trim();
+      if (inp) return (inp.value || "").trim();
+      return (td.textContent || "").replace(/\s+/g, " ").trim();
+    };
+
+    const extractRowPayload = (tr: HTMLTableRowElement) => {
+      const ths = Array.from(table.querySelectorAll("thead tr:first-child th")).filter(
+        (th) => !th.hasAttribute("data-uyol-edit-th")
+      );
+      const tds = Array.from(tr.children).filter((td) => !td.hasAttribute("data-uyol-edit-cell"));
+      const dataRows = Array.from(table.querySelectorAll("tbody tr")).filter((r) => {
+        const firstTd = r.querySelector("td");
+        return !(r.children.length === 1 && firstTd && Number(firstTd.getAttribute("colspan") || 1) > 1);
+      });
+      const rowIndex = Math.max(0, dataRows.indexOf(tr));
+      const fields: DetailFieldItem[] = [];
+      ths.forEach((th, idx) => {
+        const lbl = (th.textContent || "").replace(/\s+/g, " ").trim();
+        if (!lbl || isActionHeader(lbl)) return;
+        const val = getCellText(tds[idx]);
+        fields.push({ label: lbl, value: val || "—" });
+      });
+      const rowText = tds.map((td) => getCellText(td)).join(" ");
+      const title = fields[0]?.value && fields[0].value !== "—" ? fields[0].value : tableLabel || "Qeyd Detalları";
+      return { title, fields, rowText, rowIndex };
+    };
+
+    // 1. Check our injected "Redaktə et" button
+    const editBtn = target.closest('[data-uyol-edit-btn="1"]') as HTMLElement | null;
+    if (editBtn && canEditTable) {
+      e.stopPropagation();
+      const tr = editBtn.closest("tbody tr") as HTMLTableRowElement | null;
+      if (!tr) return;
+      const payload = extractRowPayload(tr);
+      setEditModal({ rowText: payload.rowText, rowIndex: payload.rowIndex });
+      return;
+    }
+
+    // 2. Ignore clicks on any native interactive element inside the row
+    if (target.closest("button, a, input, select, textarea, label, [role='button']")) {
+      return;
+    }
+
+    // 3. Open Details Pop-up for clicked <tbody> <tr>
+    const tr = target.closest("tbody tr") as HTMLTableRowElement | null;
+    if (!tr) return;
+    const firstTd = tr.querySelector("td");
+    if (tr.children.length === 1 && firstTd && Number(firstTd.getAttribute("colspan") || 1) > 1) {
+      return;
+    }
+    const payload = extractRowPayload(tr);
+    if (payload.fields.length === 0) return;
+    setDetailsModal(payload);
+  };
 
   useEffect(() => {
     applyFilters();
@@ -479,7 +637,41 @@ export function UniversalTableFilterWrapper({
       )}
 
       {/* Wrapped interactive table */}
-      <div ref={containerRef}>{children}</div>
+      <div ref={containerRef} onClick={handleContainerClick}>
+        {children}
+      </div>
+
+      {/* Row Details Pop-up */}
+      <RecordDetailsModal
+        open={Boolean(detailsModal)}
+        onClose={() => setDetailsModal(null)}
+        title={detailsModal?.title || tableLabel || "Qeyd Detalları"}
+        subtitle={tableLabel}
+        fields={detailsModal?.fields || []}
+        canEdit={canEditTable}
+        onOpenEdit={() => {
+          if (!detailsModal) return;
+          const { rowText, rowIndex } = detailsModal;
+          setDetailsModal(null);
+          setEditModal({ rowText, rowIndex });
+        }}
+      />
+
+      {/* Row Edit (Update) Pop-up */}
+      {tableId && (
+        <RecordEditModal
+          open={Boolean(editModal)}
+          onClose={() => setEditModal(null)}
+          tableId={tableId}
+          matchRowText={editModal?.rowText}
+          matchRowIndex={editModal?.rowIndex ?? 0}
+          financeRole={financeRole}
+          onNotify={onNotify || (() => {})}
+          onSaved={() => {
+            onRecordUpdated?.();
+          }}
+        />
+      )}
     </div>
   );
 }
