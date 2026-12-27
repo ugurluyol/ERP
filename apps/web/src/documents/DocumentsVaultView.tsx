@@ -13,10 +13,12 @@ import {
   FileSpreadsheet,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   HardDrive,
   Image as ImageIcon,
   Music,
+  Pin,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -98,10 +100,27 @@ export interface DrivePermissions {
 export function DocumentsVaultView({
   onNotify,
   permissions,
+  scopedRootFolderId,
+  scopedRootFolderName,
+  scopedPageLabel,
+  scopedTableIds,
+  onChangeBinding,
+  onOpenGlobalDrive,
+  onDocumentCountChange,
 }: {
   onNotify: (msg: string) => void;
   permissions?: DrivePermissions;
+  /** When set, locks the entire Drive view strictly inside this folder & its nested subfolders */
+  scopedRootFolderId?: string;
+  scopedRootFolderName?: string;
+  scopedPageLabel?: string;
+  scopedTableIds?: string[];
+  onChangeBinding?: () => void;
+  onOpenGlobalDrive?: () => void;
+  onDocumentCountChange?: (count: number) => void;
 }) {
+  const isScoped = Boolean(scopedRootFolderId);
+  const rootId = scopedRootFolderId || "";
   const { navigateTo, canNavigateTo } = useErpNav();
   const canRead = permissions?.canRead ?? true;
   const canUpload = permissions?.canUpload ?? true;
@@ -116,7 +135,7 @@ export function DocumentsVaultView({
   // Navigation scope: "drive" | "starred" | "trash"
   const [viewMode, setViewMode] = useState<"drive" | "starred" | "trash">("drive");
   const [folders, setFolders] = useState<any[]>([]);
-  const [currentFolderId, setCurrentFolderId] = useState<string>("");
+  const [currentFolderId, setCurrentFolderId] = useState<string>(rootId);
   const [docs, setDocs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [catFilter, setCatFilter] = useState("all");
@@ -160,20 +179,36 @@ export function DocumentsVaultView({
 
   // Link to DB Table modal
   const [linkDoc, setLinkDoc] = useState<any | null>(null);
-  const [lkTableId, setLkTableId] = useState("trips");
+  const defaultPreferredTable = useMemo(() => {
+    const firstValid = (scopedTableIds || []).find((tid) => TABLE_OPTIONS.some((t) => t.id === tid));
+    return firstValid || "trips";
+  }, [scopedTableIds]);
+  const [lkTableId, setLkTableId] = useState(defaultPreferredTable);
   const [lkRowId, setLkRowId] = useState("");
   const [lkLabel, setLkLabel] = useState("");
+
+  useEffect(() => {
+    setCurrentFolderId(rootId);
+    setViewMode("drive");
+  }, [rootId]);
+
+  useEffect(() => {
+    setLkTableId(defaultPreferredTable);
+  }, [defaultPreferredTable]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
+      if (isScoped && rootId) {
+        qs.set("root_folder_id", rootId);
+      }
       if (viewMode === "trash") {
         qs.set("trash", "true");
       } else if (viewMode === "starred") {
         qs.set("starred", "true");
       } else if (!search.trim()) {
-        qs.set("folder_id", currentFolderId);
+        qs.set("folder_id", currentFolderId || rootId);
       }
       if (catFilter !== "all") qs.set("category", catFilter);
       if (sourceFilter !== "all") qs.set("source", sourceFilter);
@@ -184,13 +219,17 @@ export function DocumentsVaultView({
         apiFetch<any>(`/api/v1/documents?${qs.toString()}`),
       ]);
       setFolders(fRes.folders || []);
-      setDocs(dRes.documents || []);
+      const fetchedDocs = dRes.documents || [];
+      setDocs(fetchedDocs);
+      if (viewMode === "drive" && !search.trim() && (currentFolderId || rootId) === rootId) {
+        onDocumentCountChange?.(fetchedDocs.length);
+      }
     } catch (err: any) {
       onNotify(`UYOL Drive yüklənmədi: ${err?.message}`);
     } finally {
       setLoading(false);
     }
-  }, [viewMode, currentFolderId, catFilter, sourceFilter, search, onNotify]);
+  }, [isScoped, rootId, viewMode, currentFolderId, catFilter, sourceFilter, search, onNotify, onDocumentCountChange]);
 
   useEffect(() => {
     loadAll();
@@ -202,25 +241,48 @@ export function DocumentsVaultView({
     return m;
   }, [folders]);
 
+  // In scoped mode, restrict visible sidebar/move folders to the bound root folder + its descendants
+  const scopedDescendantIds = useMemo(() => {
+    if (!isScoped || !rootId) return null;
+    const allowed = new Set<string>([rootId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const f of folders) {
+        if (f.parent_id && allowed.has(f.parent_id) && !allowed.has(f.id)) {
+          allowed.add(f.id);
+          grew = true;
+        }
+      }
+    }
+    return allowed;
+  }, [isScoped, rootId, folders]);
+
+  const visibleSidebarFolders = useMemo(() => {
+    if (!scopedDescendantIds) return folders;
+    return folders.filter((f) => scopedDescendantIds.has(f.id) && f.id !== rootId);
+  }, [folders, scopedDescendantIds, rootId]);
+
   const breadcrumbs = useMemo(() => {
     const trail: any[] = [];
     let cur = currentFolderId;
     const guard = new Set<string>();
     while (cur && folderMap.has(cur) && !guard.has(cur)) {
+      if (isScoped && cur === rootId) break;
       guard.add(cur);
       const f = folderMap.get(cur);
       trail.unshift(f);
       cur = f.parent_id || "";
     }
     return trail;
-  }, [currentFolderId, folderMap]);
+  }, [currentFolderId, folderMap, isScoped, rootId]);
 
   const childFolders = useMemo(
     () =>
       viewMode === "drive" && !search.trim()
-        ? folders.filter((f) => (f.parent_id || "") === currentFolderId)
+        ? folders.filter((f) => (f.parent_id || "") === (currentFolderId || rootId))
         : [],
-    [folders, viewMode, currentFolderId, search]
+    [folders, viewMode, currentFolderId, rootId, search]
   );
 
   // --- Open Document IN-BROWSER (Google Drive Viewer, NO download needed!) ---
@@ -343,7 +405,7 @@ export function DocumentsVaultView({
     try {
       const fd = new FormData();
       fd.append("file", upFile);
-      fd.append("folder_id", viewMode === "drive" ? currentFolderId : "");
+      fd.append("folder_id", viewMode === "drive" ? (currentFolderId || rootId) : rootId);
       fd.append("category", upCat);
       fd.append("source", "drive");
       fd.append("description", upDesc.trim());
@@ -375,7 +437,7 @@ export function DocumentsVaultView({
         body: JSON.stringify({
           filename: txtFilename.trim(),
           content: txtContent,
-          folder_id: viewMode === "drive" ? currentFolderId : "",
+          folder_id: viewMode === "drive" ? (currentFolderId || rootId) : rootId,
           category: txtCat,
         }),
       });
@@ -468,41 +530,72 @@ export function DocumentsVaultView({
       <div className="rounded-[14px] bg-[#1E1E1E] text-white p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-[12px] bg-[#DDF32C] text-[#1E1E1E] flex items-center justify-center shrink-0">
-            <HardDrive className="w-6 h-6" />
+            {isScoped ? <FolderOpen className="w-6 h-6" /> : <HardDrive className="w-6 h-6" />}
           </div>
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider text-[#DDF32C]">
-              UYOL DRIVE · MÜSTƏQİL SƏNƏD &amp; FAYL SERVİSİ
+              {isScoped
+                ? `BÖLMƏ SƏNƏDLƏRİ · UYOL DRIVE QOVLUĞU${scopedPageLabel ? ` (${scopedPageLabel})` : ""}`
+                : "UYOL DRIVE · MÜSTƏQİL SƏNƏD & FAYL SERVİSİ"}
             </div>
             <h2 className="text-[17px] font-bold text-white">
-              Şirkətin Vahid Sənəd Saxlancı ({docs.length} fayl · {fmtBytes(totalBytes)})
+              {isScoped
+                ? `${folderMap.get(rootId)?.name || scopedRootFolderName || "Bölmə Qovluğu"} (${docs.length} fayl · ${fmtBytes(totalBytes)})`
+                : `Şirkətin Vahid Sənəd Saxlancı (${docs.length} fayl · ${fmtBytes(totalBytes)})`}
             </h2>
             <p className="text-[11.5px] text-[#CFCFD8] mt-0.5">
-              PDF, şəkil, Word, Excel, CSV, mətn və səsli faylları endirmədən birbaşa burada açıb oxuyun və icazəniz varsa redaktə edin.
+              {isScoped
+                ? "Bu qovluq «Sənədlər & Fayllar» (UYOL Drive) daxilində saxlanılır — burada yüklədiyiniz fayllar və alt-qovluqlar həm burada, həm də UYOL Drive-da görünür."
+                : "PDF, şəkil, Word, Excel, CSV, mətn və səsli faylları endirmədən birbaşa burada açıb oxuyun və icazəniz varsa redaktə edin."}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <ErpLinkButton
-            target={{ area: "work", tab: "legal_contracts" }}
-            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-          >
-            Müqavilələr
-          </ErpLinkButton>
-          <ErpLinkButton
-            target={{ area: "work", tab: "telegram_drivers_chat" }}
-            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-          >
-            Telegram Çatı
-          </ErpLinkButton>
+          {isScoped ? (
+            <>
+              {canManageFolders && onChangeBinding && (
+                <button
+                  type="button"
+                  onClick={onChangeBinding}
+                  className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Folder className="w-3.5 h-3.5 text-[#38BDF8]" /> Qovluğu Dəyiş
+                </button>
+              )}
+              {onOpenGlobalDrive && (
+                <button
+                  type="button"
+                  onClick={onOpenGlobalDrive}
+                  className="bg-white/10 hover:bg-white/20 text-[#DDF32C] px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <HardDrive className="w-3.5 h-3.5" /> UYOL Drive-da Aç
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <ErpLinkButton
+                target={{ area: "work", tab: "legal_contracts" }}
+                className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                Müqavilələr
+              </ErpLinkButton>
+              <ErpLinkButton
+                target={{ area: "work", tab: "telegram_drivers_chat" }}
+                className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                Telegram Çatı
+              </ErpLinkButton>
+            </>
+          )}
           {canManageFolders && viewMode === "drive" && (
             <button
               type="button"
               onClick={() => setShowNewFolder(true)}
               className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <FolderPlus className="w-3.5 h-3.5 text-[#DDF32C]" /> Yeni Qovluq
+              <FolderPlus className="w-3.5 h-3.5 text-[#DDF32C]" /> {isScoped ? "Alt-Qovluq" : "Yeni Qovluq"}
             </button>
           )}
           {canUpload && viewMode !== "trash" && (
@@ -543,15 +636,24 @@ export function DocumentsVaultView({
               type="button"
               onClick={() => {
                 setViewMode("drive");
-                setCurrentFolderId("");
+                setCurrentFolderId(rootId);
               }}
               className={`w-full px-3 py-2 rounded-[9px] text-[12.5px] font-semibold flex items-center gap-2 cursor-pointer ${
-                viewMode === "drive" && !currentFolderId
+                viewMode === "drive" && (currentFolderId || rootId) === rootId
                   ? "bg-[#1E1E1E] text-[#DDF32C]"
                   : "text-[#333333] hover:bg-[#F2F2F7]"
               }`}
             >
-              <HardDrive className="w-4 h-4 shrink-0" /> Mənim Drive-ım
+              {isScoped ? (
+                <>
+                  <FolderOpen className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{folderMap.get(rootId)?.name || scopedRootFolderName || "Əsas Qovluq"}</span>
+                </>
+              ) : (
+                <>
+                  <HardDrive className="w-4 h-4 shrink-0" /> Mənim Drive-ım
+                </>
+              )}
             </button>
             <button
               type="button"
@@ -573,14 +675,15 @@ export function DocumentsVaultView({
             </button>
           </div>
 
-          {folders.length > 0 && (
+          {visibleSidebarFolders.length > 0 && (
             <div className="pt-2 border-t border-[#ECECF2] space-y-1">
               <div className="px-2 text-[10.5px] font-bold uppercase tracking-wider text-[#666666]">
-                Qovluqlar ({folders.length})
+                {isScoped ? `Alt-Qovluqlar (${visibleSidebarFolders.length})` : `Qovluqlar (${visibleSidebarFolders.length})`}
               </div>
               <div className="space-y-0.5 max-h-[280px] overflow-y-auto">
-                {folders.map((f) => {
+                {visibleSidebarFolders.map((f) => {
                   const active = viewMode === "drive" && currentFolderId === f.id;
+                  const boundList: Array<{ page_key: string; page_label: string }> = f.bound_pages || [];
                   return (
                     <div
                       key={f.id}
@@ -592,9 +695,17 @@ export function DocumentsVaultView({
                         setCurrentFolderId(f.id);
                       }}
                     >
-                      <span className="inline-flex items-center gap-2 truncate">
+                      <span className="inline-flex items-center gap-2 truncate min-w-0">
                         <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: active ? "#DDF32C" : f.color || "#555555" }} />
                         <span className="truncate">{f.name}</span>
+                        {!isScoped && boundList.length > 0 && (
+                          <span
+                            title={`Bağlı bölmə: ${boundList.map((b) => b.page_label).join(", ")}`}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-sky-100 text-sky-800 text-[9.5px] font-bold shrink-0"
+                          >
+                            <Pin className="w-2.5 h-2.5" />
+                          </span>
+                        )}
                       </span>
                       {canManageFolders && (
                         <button
@@ -626,7 +737,7 @@ export function DocumentsVaultView({
                 type="button"
                 onClick={() => {
                   setViewMode("drive");
-                  setCurrentFolderId("");
+                  setCurrentFolderId(rootId);
                 }}
                 className="font-bold text-[#1E1E1E] hover:underline cursor-pointer"
               >
@@ -634,7 +745,9 @@ export function DocumentsVaultView({
                   ? "Zibil Qutusu"
                   : viewMode === "starred"
                     ? "Ulduzlu Sənədlər"
-                    : "Mənim Drive-ım"}
+                    : isScoped
+                      ? folderMap.get(rootId)?.name || scopedRootFolderName || "Əsas Qovluq"
+                      : "Mənim Drive-ım"}
               </button>
               {viewMode === "drive" &&
                 breadcrumbs.map((bf) => (
@@ -703,7 +816,14 @@ export function DocumentsVaultView({
                   </div>
                   <div className="min-w-0">
                     <div className="text-[12.5px] font-bold text-[#1E1E1E] truncate">{f.name}</div>
-                    <div className="text-[10.5px] text-[#666666] truncate">{f.created_by_name}</div>
+                    {!isScoped && Array.isArray(f.bound_pages) && f.bound_pages.length > 0 ? (
+                      <div className="text-[10px] font-semibold text-[#0284C7] truncate inline-flex items-center gap-0.5">
+                        <Pin className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate">{f.bound_pages.map((b: any) => b.page_label).join(", ")}</span>
+                      </div>
+                    ) : (
+                      <div className="text-[10.5px] text-[#666666] truncate">{f.created_by_name}</div>
+                    )}
                   </div>
                 </button>
               ))}
@@ -1015,8 +1135,12 @@ export function DocumentsVaultView({
                     onChange={(e) => setEditFolderId(e.target.value)}
                     className="uyol-input px-2.5 py-1.5 bg-white"
                   >
-                    <option value="">Mənim Drive-ım (Ana qovluq)</option>
-                    {folders.map((f) => (
+                    <option value={isScoped ? rootId : ""}>
+                      {isScoped
+                        ? `${folderMap.get(rootId)?.name || scopedRootFolderName || "Əsas Qovluq"} (Ana)`
+                        : "Mənim Drive-ım (Ana qovluq)"}
+                    </option>
+                    {visibleSidebarFolders.map((f) => (
                       <option key={f.id} value={f.id}>
                         📁 {f.name}
                       </option>

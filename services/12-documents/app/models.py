@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base, schema_args
@@ -77,3 +77,25 @@ class DocumentTableLink(Base):
     label: Mapped[str] = mapped_column(String(180), default="")
     linked_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PageFolderBinding(Base):
+    """
+    Company-wide binding between an ERP page (`page_key`, e.g. `work:fin_invoices` or `studio:<id>`)
+    and 1 root UYOL Drive folder (which may contain unlimited subfolders).
+    """
+
+    __tablename__ = "page_folder_bindings"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "page_key", name="uq_page_folder_binding_tenant_page"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    page_key: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    page_label: Mapped[str] = mapped_column(String(180), default="")
+    folder_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    created_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

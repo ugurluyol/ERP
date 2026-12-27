@@ -947,6 +947,27 @@ export default function UYolErpPlatformApp() {
     [isPrivilegedOwner, hasAnyPerm]
   );
 
+  const drivePermissionsObj = useMemo(
+    () => ({
+      canRead: isPrivilegedOwner || hasPerm("documents.vault.read"),
+      canUpload: isPrivilegedOwner || hasPerm("documents.vault.upload"),
+      canEdit: isPrivilegedOwner || hasPerm("documents.vault.edit"),
+      canDownload: isPrivilegedOwner || hasPerm("documents.vault.download"),
+      canDelete: isPrivilegedOwner || hasPerm("documents.vault.delete"),
+      canManageFolders: isPrivilegedOwner || hasPerm("documents.folders.manage"),
+      canLinkTables: isPrivilegedOwner || hasPerm("documents.vault.link_tables"),
+      canShare: isPrivilegedOwner || hasPerm("documents.vault.share"),
+      canRestore: isPrivilegedOwner || hasPerm("documents.vault.restore"),
+    }),
+    [isPrivilegedOwner, hasPerm]
+  );
+
+  const openGlobalDrive = useCallback(() => {
+    setActiveArea("tables");
+    setActiveTab("documents_vault");
+    setMobileMenu(false);
+  }, []);
+
   // 6. STATİSTİKA TABS
   const analyticsTabs = useMemo(() => {
     if (!canAccessService("analytics")) return [];
@@ -2218,6 +2239,7 @@ export default function UYolErpPlatformApp() {
               {activeTab === "accounts" && (
                 <PageOperationsTablesSplit
                   pageKey="admin:accounts"
+                  pageLabel="Hesablar & Rollar"
                   tableIds={PAGE_EMBEDDED_TABLES["admin:accounts"]}
                   interactiveTableRenderers={getInteractiveTableRenderers("admin:accounts")}
                   canViewOperations={canManageAccounts}
@@ -2236,6 +2258,9 @@ export default function UYolErpPlatformApp() {
                   canExportTables={isPrivilegedOwner || hasPerm("tables.export")}
                   canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.create"])}
                   onOpenStudio={() => openTaskPage("studio_builder")}
+                  canViewDocumentsTab={canAccessDrive}
+                  drivePermissions={drivePermissionsObj}
+                  onOpenGlobalDrive={openGlobalDrive}
                   financeRole={financeRole}
                   operationsContent={
                     <AccountManagementView
@@ -2250,6 +2275,7 @@ export default function UYolErpPlatformApp() {
               {activeTab === "balance" && canViewBalance && (
                 <PageOperationsTablesSplit
                   pageKey="admin:balance"
+                  pageLabel="Biznes Balansı"
                   tableIds={PAGE_EMBEDDED_TABLES["admin:balance"]}
                   interactiveTableRenderers={getInteractiveTableRenderers("admin:balance")}
                   canViewOperations={canViewBalance}
@@ -2268,6 +2294,9 @@ export default function UYolErpPlatformApp() {
                   canExportTables={isPrivilegedOwner || hasPerm("tables.export")}
                   canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.create"])}
                   onOpenStudio={() => openTaskPage("studio_builder")}
+                  canViewDocumentsTab={canAccessDrive}
+                  drivePermissions={drivePermissionsObj}
+                  onOpenGlobalDrive={openGlobalDrive}
                   financeRole={financeRole}
                   operationsContent={
                     <BalanceWorkspaceView
@@ -2328,6 +2357,7 @@ export default function UYolErpPlatformApp() {
               {activeTab === "kanban" && (
                 <PageOperationsTablesSplit
                   pageKey="tasks:kanban"
+                  pageLabel="Kanban & Tapşırıqlar"
                   tableIds={PAGE_EMBEDDED_TABLES["tasks:kanban"]}
                   interactiveTableRenderers={getInteractiveTableRenderers("tasks:kanban")}
                   canViewOperations={isPrivilegedOwner || hasPerm("tasks.kanban.manage")}
@@ -2346,6 +2376,9 @@ export default function UYolErpPlatformApp() {
                   canExportTables={isPrivilegedOwner || hasPerm("tables.export")}
                   canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.create"])}
                   onOpenStudio={() => openTaskPage("studio_builder")}
+                  canViewDocumentsTab={canAccessDrive}
+                  drivePermissions={drivePermissionsObj}
+                  onOpenGlobalDrive={openGlobalDrive}
                   financeRole={financeRole}
                   operationsContent={<TasksWorkspace onNotify={notify} />}
                 />
@@ -2424,6 +2457,9 @@ export default function UYolErpPlatformApp() {
               moduleItem={activeStudioModule}
               canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.edit"])}
               onOpenStudio={() => openTaskPage("studio_builder")}
+              canViewDocumentsTab={canAccessDrive}
+              drivePermissions={drivePermissionsObj}
+              onOpenGlobalDrive={openGlobalDrive}
               canOpenTaskPage={canOpenTaskPage}
               onOpenTaskPage={openTaskPage}
               onNotify={notify}
@@ -2432,6 +2468,7 @@ export default function UYolErpPlatformApp() {
             PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`] ? (
               <PageOperationsTablesSplit
                 pageKey={`work:${activeTaskDef.id}`}
+                pageLabel={activeTaskDef.label}
                 defaultOpsTab={activeTaskDef.id === "customer_tracking" ? "overview" : "tasks"}
                 tableIds={PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`]}
                 interactiveTableRenderers={getInteractiveTableRenderers(`work:${activeTaskDef.id}`)}
@@ -2451,6 +2488,9 @@ export default function UYolErpPlatformApp() {
                 canExportTables={isPrivilegedOwner || hasPerm("tables.export")}
                 canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.create"])}
                 onOpenStudio={() => openTaskPage("studio_builder")}
+                canViewDocumentsTab={canAccessDrive}
+                drivePermissions={drivePermissionsObj}
+                onOpenGlobalDrive={openGlobalDrive}
                 financeRole={financeRole}
                 operationsContent={renderNonRoadTaskPage(activeTaskDef.id)}
               />

@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import STORAGE_ROOT, config
 from app.database import engine, get_db, init_db
-from app.models import DocumentFolder, DocumentTableLink, StoredDocument
+from app.models import DocumentFolder, DocumentTableLink, PageFolderBinding, StoredDocument
 from app.viewer_parser import render_document_preview_payload
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import _verify_token_identity, attach_service_license_guard
@@ -282,6 +282,39 @@ class CreateTableLinkRequest(BaseModel):
     label: str = Field(default="", max_length=180)
 
 
+class PageFolderBindRequest(BaseModel):
+    page_key: str = Field(..., min_length=2, max_length=120)
+    page_label: str = Field(default="", max_length=180)
+    mode: str = Field(default="create")  # create | existing
+    folder_id: str = Field(default="", max_length=64)
+    folder_name: str = Field(default="", max_length=160)
+    parent_id: str = Field(default="", max_length=64)
+    color: str = Field(default="#DDF32C", max_length=24)
+
+
+async def _collect_descendant_folder_ids(db: AsyncSession, tenant_id: str, root_folder_id: str) -> set[str]:
+    """Returns `{root_folder_id}` plus all nested descendant folder IDs inside the same tenant."""
+    if not root_folder_id:
+        return set()
+    rows = (
+        await db.execute(
+            select(DocumentFolder.id, DocumentFolder.parent_id).where(DocumentFolder.tenant_id == tenant_id)
+        )
+    ).all()
+    children_map: dict[str, list[str]] = {}
+    for fid, pid in rows:
+        children_map.setdefault(pid or "", []).append(fid)
+    visited: set[str] = {root_folder_id}
+    stack = [root_folder_id]
+    while stack:
+        cur = stack.pop()
+        for child_id in children_map.get(cur, []):
+            if child_id not in visited:
+                visited.add(child_id)
+                stack.append(child_id)
+    return visited
+
+
 @app.get("/health", tags=["Health"])
 async def health():
     return {
@@ -310,7 +343,221 @@ async def list_folders(
             .order_by(DocumentFolder.name.asc())
         )
     ).scalars().all()
-    return {"folders": [_serialize_folder(f) for f in rows]}
+    bindings = (
+        await db.execute(
+            select(PageFolderBinding).where(PageFolderBinding.tenant_id == actor["tenant_id"])
+        )
+    ).scalars().all()
+    bound_by_folder: dict[str, list[dict[str, str]]] = {}
+    for b in bindings:
+        bound_by_folder.setdefault(b.folder_id, []).append(
+            {"page_key": b.page_key, "page_label": b.page_label or b.page_key}
+        )
+    return {
+        "folders": [
+            {**_serialize_folder(f), "bound_pages": bound_by_folder.get(f.id, [])}
+            for f in rows
+        ]
+    }
+
+
+# ---------- Page <-> Drive Root Folder Binding (5th Operations Tab: "Sənədlər") ----------
+@app.get("/api/v1/documents/page-binding", tags=["Drive: Page Folders"])
+async def get_page_folder_binding(
+    request: Request,
+    page_key: str = Query(..., min_length=2, max_length=120),
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.vault.view", "Sənədləri görmək üçün «documents.vault.view» icazəsi tələb olunur.")
+    tid = actor["tenant_id"]
+    pk = page_key.strip()
+
+    binding = (
+        await db.execute(
+            select(PageFolderBinding).where(
+                PageFolderBinding.tenant_id == tid,
+                PageFolderBinding.page_key == pk,
+            )
+        )
+    ).scalar_one_or_none()
+    if not binding:
+        return {
+            "bound": False,
+            "stale": False,
+            "page_key": pk,
+            "page_label": "",
+            "folder": None,
+            "total_documents": 0,
+            "total_subfolders": 0,
+        }
+
+    folder = (
+        await db.execute(
+            select(DocumentFolder).where(
+                DocumentFolder.id == binding.folder_id,
+                DocumentFolder.tenant_id == tid,
+            )
+        )
+    ).scalar_one_or_none()
+    if not folder:
+        return {
+            "bound": False,
+            "stale": True,
+            "page_key": pk,
+            "page_label": binding.page_label,
+            "folder": None,
+            "total_documents": 0,
+            "total_subfolders": 0,
+        }
+
+    desc_ids = await _collect_descendant_folder_ids(db, tid, folder.id)
+    doc_cnt = (
+        await db.execute(
+            select(StoredDocument.id).where(
+                StoredDocument.tenant_id == tid,
+                StoredDocument.is_deleted.is_(False),
+                StoredDocument.folder_id.in_(list(desc_ids)),
+            )
+        )
+    ).scalars().all()
+    return {
+        "bound": True,
+        "stale": False,
+        "page_key": pk,
+        "page_label": binding.page_label,
+        "folder": _serialize_folder(folder),
+        "total_documents": len(doc_cnt),
+        "total_subfolders": max(0, len(desc_ids) - 1),
+    }
+
+
+@app.post("/api/v1/documents/page-binding", status_code=201, tags=["Drive: Page Folders"])
+async def set_page_folder_binding(
+    body: PageFolderBindRequest,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(
+        actor,
+        "documents.folders.manage",
+        "Bölmə üçün sənəd qovluğu yaratmaq və ya bağlamaq üçün «documents.folders.manage» icazəsi tələb olunur.",
+    )
+    tid = actor["tenant_id"]
+    pk = body.page_key.strip()
+    mode = (body.mode or "create").strip().lower()
+
+    if mode == "existing":
+        fid = body.folder_id.strip()
+        if not fid:
+            raise HTTPException(status_code=400, detail="Bağlamaq üçün mövcud qovluğu seçin.")
+        folder = (
+            await db.execute(
+                select(DocumentFolder).where(DocumentFolder.id == fid, DocumentFolder.tenant_id == tid)
+            )
+        ).scalar_one_or_none()
+        if not folder:
+            raise HTTPException(status_code=404, detail="Seçilmiş Drive qovluğu tapılmadı.")
+    else:
+        fname = body.folder_name.strip()[:160]
+        if not fname:
+            raise HTTPException(status_code=400, detail="Yeni qovluğun adını daxil edin.")
+        parent_id = body.parent_id.strip()
+        if parent_id:
+            parent_exists = (
+                await db.execute(
+                    select(DocumentFolder.id).where(DocumentFolder.id == parent_id, DocumentFolder.tenant_id == tid)
+                )
+            ).scalar_one_or_none()
+            if not parent_exists:
+                parent_id = ""
+        folder = DocumentFolder(
+            tenant_id=tid,
+            parent_id=parent_id,
+            name=fname,
+            color=body.color.strip() or "#DDF32C",
+            created_by_name=actor["actor_name"][:140],
+        )
+        db.add(folder)
+        await db.flush()
+
+    existing_binding = (
+        await db.execute(
+            select(PageFolderBinding).where(
+                PageFolderBinding.tenant_id == tid,
+                PageFolderBinding.page_key == pk,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_binding:
+        existing_binding.folder_id = folder.id
+        if body.page_label.strip():
+            existing_binding.page_label = body.page_label.strip()[:180]
+        existing_binding.updated_at = _utcnow()
+    else:
+        db.add(
+            PageFolderBinding(
+                tenant_id=tid,
+                page_key=pk,
+                page_label=body.page_label.strip()[:180] or folder.name,
+                folder_id=folder.id,
+                created_by_name=actor["actor_name"][:140],
+            )
+        )
+
+    await db.commit()
+    await db.refresh(folder)
+    desc_ids = await _collect_descendant_folder_ids(db, tid, folder.id)
+    doc_cnt = (
+        await db.execute(
+            select(StoredDocument.id).where(
+                StoredDocument.tenant_id == tid,
+                StoredDocument.is_deleted.is_(False),
+                StoredDocument.folder_id.in_(list(desc_ids)),
+            )
+        )
+    ).scalars().all()
+    return {
+        "bound": True,
+        "stale": False,
+        "page_key": pk,
+        "page_label": body.page_label.strip() or folder.name,
+        "folder": _serialize_folder(folder),
+        "total_documents": len(doc_cnt),
+        "total_subfolders": max(0, len(desc_ids) - 1),
+    }
+
+
+@app.delete("/api/v1/documents/page-binding", tags=["Drive: Page Folders"])
+async def unbind_page_folder(
+    request: Request,
+    page_key: str = Query(..., min_length=2, max_length=120),
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "documents.folders.manage", "Qovluq bağlantısını dəyişmək üçün «documents.folders.manage» icazəsi tələb olunur.")
+    binding = (
+        await db.execute(
+            select(PageFolderBinding).where(
+                PageFolderBinding.tenant_id == actor["tenant_id"],
+                PageFolderBinding.page_key == page_key.strip(),
+            )
+        )
+    ).scalar_one_or_none()
+    if binding:
+        await db.delete(binding)
+        await db.commit()
+    return {"unbound": True, "page_key": page_key.strip()}
 
 
 @app.post("/api/v1/documents/folders", status_code=201, tags=["Drive: Folders"])
@@ -406,6 +653,16 @@ async def delete_folder(
     ).scalars().all()
     for sf in subfolders:
         sf.parent_id = f.parent_id or ""
+    stale_bindings = (
+        await db.execute(
+            select(PageFolderBinding).where(
+                PageFolderBinding.tenant_id == actor["tenant_id"],
+                PageFolderBinding.folder_id == folder_id,
+            )
+        )
+    ).scalars().all()
+    for sb in stale_bindings:
+        await db.delete(sb)
     await db.delete(f)
     await db.commit()
     return {"deleted": True, "id": folder_id}
@@ -563,6 +820,7 @@ async def create_text_document(
 async def list_documents(
     request: Request,
     folder_id: Optional[str] = Query(default=None),
+    root_folder_id: Optional[str] = Query(default=None),
     starred: bool = Query(default=False),
     trash: bool = Query(default=False),
     category: str = Query(default=""),
@@ -611,6 +869,9 @@ async def list_documents(
         StoredDocument.tenant_id == eff_tid,
         StoredDocument.is_deleted.is_(True if trash else False),
     )
+    if root_folder_id and root_folder_id.strip():
+        allowed_folder_ids = await _collect_descendant_folder_ids(db, eff_tid, root_folder_id.strip())
+        stmt = stmt.where(StoredDocument.folder_id.in_(list(allowed_folder_ids)))
     if folder_id is not None and not trash and not starred and not search.strip():
         stmt = stmt.where(StoredDocument.folder_id == folder_id.strip())
     if starred and not trash:

@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Download,
   FileSpreadsheet,
+  FolderOpen,
   Layers,
   SlidersHorizontal,
   Table2,
@@ -22,10 +23,12 @@ import {
 import { OperationsStatsCharts } from "./OperationsStatsCharts";
 import { OperationsTablesAndExcelTab } from "./OperationsTablesAndExcelTab";
 import { OperationsExportCenter } from "./OperationsExportCenter";
+import { OperationsDocumentsTab } from "./OperationsDocumentsTab";
 import { CustomStudioTableView } from "./CustomStudioTableView";
+import type { DrivePermissions } from "@/documents/DocumentsVaultView";
 
 export type PageSectionMode = "operations" | "tables";
-export type OperationsSubTab = "tasks" | "overview" | "tables_excel" | "export";
+export type OperationsSubTab = "tasks" | "overview" | "tables_excel" | "export" | "documents";
 
 export interface PageSplitContextValue {
   /** Whether the current component is mounted inside a 2-part split page */
@@ -110,6 +113,8 @@ export interface SplitRequestedView {
 export interface PageOperationsTablesSplitProps {
   /** Unique identifier of the host page (resets mode to operations when switching pages) */
   pageKey: string;
+  /** Human-readable title of the host page (used as default folder name in the 5th "Sənədlər" tab) */
+  pageLabel?: string;
   /** Optional default sub-tab inside Operations (defaults to "tasks" per Variant 2) */
   defaultOpsTab?: OperationsSubTab;
   /** Optional custom Studio Module ID (when rendered by DynamicCustomModulePage) */
@@ -142,6 +147,9 @@ export interface PageOperationsTablesSplitProps {
   canExportTables?: boolean;
   canOpenStudio?: boolean;
   onOpenStudio?: () => void;
+  canViewDocumentsTab?: boolean;
+  drivePermissions?: DrivePermissions;
+  onOpenGlobalDrive?: () => void;
   financeRole?: string;
 }
 
@@ -158,6 +166,7 @@ export interface PageOperationsTablesSplitProps {
  */
 export function PageOperationsTablesSplit({
   pageKey,
+  pageLabel,
   defaultOpsTab = "tasks",
   studioModuleId,
   customStatusOptions = [],
@@ -179,6 +188,9 @@ export function PageOperationsTablesSplit({
   canExportTables = true,
   canOpenStudio = false,
   onOpenStudio,
+  canViewDocumentsTab = true,
+  drivePermissions,
+  onOpenGlobalDrive,
   financeRole = "finance_admin",
 }: PageOperationsTablesSplitProps) {
   const allowedBuiltInTables = useMemo(
@@ -195,6 +207,7 @@ export function PageOperationsTablesSplit({
   // Variant 2 (Confirmed by user): Default open tab in Operations is "İş Tapşırıqları" (unless overridden)
   const [opsTab, setOpsTab] = useState<OperationsSubTab>(defaultOpsTab);
   const [pendingTasksCount, setPendingTasksCount] = useState<number>(0);
+  const [boundDocsCount, setBoundDocsCount] = useState<number>(0);
   const [dataRefreshTick, setDataRefreshTick] = useState<number>(0);
 
   const allTableEntries = useMemo(() => {
@@ -231,7 +244,13 @@ export function PageOperationsTablesSplit({
 
   useEffect(() => {
     loadCustomTables();
-  }, [loadCustomTables]);
+    setBoundDocsCount(0);
+    if (canViewDocumentsTab) {
+      apiFetch<any>(`/api/v1/documents/page-binding?page_key=${encodeURIComponent(pageKey)}`)
+        .then((res) => setBoundDocsCount(res?.bound ? Number(res.total_documents || 0) : 0))
+        .catch(() => setBoundDocsCount(0));
+    }
+  }, [loadCustomTables, pageKey, canViewDocumentsTab]);
 
   // Reset when switching pages
   useEffect(() => {
@@ -366,7 +385,7 @@ export function PageOperationsTablesSplit({
                       effectiveMode === "operations" ? "text-white/70" : "text-[#555555]"
                     }`}
                   >
-                    İş tapşırıqları, qrafiklər, Excel idxal &amp; çoxformatlı ixrac
+                    İş tapşırıqları, qrafiklər, Excel idxal, ixrac &amp; sənədlər
                   </div>
                 </div>
               </div>
@@ -521,7 +540,7 @@ export function PageOperationsTablesSplit({
                 <button
                   type="button"
                   onClick={() => setOpsTab("export")}
-                  className={`flex-1 min-w-[165px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                  className={`flex-1 min-w-[145px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
                     opsTab === "export"
                       ? "bg-[#1E1E1E] text-[#DDF32C] shadow-xs"
                       : "bg-[#F4F5F9] text-[#333333] hover:bg-[#E8EAF2]"
@@ -529,6 +548,30 @@ export function PageOperationsTablesSplit({
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>Məlumat İxracı</span>
+                </button>
+              )}
+
+              {canViewDocumentsTab && (
+                <button
+                  type="button"
+                  onClick={() => setOpsTab("documents")}
+                  className={`flex-1 min-w-[140px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    opsTab === "documents"
+                      ? "bg-[#1E1E1E] text-[#DDF32C] shadow-xs"
+                      : "bg-[#F4F5F9] text-[#333333] hover:bg-[#E8EAF2]"
+                  }`}
+                >
+                  <FolderOpen className="w-4 h-4 shrink-0" />
+                  <span>Sənədlər</span>
+                  {boundDocsCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        opsTab === "documents" ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-sky-100 text-sky-900"
+                      }`}
+                    >
+                      {boundDocsCount}
+                    </span>
+                  )}
                 </button>
               )}
             </div>
@@ -588,6 +631,19 @@ export function PageOperationsTablesSplit({
                 systemTableIds={allowedBuiltInTables.map((t) => t.id)}
                 customTables={customTables}
                 financeRole={financeRole}
+                onNotify={onNotify}
+              />
+            )}
+
+            {/* TAB 5: SƏNƏDLƏR (SCOPED UYOL DRIVE FOLDER FOR THIS PAGE) */}
+            {opsTab === "documents" && canViewDocumentsTab && (
+              <OperationsDocumentsTab
+                pageKey={pageKey}
+                pageLabel={pageLabel || allowedBuiltInTables[0]?.label.replace(/ Cədvəli$/i, "") || "Bölmə Sənədləri"}
+                systemTableIds={allowedBuiltInTables.map((t) => t.id)}
+                permissions={drivePermissions}
+                onOpenGlobalDrive={onOpenGlobalDrive}
+                onCountChange={setBoundDocsCount}
                 onNotify={onNotify}
               />
             )}

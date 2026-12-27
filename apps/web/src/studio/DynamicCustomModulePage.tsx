@@ -4,12 +4,16 @@ import React, { useState } from "react";
 import { Blocks, Plus, Save } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { PageOperationsTablesSplit } from "@/erp/PageOperationsTablesSplit";
+import type { DrivePermissions } from "@/documents/DocumentsVaultView";
 import { getStudioIcon, type StudioModuleItem } from "./studioTypes";
 
 export function DynamicCustomModulePage({
   moduleItem,
   canOpenStudio = false,
   onOpenStudio,
+  canViewDocumentsTab = true,
+  drivePermissions,
+  onOpenGlobalDrive,
   canOpenTaskPage,
   onOpenTaskPage,
   onNotify,
@@ -17,6 +21,9 @@ export function DynamicCustomModulePage({
   moduleItem: StudioModuleItem;
   canOpenStudio?: boolean;
   onOpenStudio?: () => void;
+  canViewDocumentsTab?: boolean;
+  drivePermissions?: DrivePermissions;
+  onOpenGlobalDrive?: () => void;
   canOpenTaskPage: (taskPageId: string) => boolean;
   onOpenTaskPage: (taskPageId: string) => void;
   onNotify: (msg: string) => void;
@@ -86,6 +93,7 @@ export function DynamicCustomModulePage({
       {/* Full 2-Part ERP Page Layout */}
       <PageOperationsTablesSplit
         pageKey={`studio:${moduleItem.id}`}
+        pageLabel={moduleItem.name}
         studioModuleId={moduleItem.id}
         customStatusOptions={moduleItem.status_options || []}
         tableIds={[]}
@@ -104,6 +112,9 @@ export function DynamicCustomModulePage({
         canExportTables={moduleItem.my_permissions.can_export}
         canOpenStudio={canOpenStudio}
         onOpenStudio={onOpenStudio}
+        canViewDocumentsTab={canViewDocumentsTab}
+        drivePermissions={drivePermissions}
+        onOpenGlobalDrive={onOpenGlobalDrive}
         operationsContent={
           primaryTable && moduleItem.my_permissions.can_create ? (
             <form onSubmit={handleQuickAdd} className="uyol-card p-5 space-y-4">
