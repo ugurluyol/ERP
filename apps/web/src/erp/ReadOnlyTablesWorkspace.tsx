@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Database, Download, Eye, Link2, Paperclip, RefreshCw, Search, Table2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Database, Download, Eye, Filter, Link2, Paperclip, RefreshCw, RotateCcw, Search, Table2, X } from "lucide-react";
 import { apiFetch, financeFetch, resolveDocumentMediaUrl, trackAuditEvent } from "@/lib/api";
+import { matchesCellFilter } from "@/components/data-grid/UniversalTableFilters";
 import {
   SchemaManageButton,
   type ServiceId,
@@ -999,6 +1000,9 @@ export function ReadOnlyTablesWorkspace({
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [colFilters, setColFilters] = useState<Record<string, string>>({});
+  const [showColFilters, setShowColFilters] = useState(true);
+  const [sortCol, setSortCol] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
 
   const loadDocLinks = useCallback(async () => {
     try {
@@ -1029,6 +1033,8 @@ export function ReadOnlyTablesWorkspace({
 
   useEffect(() => {
     setSearch("");
+    setColFilters({});
+    setSortCol(null);
     loadRows();
     const svcMap: Record<string, string> = {
       road: "09-road",
@@ -1050,13 +1056,140 @@ export function ReadOnlyTablesWorkspace({
     });
   }, [loadRows, tableDef]);
 
+  const formatRawCell = useCallback((val: any): string => {
+    if (val === null || val === undefined || val === "") return "";
+    if (typeof val === "boolean") return val ? "Bəli" : "Xeyr";
+    if (typeof val === "number") return String(val);
+    if (Array.isArray(val)) return val.map((x) => String(x ?? "")).filter(Boolean).join(", ");
+    if (typeof val === "object") return JSON.stringify(val);
+    const s = String(val);
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s.slice(0, 16).replace("T", " ");
+    return s;
+  }, []);
+
+  const visibleBuiltinCols = useMemo(
+    () => tableDef.columns.filter((c) => !schema.hiddenColumns.includes(c.key)),
+    [tableDef.columns, schema.hiddenColumns]
+  );
+
+  // Distinct value catalog per column (built-in + custom DB+) for smart dropdown filters
+  const columnMetaMap = useMemo(() => {
+    const meta: Record<string, { distinct: Array<{ value: string; count: number }>; useDropdown: boolean }> = {};
+    for (const c of visibleBuiltinCols) {
+      const freq = new Map<string, number>();
+      rows.forEach((r) => {
+        const txt = formatRawCell(r?.[c.key]).trim();
+        if (txt && txt !== "—") freq.set(txt, (freq.get(txt) || 0) + 1);
+      });
+      const distinct = Array.from(freq.entries())
+        .map(([value, count]) => ({ value, count }))
+        .sort((a, b) => a.value.localeCompare(b.value, "az"));
+      meta[c.key] = {
+        distinct,
+        useDropdown: distinct.length >= 2 && distinct.length <= 14 && distinct.every((d) => d.value.length <= 42),
+      };
+    }
+    for (const col of schema.columns) {
+      const freq = new Map<string, number>();
+      rows.forEach((row, idx) => {
+        const rid = String(row?.id ?? row?.employee_id ?? row?.plate ?? row?.number ?? idx);
+        const cell = schema.values[rid]?.[col.column_key];
+        const txt = String(cell?.file_name || cell?.value || col.default_value || "").trim();
+        if (txt && txt !== "—") freq.set(txt, (freq.get(txt) || 0) + 1);
+      });
+      const distinct = Array.from(freq.entries())
+        .map(([value, count]) => ({ value, count }))
+        .sort((a, b) => a.value.localeCompare(b.value, "az"));
+      meta[`__custom__:${col.column_key}`] = {
+        distinct,
+        useDropdown: distinct.length >= 2 && distinct.length <= 14 && distinct.every((d) => d.value.length <= 42),
+      };
+    }
+    return meta;
+  }, [rows, visibleBuiltinCols, schema.columns, schema.values, formatRawCell]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      Object.values(r || {}).some((v) => String(v ?? "").toLowerCase().includes(q))
-    );
-  }, [rows, search]);
+    const activeEntries = Object.entries(colFilters).filter(([, v]) => v.trim() !== "");
+
+    let out = rows.filter((row, idx) => {
+      const rid = String(row?.id ?? row?.employee_id ?? row?.plate ?? row?.number ?? idx);
+
+      if (q) {
+        const builtinHit = Object.values(row || {}).some((v) => formatRawCell(v).toLowerCase().includes(q));
+        const customHit = schema.columns.some((col) => {
+          const cell = schema.values[rid]?.[col.column_key];
+          const val = String(cell?.file_name || cell?.value || col.default_value || "").toLowerCase();
+          return val.includes(q);
+        });
+        if (!builtinHit && !customHit) return false;
+      }
+
+      for (const [k, filterVal] of activeEntries) {
+        if (k.startsWith("__custom__:")) {
+          const cKey = k.slice(11);
+          const col = schema.columns.find((x) => x.column_key === cKey);
+          const cell = schema.values[rid]?.[cKey];
+          const cellText = String(cell?.file_name || cell?.value || col?.default_value || "");
+          if (!matchesCellFilter(cellText, filterVal)) return false;
+        } else {
+          const cellText = formatRawCell(row?.[k]);
+          if (!matchesCellFilter(cellText, filterVal)) return false;
+        }
+      }
+      return true;
+    });
+
+    if (sortCol) {
+      const { key, dir } = sortCol;
+      out = [...out].sort((a, b) => {
+        const va = a?.[key];
+        const vb = b?.[key];
+        const na = typeof va === "number" ? va : Number(String(va ?? "").replace(",", "."));
+        const nb = typeof vb === "number" ? vb : Number(String(vb ?? "").replace(",", "."));
+        if (Number.isFinite(na) && Number.isFinite(nb) && va !== "" && vb !== "" && va !== null && vb !== null) {
+          return dir === "asc" ? na - nb : nb - na;
+        }
+        const sa = formatRawCell(va);
+        const sb = formatRawCell(vb);
+        return dir === "asc" ? sa.localeCompare(sb, "az") : sb.localeCompare(sa, "az");
+      });
+    }
+    return out;
+  }, [rows, search, colFilters, sortCol, schema.columns, schema.values, formatRawCell]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; value: string; onClear: () => void }> = [];
+    if (search.trim()) {
+      chips.push({ key: "__q__", label: "Axtarış", value: search.trim(), onClear: () => setSearch("") });
+    }
+    for (const [k, v] of Object.entries(colFilters)) {
+      if (!v.trim()) continue;
+      const lbl = k.startsWith("__custom__:")
+        ? schema.columns.find((x) => x.column_key === k.slice(11))?.label || k.slice(11)
+        : visibleBuiltinCols.find((x) => x.key === k)?.label || k;
+      chips.push({
+        key: k,
+        label: lbl,
+        value: v.startsWith("__eq__:") ? v.slice(7) : v,
+        onClear: () =>
+          setColFilters((prev) => {
+            const next = { ...prev };
+            delete next[k];
+            return next;
+          }),
+      });
+    }
+    return chips;
+  }, [search, colFilters, schema.columns, visibleBuiltinCols]);
+
+  const toggleSort = (colKey: string) => {
+    setSortCol((prev) => {
+      if (!prev || prev.key !== colKey) return { key: colKey, dir: "asc" };
+      if (prev.dir === "asc") return { key: colKey, dir: "desc" };
+      return null;
+    });
+  };
 
   const handleExportCsv = () => {
     const customCols = schema.columns || [];
@@ -1190,24 +1323,83 @@ export function ReadOnlyTablesWorkspace({
 
       {/* Table Container */}
       <div className="uyol-card overflow-hidden">
-        <div className="p-3.5 border-b border-[#ECECF2] flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[12px] text-[#555555]">
-            Cəmi: <b className="text-[#1E1E1E]">{filtered.length}</b> / {rows.length} sətir
-            {schema.columns.length > 0 && (
-              <span className="ml-2 px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
-                +{schema.columns.length} xüsusi sütun
-              </span>
-            )}
+        <div className="p-3.5 border-b border-[#ECECF2] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#777777] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Bütün sütunlarda axtar..."
+                  className="uyol-input pl-8 pr-7 py-1.5 text-[12px] w-64"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#777777] hover:text-[#1E1E1E] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowColFilters((v) => !v)}
+                className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                  showColFilters || activeFilterChips.length > 0
+                    ? "bg-[#0F172A] text-[#38BDF8]"
+                    : "bg-[#F2F2F7] text-[#333333] hover:bg-[#E6E6EE]"
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>Sütun Filtrləri ({visibleBuiltinCols.length + schema.columns.length})</span>
+                {activeFilterChips.length > 0 && (
+                  <span className="px-1.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
+                    {activeFilterChips.length}
+                  </span>
+                )}
+              </button>
+              {activeFilterChips.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setColFilters({});
+                  }}
+                  className="px-2.5 py-1.5 rounded-[9px] bg-red-50 hover:bg-red-100 text-red-700 text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Sıfırla
+                </button>
+              )}
+            </div>
+            <div className="text-[12px] text-[#555555]">
+              Göstərilir: <b className="text-[#1E1E1E]">{filtered.length}</b> / {rows.length} sətir
+              {schema.columns.length > 0 && (
+                <span className="ml-2 px-2 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold">
+                  +{schema.columns.length} xüsusi sütun
+                </span>
+              )}
+            </div>
           </div>
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#777777] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cədvəldə axtar..."
-              className="uyol-input pl-8 pr-3 py-1.5 text-[12px] w-60"
-            />
-          </div>
+
+          {activeFilterChips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeFilterChips.map((ch) => (
+                <span
+                  key={ch.key}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#0F172A] text-[#38BDF8] text-[11px] font-semibold"
+                >
+                  <span className="text-white/75">{ch.label}:</span>
+                  <span>{ch.value}</span>
+                  <button type="button" onClick={ch.onClear} className="ml-0.5 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {err ? (
@@ -1221,13 +1413,27 @@ export function ReadOnlyTablesWorkspace({
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="bg-[#1E1E1E] text-[#F2F2F2]">
                 <tr>
-                  {tableDef.columns
-                    .filter((c) => !schema.hiddenColumns.includes(c.key))
-                    .map((c) => (
-                      <th key={c.key} className="px-4 py-2.5 font-medium whitespace-nowrap">
-                        {c.label}
-                      </th>
-                    ))}
+                  {visibleBuiltinCols.map((c) => (
+                    <th key={c.key} className="px-4 py-2.5 font-medium whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(c.key)}
+                        className="inline-flex items-center gap-1 hover:text-[#DDF32C] cursor-pointer"
+                        title="Sıralamaq üçün klikləyin"
+                      >
+                        <span>{c.label}</span>
+                        {sortCol?.key === c.key ? (
+                          sortCol.dir === "asc" ? (
+                            <ArrowUp className="w-3 h-3 text-[#DDF32C]" />
+                          ) : (
+                            <ArrowDown className="w-3 h-3 text-[#DDF32C]" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3 opacity-40" />
+                        )}
+                      </button>
+                    </th>
+                  ))}
                   {schema.columns.map((col) => {
                     const boundLabels = (col.target_forms || []).map(getTargetLabelById).join(", ");
                     return (
@@ -1260,6 +1466,98 @@ export function ReadOnlyTablesWorkspace({
                     </span>
                   </th>
                 </tr>
+
+                {/* Per-Column Filter Row inside <thead> */}
+                {showColFilters && (
+                  <tr className="bg-[#F4F6FA] border-b border-[#DCE2EC]">
+                    {visibleBuiltinCols.map((c) => {
+                      const cm = columnMetaMap[c.key];
+                      const fv = colFilters[c.key] || "";
+                      const active = fv.trim() !== "";
+                      return (
+                        <th key={`flt-${c.key}`} className="px-2.5 py-2 font-normal">
+                          {cm?.useDropdown ? (
+                            <select
+                              value={fv}
+                              onChange={(e) =>
+                                setColFilters((prev) => ({ ...prev, [c.key]: e.target.value }))
+                              }
+                              className={`w-full min-w-[115px] rounded-[7px] border px-2 py-1 text-[11px] text-[#1E1E1E] ${
+                                active
+                                  ? "border-[#0284C7] bg-[#E0F2FE] font-semibold"
+                                  : "border-[#D5DBE6] bg-white"
+                              }`}
+                            >
+                              <option value="">Hamısı</option>
+                              {cm.distinct.map((d) => (
+                                <option key={d.value} value={`__eq__:${d.value}`}>
+                                  {d.value} ({d.count})
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              value={fv}
+                              onChange={(e) =>
+                                setColFilters((prev) => ({ ...prev, [c.key]: e.target.value }))
+                              }
+                              placeholder="Filtr..."
+                              className={`w-full min-w-[100px] rounded-[7px] border px-2 py-1 text-[11px] text-[#1E1E1E] placeholder:text-[#8A94A6] ${
+                                active
+                                  ? "border-[#0284C7] bg-[#E0F2FE] font-semibold"
+                                  : "border-[#D5DBE6] bg-white"
+                              }`}
+                            />
+                          )}
+                        </th>
+                      );
+                    })}
+                    {schema.columns.map((col) => {
+                      const fKey = `__custom__:${col.column_key}`;
+                      const cm = columnMetaMap[fKey];
+                      const fv = colFilters[fKey] || "";
+                      const active = fv.trim() !== "";
+                      return (
+                        <th key={`flt-c-${col.id}`} className="px-2.5 py-2 font-normal">
+                          {cm?.useDropdown ? (
+                            <select
+                              value={fv}
+                              onChange={(e) =>
+                                setColFilters((prev) => ({ ...prev, [fKey]: e.target.value }))
+                              }
+                              className={`w-full min-w-[110px] rounded-[7px] border px-2 py-1 text-[11px] text-[#1E1E1E] ${
+                                active
+                                  ? "border-[#0284C7] bg-[#E0F2FE] font-semibold"
+                                  : "border-[#D5DBE6] bg-white"
+                              }`}
+                            >
+                              <option value="">Hamısı</option>
+                              {cm.distinct.map((d) => (
+                                <option key={d.value} value={`__eq__:${d.value}`}>
+                                  {d.value} ({d.count})
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              value={fv}
+                              onChange={(e) =>
+                                setColFilters((prev) => ({ ...prev, [fKey]: e.target.value }))
+                              }
+                              placeholder="Filtr..."
+                              className={`w-full min-w-[95px] rounded-[7px] border px-2 py-1 text-[11px] text-[#1E1E1E] placeholder:text-[#8A94A6] ${
+                                active
+                                  ? "border-[#0284C7] bg-[#E0F2FE] font-semibold"
+                                  : "border-[#D5DBE6] bg-white"
+                              }`}
+                            />
+                          )}
+                        </th>
+                      );
+                    })}
+                    <th className="px-2.5 py-2 text-[10.5px] font-medium text-[#64748B]">—</th>
+                  </tr>
+                )}
               </thead>
               <tbody className="divide-y divide-[#ECECF2]">
                 {filtered.length === 0 ? (

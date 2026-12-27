@@ -11,6 +11,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { READ_ONLY_TABLES, ReadOnlyTablesWorkspace } from "./ReadOnlyTablesWorkspace";
+import { OperationsRecordEditor } from "./OperationsRecordEditor";
+import { UniversalTableFilterWrapper } from "@/components/data-grid/UniversalTableFilters";
 
 export type PageSectionMode = "operations" | "tables";
 
@@ -385,7 +387,14 @@ export function PageOperationsTablesSplit({
 
         {/* ACTIVE SECTION CONTENT */}
         {effectiveMode === "operations" ? (
-          <>{operationsContent}</>
+          <div className="space-y-5">
+            {operationsContent}
+            <OperationsRecordEditor
+              pageKey={pageKey}
+              financeRole={financeRole}
+              onNotify={onNotify}
+            />
+          </div>
         ) : (
           <div className="space-y-4">
             {/* Sub-section bar when page has 2+ tables (strictly 1 table per sub-section!) + Interactive/DB toggle */}
@@ -458,11 +467,14 @@ export function PageOperationsTablesSplit({
               </div>
             )}
 
-            {/* Strictly ONE table rendered at full width */}
+            {/* Strictly ONE table rendered at full width — wrapped with universal search & per-column filters */}
             {hasInteractiveRenderer && tableViewKind === "interactive" ? (
-              <div key={`interactive-${currentTable.id}`}>
+              <UniversalTableFilterWrapper
+                key={`interactive-${currentTable.id}`}
+                tableKey={`${pageKey}:${currentTable.id}`}
+              >
                 {interactiveTableRenderers![currentTable.id]()}
-              </div>
+              </UniversalTableFilterWrapper>
             ) : (
               <ReadOnlyTablesWorkspace
                 key={`db-${currentTable.id}`}
