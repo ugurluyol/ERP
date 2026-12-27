@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   DollarSign,
+  Flag,
   GitBranch,
   LayoutGrid,
   List,
@@ -53,19 +54,26 @@ function fmtShortDate(d?: string): string {
   return String(d).slice(0, 5);
 }
 
+const NEXT_LEG_STATUS: Record<TransportLeg["status"], TransportLeg["status"]> = {
+  planned: "loaded",
+  loaded: "in_transit",
+  in_transit: "completed",
+  completed: "completed",
+};
+
 /**
- * Road-style Horizontal Connected Stage Track (UYOL Brand Book Edition)
- * Supports rendering either all 9 stages (direct trips) or a slice (shared stages 1-4 / 7-9 for multimodal trips).
+ * Unified Full-Width 9-Stage Horizontal Progress Spine
+ * Identical rhythm & alignment on EVERY trip card (0, 1, 2, 3+ vehicle changes).
  */
 function StageTrackBar({
   trip,
-  indices,
+  legs,
   compact = false,
   selectedStageIdx,
   onSelectStage,
 }: {
   trip: any;
-  indices?: number[];
+  legs: TransportLeg[];
   compact?: boolean;
   selectedStageIdx?: number | null;
   onSelectStage: (stageIdx: number) => void;
@@ -77,27 +85,27 @@ function StageTrackBar({
   const doneCount = getTripDoneCount(trip);
   const isClosed = doneCount >= 9;
   const fin = getTripFinancials(trip);
-  const stageList = indices ? indices : [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  const completedLegs = legs.filter((l) => l.status === "completed").length;
+  const isMulti = legs.length > 1;
 
   return (
     <div
       className="grid items-start w-full"
       style={{
-        gridTemplateColumns: `repeat(${stageList.length}, minmax(${compact ? 44 : 62}px, 1fr))`,
+        gridTemplateColumns: `repeat(9, minmax(${compact ? 46 : 64}px, 1fr))`,
       }}
     >
-      {stageList.map((stageIdx, pos) => {
-        const meta = UPDATE_STAGES[stageIdx];
-        const entry = tl[stageIdx] || {};
+      {UPDATE_STAGES.map((meta, pos) => {
+        const entry = tl[meta.idx] || {};
         const done = Boolean(entry.done);
-        const isCurrent = !isClosed && stageIdx === doneCount;
-        const isSelected = selectedStageIdx === stageIdx;
+        const isCurrent = !isClosed && meta.idx === doneCount;
+        const isSelected = selectedStageIdx === meta.idx;
         const hasPendingAlert =
-          (isCurrent && stageIdx === 7 && fin.debt > 0.5) ||
-          (isCurrent && stageIdx === 5 && getTripLegs(trip).some((l) => l.status === "in_transit"));
+          (isCurrent && meta.idx === 7 && fin.debt > 0.5) ||
+          (isCurrent && meta.idx === 5 && legs.some((l) => l.status === "in_transit"));
 
-        const prevDone = pos > 0 ? Boolean((tl[stageList[pos - 1]] || {}).done) : false;
-        const nextDone = pos < stageList.length - 1 ? Boolean((tl[stageList[pos + 1]] || {}).done) : false;
+        const prevDone = pos > 0 ? Boolean((tl[pos - 1] || {}).done) : false;
+        const nextDone = pos < 8 ? Boolean((tl[pos + 1] || {}).done) : false;
 
         const leftLineCls = isClosed
           ? "bg-emerald-600"
@@ -106,51 +114,58 @@ function StageTrackBar({
             : "bg-[#E2E4EC]";
         const rightLineCls = isClosed
           ? "bg-emerald-600"
-          : done && (nextDone || stageList[pos + 1] === doneCount)
+          : done && (nextDone || pos + 1 === doneCount)
             ? "bg-[#1E1E1E]"
             : "bg-[#E2E4EC]";
 
+        const subLabel =
+          meta.idx === 5 && isMulti && !compact
+            ? `${completedLegs}/${legs.length} etap`
+            : fmtShortDate(entry.date || entry.at);
+
         return (
           <button
-            key={stageIdx}
+            key={meta.idx}
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onSelectStage(stageIdx);
+              onSelectStage(meta.idx);
             }}
             title={`${meta.name} — ${meta.desc}`}
             className={`group relative flex flex-col items-center text-center cursor-pointer rounded-[8px] transition-colors ${
               compact ? "py-0.5 px-0.5" : "py-1 px-1"
-            } ${isSelected ? "bg-[#F5FBD1]/80" : "hover:bg-[#F4F5FA]"}`}
+            } ${isSelected ? "bg-[#F5FBD1]/85" : "hover:bg-[#F4F5FA]"}`}
           >
-            {/* Left connector line */}
             {pos > 0 && (
               <span
-                className={`absolute left-0 right-1/2 ${compact ? "top-[13px] h-[2px]" : "top-[19px] h-[2.5px]"} ${leftLineCls}`}
+                className={`absolute left-0 right-1/2 ${
+                  compact ? "top-[13px] h-[2px]" : "top-[18px] h-[2.5px]"
+                } ${leftLineCls}`}
               />
             )}
-            {/* Right connector line */}
-            {pos < stageList.length - 1 && (
+            {pos < 8 && (
               <span
-                className={`absolute left-1/2 right-0 ${compact ? "top-[13px] h-[2px]" : "top-[19px] h-[2.5px]"} ${rightLineCls}`}
+                className={`absolute left-1/2 right-0 ${
+                  compact ? "top-[13px] h-[2px]" : "top-[18px] h-[2.5px]"
+                } ${rightLineCls}`}
               />
             )}
 
-            {/* Pending alert pulse badge */}
             {hasPendingAlert && (
               <span
-                className={`absolute z-20 rounded-full bg-amber-500 text-white font-black flex items-center justify-center shadow animate-bounce ${
-                  compact ? "w-3.5 h-3.5 text-[9px] -top-0.5 right-[18%]" : "w-4 h-4 text-[10px] top-0 right-[18%]"
+                className={`absolute z-20 rounded-full bg-amber-500 text-white font-black flex items-center justify-center shadow ${
+                  compact
+                    ? "w-3.5 h-3.5 text-[9px] -top-0.5 right-[18%]"
+                    : "w-4 h-4 text-[10px] top-0 right-[18%]"
                 }`}
               >
                 !
               </span>
             )}
 
-            {/* Node circle */}
             <span
               className={`relative z-10 rounded-full flex items-center justify-center font-extrabold border-2 transition-all ${
-                compact ? "w-[22px] h-[22px] text-[10.5px]" : "w-[30px] h-[30px] text-[12px]"
+                compact ? "w-[22px] h-[22px] text-[10.5px]" : "w-[28px] h-[28px] text-[11.5px]"
               } ${
                 isClosed
                   ? "bg-emerald-600 border-emerald-600 text-white"
@@ -161,10 +176,13 @@ function StageTrackBar({
                       : "bg-white border-[#D4D7E2] text-[#7A8194] group-hover:border-[#1E1E1E]"
               }`}
             >
-              {done ? <Check className={compact ? "w-3 h-3 stroke-[3]" : "w-3.5 h-3.5 stroke-[3]"} /> : stageIdx + 1}
+              {done ? (
+                <Check className={compact ? "w-3 h-3 stroke-[3]" : "w-3.5 h-3.5 stroke-[3]"} />
+              ) : (
+                meta.idx + 1
+              )}
             </span>
 
-            {/* Stage short label */}
             <span
               className={`mt-1 leading-tight truncate max-w-full ${
                 compact ? "text-[10px] font-semibold" : "text-[11px] font-bold"
@@ -173,9 +191,12 @@ function StageTrackBar({
               {meta.short}
             </span>
 
-            {/* Date */}
-            <span className={`tabular-nums leading-none mt-0.5 ${compact ? "text-[9px]" : "text-[10px]"} text-[#8A90A0]`}>
-              {fmtShortDate(entry.date || entry.at)}
+            <span
+              className={`tabular-nums leading-none mt-0.5 ${
+                compact ? "text-[9px]" : "text-[10px]"
+              } ${meta.idx === 5 && isMulti && !compact ? "text-[#0284C7] font-bold" : "text-[#8A90A0]"}`}
+            >
+              {subLabel}
             </span>
           </button>
         );
@@ -185,203 +206,290 @@ function StageTrackBar({
 }
 
 /**
- * Mini 4-step interactive progress bar for a single multimodal transport leg
- * (Planlaşdırılıb -> Yükləndi -> Yoldadır -> Təhvil verildi ✓)
+ * Horizontal Multimodal Journey Ribbon
+ * Renders direct (1-leg) and multi-transfer (2, 3, 4+ legs) routes in ONE unified,
+ * balanced horizontal flow:
+ *   [Origin] ── [Leg 1 Card] ── (🔄 Hub #1) ── [Leg 2 Card] ── (🔄 Hub #2) ── [Leg 3 Card] ── [Destination]
  */
-function LegMiniProgress({
-  status,
-  onSetStatus,
-  disabled,
-}: {
-  status: TransportLeg["status"];
-  onSetStatus: (next: TransportLeg["status"]) => void;
-  disabled?: boolean;
-}) {
-  const steps: Array<{ key: TransportLeg["status"]; label: string }> = [
-    { key: "planned", label: "Plan" },
-    { key: "loaded", label: "Yükləndi" },
-    { key: "in_transit", label: "Yolda" },
-    { key: "completed", label: "Təhvil ✓" },
-  ];
-  const curIdx = LEG_STATUS_META[status]?.stepIndex ?? 0;
-
-  return (
-    <div className="inline-flex items-center gap-1 flex-wrap">
-      {steps.map((st, idx) => {
-        const done = idx < curIdx || status === "completed";
-        const cur = idx === curIdx && status !== "completed";
-        return (
-          <button
-            key={st.key}
-            type="button"
-            disabled={disabled}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSetStatus(st.key);
-            }}
-            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
-              done
-                ? "bg-emerald-600 border-emerald-600 text-white"
-                : cur
-                  ? "bg-[#DDF32C] border-[#1E1E1E] text-[#1E1E1E]"
-                  : "bg-white border-[#D8DCE6] text-[#64748B] hover:border-[#1E1E1E]"
-            }`}
-            title={`Etap statusunu «${st.label}» et`}
-          >
-            {st.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * Visual Multimodal Transport Chain (handles 1, 2, 3, 4+ vehicle/mode transfers cleanly!)
- */
-function MultimodalLegsRail({
+function HorizontalJourneyRibbon({
   trip,
   legs,
   isClosed,
   saving,
-  onSetLegStatus,
-  onOpenTransferForm,
+  onQuickAdvanceLeg,
+  onOpenLegsTab,
 }: {
   trip: any;
   legs: TransportLeg[];
   isClosed: boolean;
   saving: boolean;
-  onSetLegStatus: (legId: string, nextStatus: TransportLeg["status"]) => void;
-  onOpenTransferForm: () => void;
+  onQuickAdvanceLeg: (leg: TransportLeg) => void;
+  onOpenLegsTab: () => void;
 }) {
+  const isMulti = legs.length > 1;
+
+  if (!isMulti) {
+    // Sleek single-line Direct Route Strip
+    const lg = legs[0];
+    const m = TRANSPORT_MODE_META[lg.mode];
+    const stMeta = LEG_STATUS_META[lg.status];
+    return (
+      <div className="rounded-[12px] bg-[#F6F7FB] border border-[#E5E8F0] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+          {/* Origin */}
+          <div className="inline-flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#1E1E1E] shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#1E1E1E] ring-3 ring-[#DDF32C]" />
+            <span>{lg.from}</span>
+          </div>
+
+          {/* Connecting line + vehicle pill */}
+          <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+            <div className="h-[2px] flex-1 bg-gradient-to-r from-[#1E1E1E] to-[#CBD5E1] min-w-[18px]" />
+            <div className="px-2.5 py-1 rounded-[9px] bg-white border border-[#DDE2EE] shadow-2xs inline-flex items-center gap-2 text-[11.5px] max-w-full">
+              <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0 ${m.badgeCls}`}>
+                <ModeIcon mode={lg.mode} className="w-3 h-3" />
+                {m.short}
+              </span>
+              <span className="font-mono font-bold text-[#1E1E1E] truncate">{lg.vehicle}</span>
+              {lg.driver && <span className="text-[#64748B] truncate hidden sm:inline">· {lg.driver}</span>}
+              <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border shrink-0 ${stMeta.pillCls}`}>
+                {stMeta.label}
+              </span>
+            </div>
+            <div className="h-[2px] flex-1 bg-gradient-to-r from-[#CBD5E1] to-[#1E1E1E] min-w-[18px]" />
+          </div>
+
+          {/* Destination */}
+          <div className="inline-flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#1E1E1E] shrink-0">
+            <span>{lg.to}</span>
+            <span className="w-5 h-5 rounded-full bg-[#1E1E1E] text-[#DDF32C] inline-flex items-center justify-center">
+              <Flag className="w-2.5 h-2.5" />
+            </span>
+          </div>
+        </div>
+
+        {!isClosed && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenLegsTab();
+            }}
+            className="px-2.5 py-1 rounded-[8px] border border-dashed border-[#94A3B8] hover:border-[#1E1E1E] hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[#475569] text-[10.5px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+            title="Yolda TIR dəyiş, qatara/gəmiyə/bərəyə/təyyarəyə ötür"
+          >
+            <Repeat className="w-3 h-3" /> Nəqliyyat dəyiş
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // MULTIMODAL HORIZONTAL JOURNEY RIBBON (1, 2, 3, 4+ Transfers — Clean, Balanced, Scannable!)
   return (
-    <div
-      className={`ml-2 pl-3.5 border-l-[3px] space-y-2 py-1 ${
-        isClosed ? "border-emerald-600" : "border-[#1E1E1E]"
-      }`}
-    >
+    <div className="rounded-[13px] bg-[#F6F7FB] border border-[#E2E6F0] p-3 space-y-2.5">
+      {/* Subtle Top Meta Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#333333]">
-          <GitBranch className="w-3.5 h-3.5 text-[#0284C7]" />
-          <span>
-            Multimodal Nəqliyyat Zənciri ({legs.length} etap · {legs.length - 1} nəqliyyat dəyişimi):
+        <div className="flex items-center gap-2 text-[11px] font-bold text-[#334155]">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[10.5px] font-extrabold">
+            <GitBranch className="w-3 h-3" />
+            {legs.length - 1} nəqliyyat dəyişimi · {legs.length} etap
           </span>
-          <span className="inline-flex items-center gap-1 ml-1">
-            {legs.map((lg, i) => (
-              <React.Fragment key={lg.id}>
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1 ${TRANSPORT_MODE_META[lg.mode].badgeCls}`}
-                >
-                  <ModeIcon mode={lg.mode} className="w-2.5 h-2.5" />
-                  {TRANSPORT_MODE_META[lg.mode].short}
-                </span>
-                {i < legs.length - 1 && <ArrowRight className="w-3 h-3 text-[#94A3B8]" />}
-              </React.Fragment>
-            ))}
+          <span className="text-[#64748B] hidden sm:inline">
+            {trip.from} → {trip.to}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenTransferForm();
-          }}
-          className="px-2.5 py-1 rounded-[8px] bg-[#1E1E1E] hover:bg-[#333333] text-[#DDF32C] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-        >
-          <Repeat className="w-3 h-3" /> + Nəqliyyat Dəyiş
-        </button>
+
+        {!isClosed && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenLegsTab();
+            }}
+            className="px-2.5 py-1 rounded-[8px] bg-white hover:bg-[#1E1E1E] hover:text-[#DDF32C] border border-[#D4DAE8] text-[#1E1E1E] text-[10.5px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+          >
+            <Plus className="w-3 h-3" /> Nəqliyyat dəyişimi əlavə et
+          </button>
+        )}
       </div>
 
-      <div className="space-y-1.5">
-        {legs.map((lg, idx) => {
-          const m = TRANSPORT_MODE_META[lg.mode];
-          const isLast = idx === legs.length - 1;
-          const isActiveLeg = lg.status === "in_transit" || lg.status === "loaded";
-          const isDoneLeg = lg.status === "completed";
+      {/* Horizontal Scrollable Connected Chain of Legs + Transfer Hub Nodes */}
+      <div className="overflow-x-auto pb-1">
+        <div className="flex items-stretch gap-0 min-w-max">
+          {/* Origin Anchor */}
+          <div className="flex flex-col items-center justify-center pr-2.5 shrink-0">
+            <span className="w-3 h-3 rounded-full bg-[#1E1E1E] ring-4 ring-[#DDF32C]" />
+            <span className="text-[10.5px] font-extrabold text-[#1E1E1E] mt-1.5 max-w-[92px] truncate text-center" title={legs[0]?.from}>
+              {legs[0]?.from}
+            </span>
+            <span className="text-[9px] text-[#64748B] font-semibold">Çıxış</span>
+          </div>
 
-          return (
-            <div key={lg.id} className="space-y-1.5">
-              {/* Individual Leg Row */}
-              <div
-                className={`rounded-[11px] border p-2.5 transition-all ${
-                  isDoneLeg
-                    ? "bg-emerald-50/60 border-emerald-200"
-                    : isActiveLeg
-                      ? "bg-[#FCFCFC] border-[#1E1E1E] shadow-xs"
-                      : "bg-[#F8F9FC] border-[#E4E7F0]"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span
-                      className={`px-2 py-0.5 rounded-[7px] text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 ${m.badgeCls}`}
-                    >
-                      <ModeIcon mode={lg.mode} className="w-3 h-3" />
-                      <span>
-                        Etap {idx + 1} · {m.short}
+          {legs.map((lg, idx) => {
+            const m = TRANSPORT_MODE_META[lg.mode];
+            const isDone = lg.status === "completed";
+            const isActive = lg.status === "in_transit" || lg.status === "loaded";
+            const isLast = idx === legs.length - 1;
+            const nextLeg = !isLast ? legs[idx + 1] : null;
+            const hubName = lg.transferHub || lg.to;
+
+            const topBarCls = isDone
+              ? "bg-emerald-600"
+              : isActive
+                ? "bg-[#DDF32C]"
+                : "bg-[#CBD5E1]";
+
+            const cardBorderCls = isDone
+              ? "border-emerald-200 bg-white"
+              : isActive
+                ? "border-[#1E1E1E] bg-white shadow-sm"
+                : "border-dashed border-[#CBD5E1] bg-white/75";
+
+            return (
+              <React.Fragment key={lg.id}>
+                {/* Leg Segment Card */}
+                <div
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenLegsTab();
+                  }}
+                  className={`relative rounded-[11px] border overflow-hidden w-[215px] shrink-0 flex flex-col justify-between transition-all cursor-pointer hover:border-[#1E1E1E] ${cardBorderCls}`}
+                >
+                  {/* Top status bar */}
+                  <div className={`h-[3.5px] w-full ${topBarCls}`} />
+
+                  <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                    {/* Header: Mode + Status */}
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-[6px] text-[10px] font-extrabold inline-flex items-center gap-1 ${m.badgeCls}`}
+                      >
+                        <ModeIcon mode={lg.mode} className="w-3 h-3" />
+                        <span>
+                          {idx + 1}. {m.short}
+                        </span>
                       </span>
-                    </span>
-                    <span className="text-[12.5px] font-extrabold text-[#1E1E1E]">
-                      {lg.from} → {lg.to}
-                    </span>
-                    <span className="text-[11.5px] font-mono font-bold text-[#334155] bg-white px-2 py-0.5 rounded border border-[#E2E6F0]">
+
+                      <button
+                        type="button"
+                        disabled={saving || isDone}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!isDone) onQuickAdvanceLeg(lg);
+                        }}
+                        title={
+                          isDone
+                            ? "Bu etap tamamlanıb"
+                            : `Klikləyin → «${LEG_STATUS_META[NEXT_LEG_STATUS[lg.status]].label}»`
+                        }
+                        className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border inline-flex items-center gap-1 transition-all ${
+                          isDone
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200 cursor-default"
+                            : isActive
+                              ? "bg-[#F5FBD1] text-[#1E1E1E] border-[#1E1E1E]/30 hover:bg-[#DDF32C] cursor-pointer"
+                              : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#1E1E1E] cursor-pointer"
+                        }`}
+                      >
+                        {isActive && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />}
+                        <span>{LEG_STATUS_META[lg.status].label}</span>
+                      </button>
+                    </div>
+
+                    {/* Vehicle ID */}
+                    <div className="text-[12px] font-mono font-extrabold text-[#1E1E1E] truncate" title={lg.vehicle}>
                       {lg.vehicle}
-                    </span>
-                    {(lg.driver || lg.carrier) && (
-                      <span className="text-[11px] text-[#64748B]">
-                        {[lg.driver, lg.carrier].filter(Boolean).join(" · ")}
-                      </span>
-                    )}
-                  </div>
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    {(lg.startDate || lg.endDate) && (
-                      <span className="text-[10.5px] text-[#64748B] tabular-nums">
-                        {fmtShortDate(lg.startDate)} → {fmtShortDate(lg.endDate)}
-                      </span>
-                    )}
-                    <LegMiniProgress
-                      status={lg.status}
-                      disabled={saving}
-                      onSetStatus={(nextSt) => onSetLegStatus(lg.id, nextSt)}
-                    />
+                    {/* Segment Route & Carrier/Dates */}
+                    <div className="space-y-0.5 pt-0.5 border-t border-[#F1F3F8]">
+                      <div className="text-[10.5px] font-semibold text-[#334155] truncate" title={`${lg.from} → ${lg.to}`}>
+                        {lg.from} → {lg.to}
+                      </div>
+                      <div className="flex items-center justify-between gap-1 text-[10px] text-[#64748B]">
+                        <span className="truncate">{lg.carrier || lg.driver || "—"}</span>
+                        <span className="tabular-nums shrink-0 font-medium">
+                          {fmtShortDate(lg.startDate)}
+                          {lg.endDate ? `→${fmtShortDate(lg.endDate)}` : ""}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
-                {lg.note && (
-                  <div className="text-[11px] text-[#555555] mt-1 pl-1">{lg.note}</div>
+
+                {/* Transfer Hub Node between Leg idx and Leg idx+1 */}
+                {!isLast && nextLeg && (
+                  <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenLegsTab();
+                    }}
+                    title={`Yükötürmə #${idx + 1}: ${hubName} (${m.short} → ${TRANSPORT_MODE_META[nextLeg.mode].short})${
+                      lg.transferReason ? ` — ${lg.transferReason}` : ""
+                    }`}
+                    className="flex flex-col items-center justify-center px-1.5 shrink-0 cursor-pointer group"
+                  >
+                    <div className="flex items-center">
+                      <span
+                        className={`w-3 h-[2px] ${
+                          isDone ? "bg-emerald-600" : "bg-[#CBD5E1]"
+                        }`}
+                      />
+                      <span
+                        className={`w-7 h-7 rounded-full border-2 flex items-center justify-center transition-transform group-hover:scale-110 ${
+                          isDone
+                            ? "bg-amber-100 border-amber-500 text-amber-900"
+                            : "bg-white border-[#1E1E1E] text-[#1E1E1E]"
+                        }`}
+                      >
+                        <Repeat className="w-3.5 h-3.5" />
+                      </span>
+                      <span
+                        className={`w-3 h-[2px] ${
+                          nextLeg.status !== "planned" ? "bg-[#1E1E1E]" : "bg-[#CBD5E1]"
+                        }`}
+                      />
+                    </div>
+                    <span
+                      className="text-[9.5px] font-extrabold text-[#1E1E1E] mt-1 max-w-[96px] truncate text-center"
+                      title={hubName}
+                    >
+                      {hubName}
+                    </span>
+                    <span className="text-[8.5px] font-bold text-amber-800 bg-amber-50 px-1.5 rounded-full border border-amber-200 mt-0.5">
+                      {m.short}→{TRANSPORT_MODE_META[nextLeg.mode].short}
+                    </span>
+                  </div>
                 )}
-              </div>
+              </React.Fragment>
+            );
+          })}
 
-              {/* Transfer / Transshipment Connector Badge between Leg idx and Leg idx+1 */}
-              {!isLast && (
-                <div className="flex items-center gap-2 pl-4 py-0.5">
-                  <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-950 text-[10.5px] font-semibold">
-                    <Repeat className="w-3 h-3 text-amber-700 shrink-0" />
-                    <span className="font-extrabold">Yükötürmə #{idx + 1}:</span>
-                    <span>{lg.transferHub || lg.to}</span>
-                    <span className="text-amber-700">·</span>
-                    <span className="font-bold">
-                      {TRANSPORT_MODE_META[lg.mode].short} → {TRANSPORT_MODE_META[legs[idx + 1].mode].short}
-                    </span>
-                    {lg.transferReason && (
-                      <>
-                        <span className="text-amber-700">·</span>
-                        <span className="font-normal opacity-90">{lg.transferReason}</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
+          {/* Destination Anchor */}
+          <div className="flex flex-col items-center justify-center pl-2.5 shrink-0">
+            <span
+              className={`w-6 h-6 rounded-full inline-flex items-center justify-center ${
+                isClosed ? "bg-emerald-600 text-white" : "bg-[#1E1E1E] text-[#DDF32C]"
+              }`}
+            >
+              <Flag className="w-3 h-3" />
+            </span>
+            <span
+              className="text-[10.5px] font-extrabold text-[#1E1E1E] mt-1 max-w-[92px] truncate text-center"
+              title={legs[legs.length - 1]?.to}
+            >
+              {legs[legs.length - 1]?.to}
+            </span>
+            <span className="text-[9px] text-[#64748B] font-semibold">Təyinat</span>
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
 /* ============================================================================
-   MAIN COMPONENT: UPDATE — REYSLƏRİ İDARƏ ETMƏK (Road Track + Multimodal)
+   MAIN COMPONENT: UPDATE — REYSLƏRİ İDARƏ ETMƏK (Unified Journey + 9-Stage Spine)
    ============================================================================ */
 export function UpdateMultimodalTripsView({
   onOpenNewTrip,
@@ -392,12 +500,10 @@ export function UpdateMultimodalTripsView({
 }) {
   const { state, loading, saving, reload, persist, loadDemoTestData } = useUpdateRoadState(onNotify);
 
-  // Filters & view toggle (matching Road's exact UX)
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "pend" | "act" | "multi" | "debt" | "done">("all");
   const [viewMode, setViewMode] = useState<"genis" | "sixt">("genis");
 
-  // Expanded trip drawer state
   const [expandedTripId, setExpandedTripId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<"stages" | "legs" | "finance" | "events">("stages");
   const [focusedStageIdx, setFocusedStageIdx] = useState<number | null>(null);
@@ -437,7 +543,9 @@ export function UpdateMultimodalTripsView({
       if (statusFilter === "pend" && (done >= 9 || (fin.debt <= 0.5 && done < 4))) return false;
 
       if (q) {
-        const legBlob = legs.map((l) => `${l.from} ${l.to} ${l.vehicle} ${l.driver} ${l.carrier} ${l.transferHub || ""}`).join(" ");
+        const legBlob = legs
+          .map((l) => `${l.from} ${l.to} ${l.vehicle} ${l.driver} ${l.carrier} ${l.transferHub || ""}`)
+          .join(" ");
         const hay = `${t.id} ${t.client} ${t.from} ${t.to} ${t.cargo?.name || ""} ${t.tirNo || ""} ${legBlob}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -715,7 +823,7 @@ export function UpdateMultimodalTripsView({
 
   return (
     <div className="space-y-4">
-      {/* Header & Filter Bar (Road-inspired, UYOL Brand Book) */}
+      {/* Header & Filter Bar */}
       <div className="uyol-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -725,13 +833,13 @@ export function UpdateMultimodalTripsView({
                 {filteredTrips.length} reys
               </span>
               {summary.multiCount > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900 border border-sky-200 text-[11px] font-bold inline-flex items-center gap-1">
+                <span className="px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-900 border border-sky-200 text-[11px] font-bold inline-flex items-center gap-1">
                   <GitBranch className="w-3 h-3" /> {summary.multiCount} multimodal
                 </span>
               )}
             </div>
             <p className="text-[12px] text-[#555555] mt-0.5">
-              Hər reysin 9-mərhələli xətti və limitsiz multimodal nəqliyyat dəyişimi (TIR · Qatar · Gəmi · Bərə · Hava)
+              Vahid marşrut zənciri + 9-mərhələli xətt · İstənilən reysdə limitsiz nəqliyyat dəyişimi (TIR · Qatar · Gəmi · Bərə · Hava)
             </p>
           </div>
 
@@ -741,17 +849,11 @@ export function UpdateMultimodalTripsView({
               disabled={saving}
               onClick={loadDemoTestData}
               className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              title="8 nümunə reys (birbaşa + 1/2/3 dəyişimli multimodal), avtopark, TIR və DOZVOL yüklə"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-600" />}
               <span>Test Məlumatları Yüklə</span>
             </button>
-            <button
-              type="button"
-              onClick={reload}
-              className="uyol-btn-secondary p-2 cursor-pointer"
-              title="Yenilə"
-            >
+            <button type="button" onClick={reload} className="uyol-btn-secondary p-2 cursor-pointer" title="Yenilə">
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
             </button>
             <button
@@ -764,7 +866,7 @@ export function UpdateMultimodalTripsView({
           </div>
         </div>
 
-        {/* Search + Status Chips + Geniş/Sıx Toggle */}
+        {/* Search + Filter Chips + View Switch */}
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative flex-1 min-w-[230px]">
             <Search className="w-4 h-4 text-[#777777] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -781,7 +883,7 @@ export function UpdateMultimodalTripsView({
               [
                 ["all", "Hamısı"],
                 ["act", "Yolda"],
-                ["multi", "🔀 Multimodal"],
+                ["multi", "Multimodal"],
                 ["pend", "İş gözləyən"],
                 ["debt", "Borclu"],
                 ["done", "Bağlanıb"],
@@ -836,23 +938,25 @@ export function UpdateMultimodalTripsView({
             </b>
           </span>
           <span>
-            Qalıq borc: <b className={summary.totalDebt > 0 ? "text-amber-700" : "text-[#1E1E1E]"}>${summary.totalDebt.toLocaleString()}</b>
+            Qalıq borc:{" "}
+            <b className={summary.totalDebt > 0 ? "text-amber-700" : "text-[#1E1E1E]"}>
+              ${summary.totalDebt.toLocaleString()}
+            </b>
           </span>
         </div>
       </div>
 
-      {/* Trip Cards List */}
+      {/* Trip Cards */}
       {filteredTrips.length === 0 ? (
         <div className="uyol-card p-12 text-center space-y-3">
           <div className="text-[14px] font-bold text-[#1E1E1E]">Uyğun reys tapılmadı</div>
-          <p className="text-[12px] text-[#666666]">
-            Filtrləri sıfırlayın, yeni reys açın və ya 8 multimodal test reysini yükləyin.
-          </p>
-          <div className="flex justify-center gap-2">
-            <button type="button" onClick={loadDemoTestData} className="uyol-btn-primary px-4 py-2 text-[12px] font-bold cursor-pointer">
-              Test Məlumatları Yüklə
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={loadDemoTestData}
+            className="uyol-btn-primary px-4 py-2 text-[12px] font-bold cursor-pointer"
+          >
+            Test Məlumatları Yüklə
+          </button>
         </div>
       ) : (
         <div className={viewMode === "sixt" ? "uyol-card divide-y divide-[#E8EAF2] overflow-hidden" : "space-y-3.5"}>
@@ -873,108 +977,88 @@ export function UpdateMultimodalTripsView({
                 key={trip.id}
                 className={
                   viewMode === "sixt"
-                    ? `p-3 hover:bg-[#FAFBFD] transition-colors ${isExpanded ? "bg-[#FAFBFD]" : ""}`
+                    ? `px-3.5 py-2.5 hover:bg-[#FAFBFD] transition-colors ${isExpanded ? "bg-[#FAFBFD]" : ""}`
                     : `uyol-card p-4 space-y-3 transition-all ${
                         isClosed ? "border-emerald-200 bg-emerald-50/15" : ""
                       } ${isExpanded ? "ring-2 ring-[#1E1E1E]" : ""}`
                 }
               >
-                {/* COMPACT (SIXT) ROW */}
                 {viewMode === "sixt" ? (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-1 xl:grid-cols-[270px_1fr_140px] gap-3 items-center">
-                      {/* Left Info */}
-                      <div
-                        onClick={() => setExpandedTripId(isExpanded ? null : trip.id)}
-                        className="min-w-0 cursor-pointer space-y-0.5"
-                      >
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] font-mono text-[11px] font-bold">
-                            {trip.id}
-                          </span>
-                          <span className="font-bold text-[12.5px] text-[#1E1E1E] truncate">{trip.client}</span>
-                          {isMultimodal && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[10px] font-bold">
-                              🔀 {legs.length - 1} dəyişmə
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[12px] font-semibold text-[#333333] truncate">
-                          {trip.from} → {trip.to}
-                        </div>
-                        <div className="flex items-center gap-1 flex-wrap text-[10.5px] text-[#64748B]">
-                          {legs.map((lg, idx) => (
-                            <React.Fragment key={lg.id}>
-                              <span className={`px-1 py-0.2 rounded font-bold ${TRANSPORT_MODE_META[lg.mode].badgeCls}`}>
-                                {TRANSPORT_MODE_META[lg.mode].short}
-                              </span>
-                              {idx < legs.length - 1 && <span>→</span>}
-                            </React.Fragment>
-                          ))}
-                          <span className="truncate ml-1">{legs[0]?.vehicle}</span>
-                        </div>
+                  /* COMPACT ROW — Identical 3-Column Rhythm for BOTH Direct & Multimodal */
+                  <div className="grid grid-cols-1 xl:grid-cols-[290px_1fr_135px] gap-3 items-center">
+                    <div
+                      onClick={() => setExpandedTripId(isExpanded ? null : trip.id)}
+                      className="min-w-0 cursor-pointer space-y-1"
+                    >
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] font-mono text-[11px] font-extrabold">
+                          {trip.id}
+                        </span>
+                        <span className="font-bold text-[12.5px] text-[#1E1E1E] truncate">{trip.client}</span>
                       </div>
-
-                      {/* Middle 9-stage compact track */}
-                      <div className="overflow-x-auto">
-                        <StageTrackBar
-                          trip={trip}
-                          compact
-                          selectedStageIdx={isExpanded ? focusedStageIdx : null}
-                          onSelectStage={(sIdx) => openDrawer(trip.id, "stages", sIdx)}
-                        />
+                      <div className="text-[12px] font-semibold text-[#333333] truncate">
+                        {trip.from} → {trip.to}
                       </div>
-
-                      {/* Right Money + Expand */}
-                      <div className="flex xl:flex-col items-end justify-between gap-1 text-right text-[12px]">
-                        <div className="font-extrabold text-[#1E1E1E] tabular-nums">
-                          {fin.price.toLocaleString()} {fin.cur}
-                        </div>
-                        <div className={`font-bold tabular-nums ${fin.net < 0 ? "text-red-700" : "text-emerald-700"}`}>
-                          +{fin.net.toLocaleString()} {fin.cur}
-                        </div>
-                        {fin.debt > 0.5 && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                            Borc {fin.debt.toLocaleString()}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Show multimodal transfer pills even in compact mode when >1 leg */}
-                    {isMultimodal && (
-                      <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l-2 border-[#1E1E1E] text-[10.5px]">
+                      <div className="flex items-center gap-1 flex-wrap">
                         {legs.map((lg, i) => (
                           <React.Fragment key={lg.id}>
-                            <span className="px-2 py-0.5 rounded bg-[#F3F4F8] border border-[#E2E5EE] text-[#1E1E1E] font-semibold inline-flex items-center gap-1">
-                              <ModeIcon mode={lg.mode} className="w-3 h-3" />
-                              {lg.from}→{lg.to} ({lg.vehicle})
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold inline-flex items-center gap-0.5 ${
+                                lg.status === "completed"
+                                  ? "bg-emerald-100 text-emerald-900"
+                                  : lg.status === "in_transit"
+                                    ? TRANSPORT_MODE_META[lg.mode].badgeCls
+                                    : "bg-[#EEF0F6] text-[#475569]"
+                              }`}
+                            >
+                              <ModeIcon mode={lg.mode} className="w-2.5 h-2.5" />
+                              {TRANSPORT_MODE_META[lg.mode].short}
                             </span>
-                            {i < legs.length - 1 && (
-                              <span className="text-amber-700 font-bold inline-flex items-center gap-0.5">
-                                <Repeat className="w-3 h-3" /> {lg.transferHub || lg.to}
-                              </span>
-                            )}
+                            {i < legs.length - 1 && <ArrowRight className="w-2.5 h-2.5 text-[#94A3B8]" />}
                           </React.Fragment>
                         ))}
                       </div>
-                    )}
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <StageTrackBar
+                        trip={trip}
+                        legs={legs}
+                        compact
+                        selectedStageIdx={isExpanded ? focusedStageIdx : null}
+                        onSelectStage={(sIdx) => openDrawer(trip.id, "stages", sIdx)}
+                      />
+                    </div>
+
+                    <div className="flex xl:flex-col items-end justify-between gap-0.5 text-right text-[12px]">
+                      <div className="font-extrabold text-[#1E1E1E] tabular-nums">
+                        {fin.price.toLocaleString()} {fin.cur}
+                      </div>
+                      <div className={`font-bold tabular-nums ${fin.net < 0 ? "text-red-700" : "text-emerald-700"}`}>
+                        +{fin.net.toLocaleString()} {fin.cur}
+                      </div>
+                      {fin.debt > 0.5 && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                          Borc {fin.debt.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 ) : (
-                  /* WIDE (GENİŞ) CARD — EXACT ROAD TRACK SPIRIT + PERFECTED MULTIMODAL BRANCHING */
+                  /* WIDE CARD — Clean 3-Layer Unified Design: Header -> Horizontal Journey Ribbon -> Unified 9-Stage Spine */
                   <>
-                    {/* Top Row: ID, Badges, Route, Financials */}
+                    {/* Layer 1: Clean Card Header */}
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setExpandedTripId(isExpanded ? null : trip.id)}
-                            className="px-2.5 py-0.5 rounded-[8px] bg-[#1E1E1E] text-[#DDF32C] font-mono text-[13px] font-extrabold cursor-pointer hover:brightness-110"
+                            className="px-2.5 py-0.5 rounded-[8px] bg-[#1E1E1E] text-[#DDF32C] font-mono text-[13px] font-extrabold cursor-pointer"
                           >
                             {trip.id}
                           </button>
-
+                          <span className="text-[15px] font-extrabold text-[#1E1E1E]">{trip.client || "—"}</span>
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                               isClosed
@@ -984,20 +1068,6 @@ export function UpdateMultimodalTripsView({
                           >
                             {getTripStageLabel(trip)} ({done}/9)
                           </span>
-
-                          {isMultimodal ? (
-                            <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900 border border-sky-200 text-[11px] font-bold inline-flex items-center gap-1">
-                              <Repeat className="w-3 h-3" /> {legs.length - 1} nəqliyyat dəyişimi · {legs.length} etap
-                            </span>
-                          ) : (
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 ${TRANSPORT_MODE_META[legs[0].mode].badgeCls}`}
-                            >
-                              <ModeIcon mode={legs[0].mode} className="w-3 h-3" />
-                              Birbaşa · {TRANSPORT_MODE_META[legs[0].mode].short}
-                            </span>
-                          )}
-
                           {trip.tirNo && (
                             <span className="px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[#333333] text-[10.5px] font-mono font-bold">
                               TIR: {trip.tirNo}
@@ -1005,24 +1075,19 @@ export function UpdateMultimodalTripsView({
                           )}
                         </div>
 
-                        <div className="text-[15.5px] font-extrabold text-[#1E1E1E]">
-                          {trip.client || "—"} <span className="text-[#94A3B8] font-normal mx-1">·</span> {trip.from} → {trip.to}
-                        </div>
-
                         <div className="text-[12px] text-[#555555] flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                          <span>{trip.cargo?.name || "Yük"}</span>
+                          <span className="font-semibold text-[#1E1E1E]">{trip.cargo?.name || "Yük"}</span>
                           {trip.cargo?.kg ? <span>· {(Number(trip.cargo.kg) / 1000).toFixed(1)} t</span> : null}
                           {trip.cargo?.m3 ? <span>· {trip.cargo.m3} m³</span> : null}
-                          {!isMultimodal && (
-                            <span className="font-semibold text-[#1E1E1E]">
-                              · {legs[0].vehicle} {legs[0].driver ? `(${legs[0].driver})` : ""}
+                          {trip.mgr && <span className="text-[#64748B]">· Menecer: {trip.mgr}</span>}
+                          {isMultimodal && (
+                            <span className="text-[#0284C7] font-semibold">
+                              · {legs.map((l) => TRANSPORT_MODE_META[l.mode].short).join(" → ")}
                             </span>
                           )}
-                          {trip.mgr && <span className="text-[#64748B]">· Menecer: {trip.mgr}</span>}
                         </div>
                       </div>
 
-                      {/* Financials & Quick Controls */}
                       <div className="flex flex-wrap items-center gap-4">
                         <div className="flex items-center gap-4 text-right text-[12.5px]">
                           <div>
@@ -1051,83 +1116,36 @@ export function UpdateMultimodalTripsView({
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1.5">
-                          {!isMultimodal && !isClosed && (
-                            <button
-                              type="button"
-                              onClick={() => openDrawer(trip.id, "legs")}
-                              className="px-2.5 py-1.5 rounded-[9px] bg-[#F4F5FA] hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[#1E1E1E] text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                              title="Yolda TIR dəyiş, qatara/gəmiyə/bərəyə yüklə"
-                            >
-                              <Repeat className="w-3.5 h-3.5" /> Nəqliyyat Dəyiş
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setExpandedTripId(isExpanded ? null : trip.id)}
-                            className="px-2.5 py-1.5 rounded-[9px] border border-[#E2E5EE] bg-white hover:bg-[#F4F5FA] text-[#1E1E1E] text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <span>{isExpanded ? "Bağla" : "İdarə et"}</span>
-                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedTripId(isExpanded ? null : trip.id)}
+                          className="px-3 py-1.5 rounded-[9px] border border-[#E2E5EE] bg-white hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[#1E1E1E] text-[11.5px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <span>{isExpanded ? "Bağla" : "İdarə et"}</span>
+                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        </button>
                       </div>
                     </div>
 
-                    {/* TRACK AREA: Direct (1 straight 9-node bar) vs Multimodal (Shared 1-4 -> Branching Legs Rail -> Shared 7-9) */}
-                    {!isMultimodal ? (
-                      <div className="pt-2.5 border-t border-[#ECECF2] overflow-x-auto">
-                        <StageTrackBar
-                          trip={trip}
-                          selectedStageIdx={isExpanded ? focusedStageIdx : null}
-                          onSelectStage={(sIdx) => openDrawer(trip.id, "stages", sIdx)}
-                        />
-                      </div>
-                    ) : (
-                      <div className="pt-2.5 border-t border-[#ECECF2] space-y-2.5">
-                        {/* 1. Shared Pre-Transit Stages (1..4) */}
-                        <div className="space-y-1">
-                          <div className="text-[11px] font-bold text-[#64748B]">
-                            Ortaq hazırlıq mərhələləri (1–4 · müqavilə, qiymət, sənədlər):
-                          </div>
-                          <div className="max-w-[560px] overflow-x-auto">
-                            <StageTrackBar
-                              trip={trip}
-                              indices={[0, 1, 2, 3]}
-                              compact
-                              selectedStageIdx={isExpanded ? focusedStageIdx : null}
-                              onSelectStage={(sIdx) => openDrawer(trip.id, "stages", sIdx)}
-                            />
-                          </div>
-                        </div>
+                    {/* Layer 2: Unified Horizontal Journey Ribbon (Direct OR 1, 2, 3+ Vehicle Changes!) */}
+                    <HorizontalJourneyRibbon
+                      trip={trip}
+                      legs={legs}
+                      isClosed={isClosed}
+                      saving={saving}
+                      onQuickAdvanceLeg={(lg) => setLegStatus(trip.id, lg.id, NEXT_LEG_STATUS[lg.status])}
+                      onOpenLegsTab={() => openDrawer(trip.id, "legs")}
+                    />
 
-                        {/* 2. Unlimited Multimodal Transport Legs Rail (TIR -> Qatar -> Gəmi -> Bərə -> Hava...) */}
-                        <MultimodalLegsRail
-                          trip={trip}
-                          legs={legs}
-                          isClosed={isClosed}
-                          saving={saving}
-                          onSetLegStatus={(legId, nextSt) => setLegStatus(trip.id, legId, nextSt)}
-                          onOpenTransferForm={() => openDrawer(trip.id, "legs")}
-                        />
-
-                        {/* 3. Shared Final Closure Stages (7..9) */}
-                        <div className="space-y-1">
-                          <div className="text-[11px] font-bold text-[#64748B]">
-                            Yekun çatdırılma &amp; maliyyə bağlanışı (7–9 · son ünvanda boşaltma, ödəniş):
-                          </div>
-                          <div className="max-w-[440px] overflow-x-auto">
-                            <StageTrackBar
-                              trip={trip}
-                              indices={[6, 7, 8]}
-                              compact
-                              selectedStageIdx={isExpanded ? focusedStageIdx : null}
-                              onSelectStage={(sIdx) => openDrawer(trip.id, "stages", sIdx)}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                    {/* Layer 3: Unified Full-Width 9-Stage Progress Spine (Consistent on ALL cards!) */}
+                    <div className="pt-2 border-t border-[#ECECF2] overflow-x-auto">
+                      <StageTrackBar
+                        trip={trip}
+                        legs={legs}
+                        selectedStageIdx={isExpanded ? focusedStageIdx : null}
+                        onSelectStage={(sIdx) => openDrawer(trip.id, "stages", sIdx)}
+                      />
+                    </div>
                   </>
                 )}
 
@@ -1225,7 +1243,7 @@ export function UpdateMultimodalTripsView({
                               key={lg.id}
                               className="p-3 rounded-[10px] border border-[#E2E5EE] bg-white flex flex-wrap items-center justify-between gap-2 text-[12px]"
                             >
-                              <div className="flex flex-wrap items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
                                 <span
                                   className={`px-2 py-0.5 rounded font-bold inline-flex items-center gap-1 ${TRANSPORT_MODE_META[lg.mode].badgeCls}`}
                                 >
@@ -1241,18 +1259,44 @@ export function UpdateMultimodalTripsView({
                                 <span className="text-[#64748B]">
                                   {[lg.driver, lg.carrier].filter(Boolean).join(" · ")}
                                 </span>
+                                {lg.transferHub && i < legs.length - 1 && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[10.5px] font-semibold">
+                                    🔄 {lg.transferHub}
+                                    {lg.transferReason ? ` · ${lg.transferReason}` : ""}
+                                  </span>
+                                )}
                               </div>
-                              <div className="flex items-center gap-2">
-                                <LegMiniProgress
-                                  status={lg.status}
-                                  disabled={saving}
-                                  onSetStatus={(st) => setLegStatus(trip.id, lg.id, st)}
-                                />
+
+                              <div className="flex items-center gap-1.5">
+                                {(
+                                  [
+                                    ["planned", "Plan"],
+                                    ["loaded", "Yükləndi"],
+                                    ["in_transit", "Yolda"],
+                                    ["completed", "Təhvil ✓"],
+                                  ] as const
+                                ).map(([sk, slbl]) => (
+                                  <button
+                                    key={sk}
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => setLegStatus(trip.id, lg.id, sk)}
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                                      lg.status === sk
+                                        ? sk === "completed"
+                                          ? "bg-emerald-600 border-emerald-600 text-white"
+                                          : "bg-[#1E1E1E] border-[#1E1E1E] text-[#DDF32C]"
+                                        : "bg-white border-[#D8DCE6] text-[#64748B] hover:border-[#1E1E1E]"
+                                    }`}
+                                  >
+                                    {slbl}
+                                  </button>
+                                ))}
                                 {legs.length > 1 && (
                                   <button
                                     type="button"
                                     onClick={() => removeLeg(trip, lg.id)}
-                                    className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                                    className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer ml-1"
                                     title="Etapı sil"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1263,22 +1307,20 @@ export function UpdateMultimodalTripsView({
                           ))}
                         </div>
 
-                        {/* Add New Transfer / Next Leg Form */}
                         <form
                           onSubmit={(e) => handleAddTransferLeg(e, trip)}
                           className="p-4 rounded-[12px] bg-[#F6F7FB] border border-[#DDE1EE] space-y-3 text-[12px]"
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="font-extrabold text-[13.5px] text-[#1E1E1E] inline-flex items-center gap-1.5">
                               <Repeat className="w-4 h-4 text-[#0284C7]" />
-                              <span>+ Yeni Nəqliyyat Dəyişimi / Etap Əlavə Et (Limitsiz)</span>
+                              <span>+ Yeni Nəqliyyat Dəyişimi / Etap Əlavə Et</span>
                             </div>
                             <span className="text-[11px] text-[#64748B]">
-                              Əvvəlki etap ({legs[legs.length - 1]?.vehicle}) ötürmə məntəqəsində bağlanıb yeni nəqliyyata ötürüləcək
+                              Son etap ({legs[legs.length - 1]?.vehicle}) ötürmə məntəqəsində bağlanıb yeni nəqliyyata ötürüləcək
                             </span>
                           </div>
 
-                          {/* Mode selector pills */}
                           <div className="flex flex-wrap gap-1.5">
                             {(Object.keys(TRANSPORT_MODE_META) as TransportMode[]).map((mk) => (
                               <button
@@ -1419,7 +1461,10 @@ export function UpdateMultimodalTripsView({
                           {(trip.exp || []).length > 0 && (
                             <div className="space-y-1 max-h-[160px] overflow-y-auto">
                               {(trip.exp || []).map((ex: any) => (
-                                <div key={ex.id} className="px-2.5 py-1.5 rounded bg-white border border-[#E4E7F0] flex items-center justify-between gap-2">
+                                <div
+                                  key={ex.id}
+                                  className="px-2.5 py-1.5 rounded bg-white border border-[#E4E7F0] flex items-center justify-between gap-2"
+                                >
                                   <span className="truncate">
                                     <b>{ex.cat}</b> {ex.note ? `· ${ex.note}` : ""}
                                   </span>
@@ -1473,9 +1518,16 @@ export function UpdateMultimodalTripsView({
                           {(trip.pay || []).length > 0 && (
                             <div className="space-y-1 max-h-[160px] overflow-y-auto">
                               {(trip.pay || []).map((py: any) => (
-                                <div key={py.id} className="px-2.5 py-1.5 rounded bg-white border border-[#E4E7F0] flex items-center justify-between gap-2">
-                                  <span>{py.date || "—"} · {py.note || "Ödəniş"}</span>
-                                  <span className="font-bold text-emerald-700">+{py.amt} {py.cur || fin.cur}</span>
+                                <div
+                                  key={py.id}
+                                  className="px-2.5 py-1.5 rounded bg-white border border-[#E4E7F0] flex items-center justify-between gap-2"
+                                >
+                                  <span>
+                                    {py.date || "—"} · {py.note || "Ödəniş"}
+                                  </span>
+                                  <span className="font-bold text-emerald-700">
+                                    +{py.amt} {py.cur || fin.cur}
+                                  </span>
                                 </div>
                               ))}
                             </div>
@@ -1506,7 +1558,10 @@ export function UpdateMultimodalTripsView({
                         ) : (
                           <div className="space-y-1.5">
                             {(trip.ev || []).map((ev: any, idx: number) => (
-                              <div key={idx} className="p-2.5 rounded-[9px] bg-[#F8F9FC] border border-[#E4E7F0] flex items-center justify-between gap-2">
+                              <div
+                                key={idx}
+                                className="p-2.5 rounded-[9px] bg-[#F8F9FC] border border-[#E4E7F0] flex items-center justify-between gap-2"
+                              >
                                 <div>
                                   <span className="font-bold text-[#1E1E1E]">{ev.type}</span> ·{" "}
                                   <span className="inline-flex items-center gap-0.5 font-semibold">
@@ -1522,7 +1577,10 @@ export function UpdateMultimodalTripsView({
                           </div>
                         )}
 
-                        <form onSubmit={(e) => addTripEvent(e, trip)} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-[10px] bg-[#F6F7FB]">
+                        <form
+                          onSubmit={(e) => addTripEvent(e, trip)}
+                          className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-[10px] bg-[#F6F7FB]"
+                        >
                           <select value={evType} onChange={(e) => setEvType(e.target.value)} className="uyol-input px-2.5 py-1.5 bg-white">
                             <option value="Sərhəd keçidi">Sərhəd keçidi</option>
                             <option value="Nəqliyyat dəyişimi">Nəqliyyat dəyişimi</option>
