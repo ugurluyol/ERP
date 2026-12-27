@@ -21,6 +21,7 @@ export interface TransportLeg {
   id: string;
   seq: number;
   mode: TransportMode;
+  color: string;
   from: string;
   to: string;
   vehicle: string;
@@ -32,6 +33,60 @@ export interface TransportLeg {
   transferHub?: string;
   transferReason?: string;
   note?: string;
+}
+
+export const LEG_COLOR_PALETTE: Array<{ hex: string; name: string }> = [
+  { hex: "#DDF32C", name: "UYOL Lime" },
+  { hex: "#0284C7", name: "Göy" },
+  { hex: "#7C3AED", name: "Bənövşəyi" },
+  { hex: "#EA580C", name: "Narıncı" },
+  { hex: "#0D9488", name: "Firuzəyi" },
+  { hex: "#DB2777", name: "Çəhrayı" },
+  { hex: "#059669", name: "Yaşıl" },
+  { hex: "#DC2626", name: "Qırmızı" },
+];
+
+export const MODE_TRANSIT_LABEL: Record<TransportMode, string> = {
+  avto: "Yolda",
+  demiryol: "Qatarda",
+  deniz: "Dənizdə",
+  bere: "Bərədə",
+  hava: "Uçuşda",
+};
+
+export function pickNextLegColor(usedColors: string[]): string {
+  const used = new Set(usedColors.map((c) => String(c || "").toUpperCase()));
+  for (const item of LEG_COLOR_PALETTE) {
+    if (!used.has(item.hex.toUpperCase())) return item.hex;
+  }
+  return LEG_COLOR_PALETTE[usedColors.length % LEG_COLOR_PALETTE.length].hex;
+}
+
+export function getContrastText(hex?: string): string {
+  const clean = String(hex || "#DDF32C").replace("#", "");
+  if (clean.length !== 6) return "#1E1E1E";
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return lum > 165 ? "#1E1E1E" : "#FFFFFF";
+}
+
+export function syncTripTlFromLegs(rawTl: any[], legs: TransportLeg[]): any[] {
+  const tl =
+    Array.isArray(rawTl) && rawTl.length === 9
+      ? rawTl.map((x: any) => ({ ...x }))
+      : UPDATE_STAGES.map((s) => ({ name: s.name, done: false, date: "", at: "" }));
+  if (!legs.length) return tl;
+  const nowDate = new Date().toISOString().slice(0, 10);
+  const anyLoaded = legs.some((l) => l.status !== "planned");
+  const anyTransit = legs.some((l) => l.status === "in_transit" || l.status === "completed");
+  const allCompleted = legs.every((l) => l.status === "completed");
+
+  tl[4] = { ...tl[4], done: anyLoaded, date: anyLoaded ? tl[4]?.date || legs[0]?.startDate || nowDate : "" };
+  tl[5] = { ...tl[5], done: allCompleted || (anyTransit && legs[legs.length - 1].status === "completed"), date: anyTransit ? tl[5]?.date || nowDate : "" };
+  tl[6] = { ...tl[6], done: allCompleted, date: allCompleted ? tl[6]?.date || legs[legs.length - 1]?.endDate || nowDate : "" };
+  return tl;
 }
 
 export const TRANSPORT_MODE_META: Record<
@@ -103,6 +158,10 @@ export function getTripLegs(trip: any): TransportLeg[] {
       id: String(lg.id || `leg-${trip?.id || "t"}-${i + 1}`),
       seq: i + 1,
       mode: (["avto", "demiryol", "deniz", "bere", "hava"].includes(lg.mode) ? lg.mode : "avto") as TransportMode,
+      color:
+        typeof lg.color === "string" && /^#[0-9A-Fa-f]{6}$/.test(lg.color)
+          ? lg.color
+          : LEG_COLOR_PALETTE[i % LEG_COLOR_PALETTE.length].hex,
       from: String(lg.from || trip?.from || "—"),
       to: String(lg.to || trip?.to || "—"),
       vehicle: String(lg.vehicle || "—"),
@@ -128,6 +187,7 @@ export function getTripLegs(trip: any): TransportLeg[] {
       id: `leg-${trip?.id || "t"}-1`,
       seq: 1,
       mode,
+      color: LEG_COLOR_PALETTE[0].hex,
       from: String(trip?.from || "—"),
       to: String(trip?.to || "—"),
       vehicle: [v0.truck, v0.trailer].filter(Boolean).join(" / ") || "Təyin edilməyib",

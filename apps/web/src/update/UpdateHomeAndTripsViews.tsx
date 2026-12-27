@@ -20,12 +20,15 @@ import {
   Truck,
 } from "lucide-react";
 import {
+  LEG_COLOR_PALETTE,
   TRANSPORT_MODE_META,
   UPDATE_STAGES,
+  getContrastText,
   getTripDoneCount,
   getTripFinancials,
   getTripLegs,
   getTripStageLabel,
+  pickNextLegColor,
   type TransportMode,
   useUpdateRoadState,
 } from "./useUpdateRoadState";
@@ -417,6 +420,7 @@ export function UpdateNewTripWizardView({
   const [planLegs, setPlanLegs] = useState<
     Array<{
       mode: TransportMode;
+      color: string;
       from: string;
       to: string;
       vehicle: string;
@@ -428,6 +432,7 @@ export function UpdateNewTripWizardView({
   >([
     {
       mode: "avto",
+      color: LEG_COLOR_PALETTE[0].hex,
       from: "",
       to: "",
       vehicle: "",
@@ -467,6 +472,7 @@ export function UpdateNewTripWizardView({
         id: `leg-${code}-${idx + 1}`,
         seq: idx + 1,
         mode: idx === 0 ? lg.mode || mode : lg.mode,
+        color: lg.color || LEG_COLOR_PALETTE[idx % LEG_COLOR_PALETTE.length].hex,
         from: segFrom,
         to: segTo,
         vehicle: lg.vehicle.trim() || "Təyin edilməyib",
@@ -697,6 +703,7 @@ export function UpdateNewTripWizardView({
                   ...p,
                   {
                     mode: "avto",
+                    color: pickNextLegColor(p.map((x) => x.color)),
                     from: p[p.length - 1]?.transferHub || "",
                     to: to,
                     vehicle: "",
@@ -714,20 +721,55 @@ export function UpdateNewTripWizardView({
           </div>
 
           {planLegs.map((lg, idx) => (
-            <div key={idx} className="p-3.5 rounded-[11px] bg-[#F6F7FB] border border-[#E4E6EE] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[11px] font-extrabold">
+            <div
+              key={idx}
+              className="p-3.5 rounded-[11px] bg-[#F6F7FB] border border-[#E4E6EE] space-y-2.5"
+              style={{ borderLeftWidth: 5, borderLeftColor: lg.color }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  className="px-2 py-0.5 rounded text-[11px] font-extrabold"
+                  style={{ backgroundColor: lg.color, color: getContrastText(lg.color) }}
+                >
                   Etap {idx + 1} · {TRANSPORT_MODE_META[lg.mode].label}
                 </span>
-                {planLegs.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setPlanLegs((p) => p.filter((_, i) => i !== idx))}
-                    className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {LEG_COLOR_PALETTE.map((c) => {
+                    const active = lg.color.toUpperCase() === c.hex.toUpperCase();
+                    return (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        title={c.name}
+                        onClick={() =>
+                          setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, color: c.hex } : x)))
+                        }
+                        className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
+                          active ? "scale-110 border-[#1E1E1E]" : "border-white shadow-xs hover:scale-110"
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    );
+                  })}
+                  <input
+                    type="color"
+                    value={lg.color}
+                    title="Xüsusi rəng seç"
+                    onChange={(e) =>
+                      setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, color: e.target.value } : x)))
+                    }
+                    className="w-6 h-6 rounded cursor-pointer border border-[#CBD5E1] bg-white p-0.5"
+                  />
+                  {planLegs.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setPlanLegs((p) => p.filter((_, i) => i !== idx))}
+                      className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer ml-1"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">

@@ -406,7 +406,7 @@ def build_update_test_state() -> dict:
             "veh": [{"truck": "99-UY-101", "trailer": "99-ZP-401", "driver": "Rəşad Məmmədov", "carrier": "UYOL Parkı"}],
             "legs": [
                 {
-                    "id": "leg-501-1", "seq": 1, "mode": "avto",
+                    "id": "leg-501-1", "seq": 1, "mode": "avto", "color": "#DDF32C",
                     "from": "Ələt (AZ)", "to": "Moskva (RU)",
                     "vehicle": "99-UY-101 / 99-ZP-401", "driver": "Rəşad Məmmədov", "carrier": "UYOL Parkı",
                     "status": "in_transit", "startDate": d_off(-4), "endDate": d_off(2),
@@ -431,7 +431,7 @@ def build_update_test_state() -> dict:
             "veh": [{"truck": "77-UY-205", "trailer": "77-ZP-502", "driver": "Elvin Quliyev", "carrier": "UYOL Parkı"}],
             "legs": [
                 {
-                    "id": "leg-502-1", "seq": 1, "mode": "avto",
+                    "id": "leg-502-1", "seq": 1, "mode": "avto", "color": "#DDF32C",
                     "from": "Bakı (AZ)", "to": "İstanbul (TR)",
                     "vehicle": "77-UY-205 / 77-ZP-502", "driver": "Elvin Quliyev", "carrier": "UYOL Parkı",
                     "status": "loaded", "startDate": d_off(-2), "endDate": d_off(3),
@@ -453,7 +453,7 @@ def build_update_test_state() -> dict:
             "veh": [{"truck": "77-UY-508", "trailer": "77-ZP-508", "driver": "Fərid Məmmədli", "carrier": "UYOL Parkı"}],
             "legs": [
                 {
-                    "id": "leg-503-1", "seq": 1, "mode": "avto",
+                    "id": "leg-503-1", "seq": 1, "mode": "avto", "color": "#DDF32C",
                     "from": "İstanbul (TR)", "to": "Bakı (AZ)",
                     "vehicle": "77-UY-508 / 77-ZP-508 (Ref)", "driver": "Fərid Məmmədli", "carrier": "UYOL Parkı",
                     "status": "completed", "startDate": d_off(-9), "endDate": d_off(-2),
@@ -481,7 +481,7 @@ def build_update_test_state() -> dict:
             ],
             "legs": [
                 {
-                    "id": "leg-504-1", "seq": 1, "mode": "avto",
+                    "id": "leg-504-1", "seq": 1, "mode": "avto", "color": "#DDF32C",
                     "from": "Bakı (AZ)", "to": "Sarp Gömrük Terminalı (GE/TR)",
                     "vehicle": "99-UY-101 / 99-ZP-401", "driver": "Rəşad Məmmədov", "carrier": "UYOL Parkı",
                     "status": "completed", "startDate": d_off(-5), "endDate": d_off(-2),
@@ -489,7 +489,7 @@ def build_update_test_state() -> dict:
                     "note": "Sarp terminalında təhlükəsiz ötürüldü",
                 },
                 {
-                    "id": "leg-504-2", "seq": 2, "mode": "avto",
+                    "id": "leg-504-2", "seq": 2, "mode": "avto", "color": "#0284C7",
                     "from": "Sarp Gömrük Terminalı (TR)", "to": "Ankara (TR)",
                     "vehicle": "34-TR-812 / 34-DT-812", "driver": "Murat Kaya", "carrier": "Anadolu Trans",
                     "status": "in_transit", "startDate": d_off(-2), "endDate": d_off(1),
@@ -520,7 +520,7 @@ def build_update_test_state() -> dict:
             ],
             "legs": [
                 {
-                    "id": "leg-505-1", "seq": 1, "mode": "deniz",
+                    "id": "leg-505-1", "seq": 1, "mode": "deniz", "color": "#0284C7",
                     "from": "Şanxay Limanı (CN)", "to": "Poti Limanı (GE)",
                     "vehicle": "MSC Isabella · Konteyner MSKU-904122", "driver": "Maersk Line", "carrier": "Maersk Line",
                     "status": "completed", "startDate": d_off(-21), "endDate": d_off(-4),
@@ -528,7 +528,7 @@ def build_update_test_state() -> dict:
                     "note": "Konteyner Poti limanında boşaldıldı və gömrük tranziti açıldı",
                 },
                 {
-                    "id": "leg-505-2", "seq": 2, "mode": "demiryol",
+                    "id": "leg-505-2", "seq": 2, "mode": "demiryol", "color": "#7C3AED",
                     "from": "Poti Stansiyası (GE)", "to": "Bakı-Keşlə Terminalı (AZ)",
                     "vehicle": "ADY Vaqon #62019487", "driver": "ADY Express Blok Qatarı", "carrier": "ADY Express",
                     "status": "in_transit", "startDate": d_off(-3), "endDate": d_off(1),
@@ -536,7 +536,7 @@ def build_update_test_state() -> dict:
                     "note": "Tbilisi → Böyük Kəsik sərhəd stansiyasında yoxlamadadır",
                 },
                 {
-                    "id": "leg-505-3", "seq": 3, "mode": "avto",
+                    "id": "leg-505-3", "seq": 3, "mode": "avto", "color": "#DDF32C",
                     "from": "Bakı-Keşlə Terminalı (AZ)", "to": "Gəncə Sənaye Parkı (AZ)",
                     "vehicle": "90-UY-445 / 90-ZP-445", "driver": "Teymur Vəliyev", "carrier": "UYOL Parkı",
                     "status": "planned", "startDate": d_off(1), "endDate": d_off(2),
@@ -570,7 +570,7 @@ def build_update_test_state() -> dict:
             ],
             "legs": [
                 {
-                    "id": "leg-506-1", "seq": 1, "mode": "hava",
+                    "id": "leg-506-1", "seq": 1, "mode": "hava", "color": "#7C3AED",
                     "from": "Frankfurt FRA (DE)", "to": "Bakı GYD Kargo (AZ)",
                     "vehicle": "LH-8412 · AWB 020-8841209", "driver": "Lufthansa Cargo", "carrier": "Lufthansa Cargo",
                     "status": "completed", "startDate": d_off(-6), "endDate": d_off(-5),
@@ -578,7 +578,7 @@ def build_update_test_state() -> dict:
                     "note": "Təyyarə vaxtında endi, tranzit gömrüyü bitdi",
                 },
                 {
-                    "id": "leg-506-2", "seq": 2, "mode": "avto",
+                    "id": "leg-506-2", "seq": 2, "mode": "avto", "color": "#EA580C",
                     "from": "Bakı GYD (AZ)", "to": "Ələt Beynəlxalq Limanı (AZ)",
                     "vehicle": "90-UY-701 / 90-ZP-701", "driver": "Kamran Həsənov", "carrier": "UYOL Parkı",
                     "status": "completed", "startDate": d_off(-5), "endDate": d_off(-4),
@@ -586,7 +586,7 @@ def build_update_test_state() -> dict:
                     "note": "Limana çatdırıldı və bərəyə yerləşdirildi",
                 },
                 {
-                    "id": "leg-506-3", "seq": 3, "mode": "bere",
+                    "id": "leg-506-3", "seq": 3, "mode": "bere", "color": "#0D9488",
                     "from": "Ələt Limanı (AZ)", "to": "Aktau Limanı (KZ)",
                     "vehicle": "Bərə «Merkuri-2» (Ro-Ro)", "driver": "ASCO Ekipajı", "carrier": "ASCO Ro-Ro Bərə",
                     "status": "in_transit", "startDate": d_off(-3), "endDate": d_off(0),
@@ -594,7 +594,7 @@ def build_update_test_state() -> dict:
                     "note": "Xəzər dənizində · Aktau limanına yanaşır",
                 },
                 {
-                    "id": "leg-506-4", "seq": 4, "mode": "avto",
+                    "id": "leg-506-4", "seq": 4, "mode": "avto", "color": "#DB2777",
                     "from": "Aktau (KZ)", "to": "Almatı (KZ)",
                     "vehicle": "KZ-412-AA / KZ-TR-88", "driver": "Serik Nurlybek", "carrier": "KazTrans Partner",
                     "status": "planned", "startDate": d_off(1), "endDate": d_off(4),
@@ -624,7 +624,7 @@ def build_update_test_state() -> dict:
             "veh": [{"truck": "77-UY-205", "trailer": "77-ZP-502", "driver": "Elvin Quliyev", "carrier": "UYOL Parkı"}],
             "legs": [
                 {
-                    "id": "leg-507-1", "seq": 1, "mode": "avto",
+                    "id": "leg-507-1", "seq": 1, "mode": "avto", "color": "#DDF32C",
                     "from": "Bakı (AZ)", "to": "Tbilisi (GE)",
                     "vehicle": "77-UY-205 / 77-ZP-502", "driver": "Elvin Quliyev", "carrier": "UYOL Parkı",
                     "status": "planned", "startDate": d_off(2), "endDate": d_off(4),
@@ -649,7 +649,7 @@ def build_update_test_state() -> dict:
             ],
             "legs": [
                 {
-                    "id": "leg-508-1", "seq": 1, "mode": "demiryol",
+                    "id": "leg-508-1", "seq": 1, "mode": "demiryol", "color": "#7C3AED",
                     "from": "Çerepovets (RU)", "to": "Yevlax D/Y Stansiyası (AZ)",
                     "vehicle": "RJD/ADY Vaqon #54109822", "driver": "ADY Express", "carrier": "ADY Express",
                     "status": "completed", "startDate": d_off(-25), "endDate": d_off(-14),
@@ -657,7 +657,7 @@ def build_update_test_state() -> dict:
                     "note": "Vaqon Yevlaxda boşaldıldı",
                 },
                 {
-                    "id": "leg-508-2", "seq": 2, "mode": "avto",
+                    "id": "leg-508-2", "seq": 2, "mode": "avto", "color": "#059669",
                     "from": "Yevlax D/Y Terminalı (AZ)", "to": "Ağdam Sənaye Zonası (AZ)",
                     "vehicle": "90-UY-445 / 90-ZP-445", "driver": "Teymur Vəliyev", "carrier": "UYOL Parkı",
                     "status": "completed", "startDate": d_off(-14), "endDate": d_off(-13),
