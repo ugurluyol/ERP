@@ -55,6 +55,9 @@
 	handle_path /svc/studio/* {
 		reverse_proxy studio-service:8015
 	}
+	handle_path /svc/update/* {
+		reverse_proxy update-service:8016
+	}
 
 	# Next.js Frontend (default)
 	handle {
@@ -71,6 +74,9 @@
 	}
 	handle_path /svc/studio/* {
 		reverse_proxy studio-service:8015
+	}
+	handle_path /svc/update/* {
+		reverse_proxy update-service:8016
 	}
 
 	handle {

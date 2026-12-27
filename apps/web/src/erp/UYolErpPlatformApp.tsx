@@ -153,6 +153,21 @@ import { TrackingAdminWorkspace } from "@/tracking/TrackingAdminWorkspace";
 import { ModulStudiyasiWorkspace } from "@/studio/ModulStudiyasiWorkspace";
 import { DynamicCustomModulePage } from "@/studio/DynamicCustomModulePage";
 import {
+  UpdateHomeView,
+  UpdateNewTripWizardView,
+  UpdateTripsManagerView,
+} from "@/update/UpdateHomeAndTripsViews";
+import {
+  UpdateFleetDriversView,
+  UpdateRefsView,
+  UpdateTirPermitsView,
+} from "@/update/UpdateFleetTirRefsViews";
+import {
+  UpdateConsolidationView,
+  UpdateExpensesRatesView,
+  UpdateWmsView,
+} from "@/update/UpdateOpsWmsExpensesViews";
+import {
   getStudioIcon,
   getStudioNavGroupInfo,
   type StudioModuleItem,
@@ -248,6 +263,16 @@ const PAGE_EMBEDDED_TABLES: Record<string, string[]> = {
   // Telegram & Tracking
   "work:telegram_drivers_chat": ["telegram_drivers"],
   "work:customer_tracking": ["tracking_cargos"],
+  // Update (16-update — Yeni Logistika UI · Tam 2-Hissəli Standart)
+  "work:upd_home": ["upd_trips", "upd_fleet", "upd_tir"],
+  "work:upd_new": ["upd_trips"],
+  "work:upd_trips": ["upd_trips", "upd_expenses"],
+  "work:upd_tir": ["upd_tir", "upd_permits"],
+  "work:upd_fleet": ["upd_fleet"],
+  "work:upd_refs": ["upd_routes"],
+  "work:upd_consolidation": ["upd_trips", "upd_wms"],
+  "work:upd_wms": ["upd_wms"],
+  "work:upd_expenses": ["upd_expenses", "upd_routes"],
 };
 
 /** Reverse lookup: redirects any `{ area: "tables", tab: "<id>" }` link straight to the host page's Cədvəl tab! */
@@ -575,6 +600,89 @@ const TASK_PAGES: TaskPageDef[] = [
     ],
     icon: Blocks,
   },
+
+  // Update Servisi (16-update — Logistika sisteminin yeni 2-hissəli UYOL ERP UI versiyası)
+  {
+    id: "upd_home",
+    label: "Əməliyyat Ana Səhifəsi",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.home.view"],
+    icon: Compass,
+  },
+  {
+    id: "upd_new",
+    label: "Yeni Reys Açmaq",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.trip.create"],
+    icon: PlusCircle,
+  },
+  {
+    id: "upd_trips",
+    label: "Reysləri İdarə Etmək",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.trip.manage", "logistics.trip.view_readonly"],
+    icon: Route,
+  },
+  {
+    id: "upd_tir",
+    label: "TIR Carnet & DOZVOL",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.tir.manage"],
+    icon: BookOpen,
+  },
+  {
+    id: "upd_fleet",
+    label: "Avtopark & Sürücülər",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.fleet.manage"],
+    icon: Truck,
+  },
+  {
+    id: "upd_refs",
+    label: "Logistika Soraqçaları",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.refs.manage"],
+    icon: Settings2,
+  },
+  {
+    id: "upd_consolidation",
+    label: "Yük Birləşdirmə & Dispetçer",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.consolidation.manage", "logistics.dispatch.manage", "logistics.home.view"],
+    icon: Layers,
+  },
+  {
+    id: "upd_wms",
+    label: "Anbar (WMS)",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.wms.receive", "logistics.wms.dispatch"],
+    icon: Warehouse,
+  },
+  {
+    id: "upd_expenses",
+    label: "Tariflər & Əlavə Xərclər",
+    group: "update",
+    groupLabel: "Update",
+    service: "update",
+    anyPermissions: ["logistics.expenses.manage", "logistics.rates.manage"],
+    icon: Receipt,
+  },
 ];
 
 export default function UYolErpPlatformApp() {
@@ -750,6 +858,8 @@ export default function UYolErpPlatformApp() {
       svcId === "documents" ||
       allowedServices.includes(svcId) ||
       (svcId === "logistics" && allowedServices.includes("road")) ||
+      (svcId === "update" &&
+        (allowedServices.includes("logistics") || allowedServices.includes("road"))) ||
       (svcId === "tracking" &&
         (allowedServices.includes("logistics") || allowedServices.includes("road")) &&
         serviceLicenses?.tracking?.enabled !== false &&
@@ -1023,6 +1133,7 @@ export default function UYolErpPlatformApp() {
       telegram_chat: "#38BDF8",
       tracking: "#22D3EE",
       custom: "#38BDF8",
+      update: "#22D3EE",
     };
 
     const items: Array<{
@@ -1812,6 +1923,45 @@ export default function UYolErpPlatformApp() {
             onNotify={notify}
           />
         );
+      case "upd_home":
+        return (
+          <UpdateHomeView
+            onOpenSection={(tabId) => openTaskPage(tabId)}
+            onNotify={notify}
+          />
+        );
+      case "upd_new":
+        return (
+          <UpdateNewTripWizardView
+            onCreatedGoTrips={() => openTaskPage("upd_trips")}
+            onNotify={notify}
+          />
+        );
+      case "upd_trips":
+        return (
+          <UpdateTripsManagerView
+            onOpenNewTrip={() => openTaskPage("upd_new")}
+            onNotify={notify}
+          />
+        );
+      case "upd_tir":
+        return <UpdateTirPermitsView onNotify={notify} />;
+      case "upd_fleet":
+        return <UpdateFleetDriversView onNotify={notify} />;
+      case "upd_refs":
+        return <UpdateRefsView onNotify={notify} />;
+      case "upd_consolidation":
+        return <UpdateConsolidationView onNotify={notify} />;
+      case "upd_wms":
+        return <UpdateWmsView onNotify={notify} />;
+      case "upd_expenses":
+        return (
+          <UpdateExpensesRatesView
+            currencies={currencies}
+            baseCurrency={baseCurrency}
+            onNotify={notify}
+          />
+        );
       default:
         return null;
     }
@@ -2469,7 +2619,18 @@ export default function UYolErpPlatformApp() {
               <PageOperationsTablesSplit
                 pageKey={`work:${activeTaskDef.id}`}
                 pageLabel={activeTaskDef.label}
-                defaultOpsTab={activeTaskDef.id === "customer_tracking" ? "overview" : "tasks"}
+                defaultOpsTab={
+                  activeTaskDef.id === "customer_tracking" ||
+                  activeTaskDef.id === "upd_home" ||
+                  activeTaskDef.id === "upd_new" ||
+                  activeTaskDef.id === "upd_fleet" ||
+                  activeTaskDef.id === "upd_refs" ||
+                  activeTaskDef.id === "upd_consolidation" ||
+                  activeTaskDef.id === "upd_wms" ||
+                  activeTaskDef.id === "upd_expenses"
+                    ? "overview"
+                    : "tasks"
+                }
                 tableIds={PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`]}
                 interactiveTableRenderers={getInteractiveTableRenderers(`work:${activeTaskDef.id}`)}
                 canViewOperations={hasAnyPerm(activeTaskDef.anyPermissions)}

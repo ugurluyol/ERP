@@ -436,6 +436,31 @@ services:
       postgres:
         condition: service_healthy
 
+  # Servis 16: Update — Yeni UYOL UI-lı Logistika Kopyası (:8016)
+  update-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/ugurluyol/erp}-update:${UPDATE_IMAGE_TAG:-${IMAGE_TAG:?IMAGE_TAG or UPDATE_IMAGE_TAG must be set}}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE_DIR: 16-update
+        SERVICE_PORT: 8016
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-uyol}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}@postgres:5432/uyol_update
+      CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}"]'
+      ADMIN_SERVICE_URL: http://admin-service:8000
+      HR_SERVICE_URL: http://hr-service:8004
+      CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
+      CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
+      INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
+    volumes:
+      - update_storage:/app/service/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Frontend: Next.js 15 Standalone Web Platform (:3000)
   # NOTE: NEXT_PUBLIC_* env vars are baked into the JS bundle at Docker BUILD time.
   # Changing APP_HOST requires rebuilding the web image (CI rebuild or `deploy.sh --build deploy web`).
@@ -498,3 +523,4 @@ volumes:
   telegram_storage:
   tracking_storage:
   studio_storage:
+  update_storage:

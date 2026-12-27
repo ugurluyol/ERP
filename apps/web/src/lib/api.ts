@@ -18,6 +18,7 @@ export const DOCUMENTS_API_BASE = process.env.NEXT_PUBLIC_DOCUMENTS_API_URL || (
 export const TELEGRAM_API_BASE = process.env.NEXT_PUBLIC_TELEGRAM_API_URL || (USE_GATEWAY ? "/svc/telegram" : "http://127.0.0.1:8013");
 export const TRACKING_API_BASE = process.env.NEXT_PUBLIC_TRACKING_API_URL || (USE_GATEWAY ? "/svc/tracking" : "http://127.0.0.1:8014");
 export const STUDIO_API_BASE = process.env.NEXT_PUBLIC_STUDIO_API_URL || (USE_GATEWAY ? "/svc/studio" : "http://127.0.0.1:8015");
+export const UPDATE_API_BASE = process.env.NEXT_PUBLIC_UPDATE_API_URL || (USE_GATEWAY ? "/svc/update" : "http://127.0.0.1:8016");
 
 export const AUTH_TOKEN_KEY = "uyol_auth_token";
 
@@ -58,6 +59,9 @@ function resolveApiUrl(path: string): string {
   if (path.startsWith("/api/v1/telegram")) return `${TELEGRAM_API_BASE}${path}`;
   if (path.startsWith("/api/v1/tracking")) return `${TRACKING_API_BASE}${path}`;
   if (path.startsWith("/api/v1/studio")) return `${STUDIO_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/update/")) {
+    return `${UPDATE_API_BASE}/api/v1/${path.slice("/api/v1/update/".length)}`;
+  }
   return `${API_BASE}${path}`;
 }
 

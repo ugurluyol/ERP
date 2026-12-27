@@ -33,6 +33,7 @@ DATABASES=(
   "uyol_telegram"
   "uyol_tracking"
   "uyol_studio"
+  "uyol_update"
 )
 
 if [[ -t 1 ]]; then

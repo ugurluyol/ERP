@@ -758,6 +758,123 @@ function buildSystemTasksForTable(
           actions: [],
         });
       }
+    } else if (tableId === "upd_trips") {
+      const stageStr = String(r.stage || "1. Sifariş");
+      if (!stageStr.startsWith("9.")) {
+        tasks.push({
+          id: `upd-trip-${r.id}`,
+          tableId,
+          tableLabel,
+          category: "Aktiv Reyslər (Mərhələ İrəlilətmə)",
+          priority: stageStr.startsWith("1.") || stageStr.startsWith("8.") ? "high" : "normal",
+          title: `${r.id} · ${r.client || "Müştəri"}`,
+          subtitle: `${r.route || "—"} · Maşın: ${r.truck || "—"} · Sürücü: ${r.driver || "—"}`,
+          statusLabel: stageStr,
+          statusTone: stageStr.startsWith("8.") ? "amber" : "blue",
+          meta: [
+            { label: "Qiymət", value: `${r.price ?? 0} ${r.currency || "USD"}` },
+            { label: "Xalis mənfəət", value: `${r.net_profit ?? 0} ${r.currency || "USD"}` },
+            { label: "Yükləmə", value: String(r.load_date || "—") },
+          ],
+          record: r,
+          actions: [
+            {
+              id: "advance_stage",
+              label: "Növbəti Mərhələyə Keçir ✓",
+              variant: "primary",
+              run: async () => {
+                const res = await apiFetch<any>("/api/v1/update/road/state");
+                const st = res?.state || {};
+                const trips = Array.isArray(st.trips) ? st.trips : [];
+                const nextTrips = trips.map((t: any) => {
+                  if (String(t.id) !== String(r.id)) return t;
+                  const tl = Array.isArray(t.tl) ? [...t.tl] : [];
+                  const idx = tl.findIndex((x: any) => !x?.done);
+                  if (idx >= 0) {
+                    tl[idx] = { ...tl[idx], done: true, date: new Date().toISOString().slice(0, 10) };
+                  }
+                  return { ...t, tl };
+                });
+                await apiFetch("/api/v1/update/road/state", {
+                  method: "PUT",
+                  body: JSON.stringify({ state: { ...st, trips: nextTrips } }),
+                });
+                return `${r.id} reysi növbəti mərhələyə keçirildi ✓`;
+              },
+            },
+          ],
+        });
+      }
+    } else if (tableId === "upd_tir") {
+      if (r.status === "Reysdə" || r.status === "Sürücüdə") {
+        tasks.push({
+          id: `upd-tir-${r.number || r.id}`,
+          tableId,
+          tableLabel,
+          category: "Dövriyyədəki TIR Carnet-lər",
+          priority: "high",
+          title: `TIR ${r.number} · ${r.driver || "Sürücü"}`,
+          subtitle: `Reys: ${r.trip_id || "—"} · Maşın: ${r.truck || "—"} · Etibarlılıq: ${r.valid_until || "—"}`,
+          statusLabel: String(r.status),
+          statusTone: "amber",
+          meta: [{ label: "Vərəqlər", value: String(r.sheets || "—") }],
+          record: r,
+          actions: [
+            {
+              id: "tir_tehvil",
+              label: "ABADA-ya Təhvil Verildi ✓",
+              variant: "primary",
+              run: async () => {
+                const res = await apiFetch<any>("/api/v1/update/road/state");
+                const st = res?.state || {};
+                const tirs = (Array.isArray(st.tirs) ? st.tirs : []).map((x: any) =>
+                  x.no === r.number ? { ...x, status: "tehvil" } : x
+                );
+                await apiFetch("/api/v1/update/road/state", {
+                  method: "PUT",
+                  body: JSON.stringify({ state: { ...st, tirs } }),
+                });
+                return `TIR ${r.number} ABADA-ya təhvil verildi ✓`;
+              },
+            },
+          ],
+        });
+      }
+    } else if (tableId === "upd_permits") {
+      if (r.status === "Reysdə") {
+        tasks.push({
+          id: `upd-prm-${r.id}`,
+          tableId,
+          tableLabel,
+          category: "Aktiv DOZVOL Blankları",
+          priority: "normal",
+          title: `${r.country_code} · ${r.permit_no} (${r.permit_type})`,
+          subtitle: `Reys: ${r.trip_code || "—"} · Maşın: ${r.truck_plate || "—"}`,
+          statusLabel: String(r.status),
+          statusTone: "blue",
+          meta: [{ label: "Etibarlıdır", value: String(r.valid_until || "—") }],
+          record: r,
+          actions: [
+            {
+              id: "prm_used",
+              label: "İstifadə Olundu ✓",
+              variant: "primary",
+              run: async () => {
+                const res = await apiFetch<any>("/api/v1/update/road/state");
+                const st = res?.state || {};
+                const permits = (Array.isArray(st.permits) ? st.permits : []).map((x: any) =>
+                  x.id === r.id || x.no === r.permit_no ? { ...x, status: "istifadə" } : x
+                );
+                await apiFetch("/api/v1/update/road/state", {
+                  method: "PUT",
+                  body: JSON.stringify({ state: { ...st, permits } }),
+                });
+                return `DOZVOL ${r.permit_no} «İstifadə olunub» edildi ✓`;
+              },
+            },
+          ],
+        });
+      }
     }
   }
 

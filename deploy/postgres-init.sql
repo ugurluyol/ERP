@@ -13,3 +13,4 @@ CREATE DATABASE uyol_documents;
 CREATE DATABASE uyol_telegram;
 CREATE DATABASE uyol_tracking;
 CREATE DATABASE uyol_studio;
+CREATE DATABASE uyol_update;
