@@ -29,6 +29,7 @@ PERMISSION_CATEGORIES: list[dict[str, str]] = [
     {"id": "documents", "label": "UYOL Drive (Sənədlər & Fayllar)"},
     {"id": "telegram", "label": "Telegram Sürücü Çatı"},
     {"id": "tracking", "label": "Müştəri Yük İzləmə (track.uyol.app)"},
+    {"id": "studio", "label": "Modul Studiyası (Özəl Bölmə Qurucusu)"},
 ]
 
 # ============================================================================
@@ -180,6 +181,10 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "tables.columns.delete", "category": "tables", "service": "admin", "label": "Əlavə olunmuş sütunu silmək (DB)", "description": "Sonradan əlavə edilmiş xüsusi cədvəl sütunlarını və bağlı inputları silmək"},
     {"key": "tables.columns.bind_inputs", "category": "tables", "service": "admin", "label": "Yeni sütunun input yerini (formunu) seçmək", "description": "Əlavə olunan sütun üçün məlumatın hansı tapşırıq formlarında daxil ediləcəyini seçmək"},
     {"key": "tables.columns.edit_placement", "category": "tables", "service": "admin", "label": "Xüsusi sütun parametrlərini və input yerlərini dəyişmək", "description": "Mövcud xüsusi sütunun adını, məcburiliyini və bağlı formlarını yeniləmək"},
+    {"key": "tables.custom.create", "category": "tables", "service": "admin", "label": "Səhifədə yeni özəl cədvəl yaratmaq", "description": "Mövcud səhifələrin Əməliyyat hissəsində sıfırdan və ya Excel faylından yeni cədvəl yaratmaq"},
+    {"key": "tables.custom.import", "category": "tables", "service": "admin", "label": "Excel / CSV ilə cədvələ məlumat idxal etmək", "description": "Mövcud və ya özəl cədvəllərə Excel (.xlsx) və ya CSV faylından kütləvi məlumat yükləmək"},
+    {"key": "tables.custom.delete", "category": "tables", "service": "admin", "label": "Yaradılmış özəl cədvəli silmək", "description": "Əlavə olunmuş özəl cədvəli və onun daxilindəki sətirləri silmək"},
+    {"key": "tables.export", "category": "tables", "service": "email", "label": "Cədvəlləri ixrac etmək (Excel, CSV, PDF, Word, JSON)", "description": "İcazəli səhifələrdəki cədvəl məlumatlarını Excel, CSV, PDF, Word və JSON formatında yükləmək"},
 
     # --- 12. UYOL DRIVE — SƏNƏDLƏR & FAYLLAR (10) ---
     {"key": "documents.vault.view", "category": "documents", "service": "documents", "label": "Sənədləri görmək (UYOL Drive siyahısı)", "description": "UYOL Drive qovluqlarını və fayl siyahısını görmək"},
@@ -206,6 +211,13 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "tracking.cargos.manage", "category": "tracking", "service": "tracking", "label": "Yeni yük izləmə kodu yaratmaq / Road-dan gətirmək", "description": "Müştərilər üçün izləmə linki yaratmaq, Road reyslərindən sinxronlamaq və silmək"},
     {"key": "tracking.events.update", "category": "tracking", "service": "tracking", "label": "Yükün statusunu, yerini və ETA-nı yeniləmək", "description": "Müştərinin gördüyü 5 mərhələli statusu, cari yeri və təxmini çatma vaxtını yeniləmək"},
     {"key": "tracking.settings.manage", "category": "tracking", "service": "tracking", "label": "İzləmə saytındakı şirkət əlaqə kartını dəyişmək", "description": "Müştəri səhifəsində görünən WhatsApp, telefon və e-poçt məlumatlarını tənzimləmək"},
+
+    # --- 15. MODUL STUDİYASI (NO-CODE ERP BUILDER) (5) ---
+    {"key": "studio.modules.view", "category": "studio", "service": "studio", "label": "Modul Studiyasına baxmaq", "description": "Şirkətin yaratdığı özəl ERP bölmələrini və şablonlarını görmək"},
+    {"key": "studio.modules.create", "category": "studio", "service": "studio", "label": "Yeni özəl ERP bölməsi yaratmaq", "description": "5 mərhələli sihirbazla yeni bölmə, cədvəl(lər), Excel idxalı, iş tapşırığı və qrafik yaratmaq"},
+    {"key": "studio.modules.edit", "category": "studio", "service": "studio", "label": "Özəl bölməni redaktə etmək", "description": "Yaradılmış bölmənin adını, ikonunu, cədvəllərini, status axınını və qrafiklərini dəyişmək"},
+    {"key": "studio.modules.permissions", "category": "studio", "service": "studio", "label": "Özəl bölmənin rol icazələrini idarə etmək", "description": "Hansı rolların yaradılan bölməni görəcəyini və redaktə edəcəyini təyin etmək (Sahibkar & Admin məcburidir)"},
+    {"key": "studio.modules.delete", "category": "studio", "service": "studio", "label": "Özəl bölməni silmək", "description": "Modul Studiyasında yaradılmış özəl bölməni silmək"},
 ]
 
 ALL_PERMISSION_KEYS: list[str] = [p["key"] for p in PERMISSIONS_CATALOG]
@@ -242,6 +254,8 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "tables.clients.view",
         "tables.deals.view",
         "tables.contracts.view",
+        "tables.export",
+        "tables.custom.import",
     ],
     "dispatcher": [
         "logistics.home.view",
@@ -297,6 +311,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "tables.trips.view",
         "tables.expenses.view",
         "tables.clients.view",
+        "tables.export",
     ],
     "hr_manager": [
         *_keys_by_category("hr"),
@@ -308,6 +323,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "analytics.dashboard.view",
         "tables.employees.view",
         "tables.payroll.view",
+        "tables.export",
     ],
     "legal_broker": [
         *_keys_by_category("legal"),

@@ -56,6 +56,7 @@ APP_SERVICES=(
   "documents-service"
   "telegram-service"
   "tracking-service"
+  "studio-service"
   "web"
 )
 
@@ -75,7 +76,7 @@ Services (short or full names):
   finance (finance-service), hr (hr-service), crm (crm-service),
   legal (legal-service), analytics (analytics-service), email (email-service),
   webpage (webpage-service), documents (documents-service),
-  telegram (telegram-service), tracking (tracking-service), web, caddy, all
+  telegram (telegram-service), tracking (tracking-service), studio (studio-service), web, caddy, all
 
 Options:
   --dry-run      Print every action without changing containers, DB, or release history
@@ -110,6 +111,7 @@ normalize_service() {
     documents|documents-service) printf 'documents-service' ;;
     telegram|telegram-service)   printf 'telegram-service' ;;
     tracking|tracking-service)   printf 'tracking-service' ;;
+    studio|studio-service)       printf 'studio-service' ;;
     web)                         printf 'web' ;;
     caddy)                       printf 'caddy' ;;
     all)                         printf 'all' ;;
@@ -137,6 +139,7 @@ service_tag_var() {
     documents-service) printf 'DOCUMENTS_IMAGE_TAG' ;;
     telegram-service)  printf 'TELEGRAM_IMAGE_TAG' ;;
     tracking-service)  printf 'TRACKING_IMAGE_TAG' ;;
+    studio-service)    printf 'STUDIO_IMAGE_TAG' ;;
     web)               printf 'WEB_IMAGE_TAG' ;;
     *)                 printf '' ;;
   esac
@@ -157,6 +160,7 @@ service_image_suffix() {
     documents-service) printf 'documents' ;;
     telegram-service)  printf 'telegram' ;;
     tracking-service)  printf 'tracking' ;;
+    studio-service)    printf 'studio' ;;
     web)               printf 'web' ;;
     *)                 printf '' ;;
   esac
@@ -178,6 +182,7 @@ service_ci_paths() {
     documents-service) printf 'services/12-documents shared deploy/Dockerfile.service' ;;
     telegram-service)  printf 'services/13-telegram shared deploy/Dockerfile.service' ;;
     tracking-service)  printf 'services/14-tracking shared deploy/Dockerfile.service' ;;
+    studio-service)    printf 'services/15-studio shared deploy/Dockerfile.service' ;;
     web)               printf 'apps/web deploy/Dockerfile.web' ;;
     *)                 printf '' ;;
   esac

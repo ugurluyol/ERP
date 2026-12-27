@@ -243,6 +243,22 @@ ERP_SERVICES_MANIFEST: list[dict[str, Any]] = [
         "mandatoryFor": [],
         "status": "active",
     },
+    {
+        "id": "studio",
+        "code": "15-studio",
+        "order": 15,
+        "port": 8015,
+        "name": "Modul Studiyası (No-Code ERP Builder)",
+        "shortName": "Modul Studiyası",
+        "category": "İdarəetmə & Təhlükəsizlik",
+        "description": "Kod yazmadan şirkətin öz ehtiyacına uyğun yeni ERP bölmələri, cədvəllər (sıfırdan və ya Excel yükləyərək), iş tapşırıqları, qrafiklər və rol icazələri yaratmaq üçün 5 mərhələli studiya.",
+        "defaultDurationMonths": 1,
+        "licensable": True,
+        "sellable": True,
+        "ownerOnly": False,
+        "mandatoryFor": [],
+        "status": "active",
+    },
 ]
 
 LICENSED_ERP_SERVICES: list[str] = [s["id"] for s in ERP_SERVICES_MANIFEST]
@@ -347,6 +363,10 @@ SERVICE_SECTIONS_CATALOG: dict[str, list[dict[str, str]]] = {
         {"id": "builder", "label": "Dizayn Studiyası"},
         {"id": "ai_import", "label": "Şəkil / Figma → Sayt"},
         {"id": "leads", "label": "Gələn Müraciətlər"},
+    ],
+    "studio": [
+        {"id": "modules", "label": "Özəl Bölmələr & Sihirbaz"},
+        {"id": "templates", "label": "Hazır Şablonlar"},
     ],
 }
 

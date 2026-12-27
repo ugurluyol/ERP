@@ -17,6 +17,7 @@ export const WEBPAGE_API_BASE = process.env.NEXT_PUBLIC_WEBPAGE_API_URL || (USE_
 export const DOCUMENTS_API_BASE = process.env.NEXT_PUBLIC_DOCUMENTS_API_URL || (USE_GATEWAY ? "/svc/documents" : "http://127.0.0.1:8012");
 export const TELEGRAM_API_BASE = process.env.NEXT_PUBLIC_TELEGRAM_API_URL || (USE_GATEWAY ? "/svc/telegram" : "http://127.0.0.1:8013");
 export const TRACKING_API_BASE = process.env.NEXT_PUBLIC_TRACKING_API_URL || (USE_GATEWAY ? "/svc/tracking" : "http://127.0.0.1:8014");
+export const STUDIO_API_BASE = process.env.NEXT_PUBLIC_STUDIO_API_URL || (USE_GATEWAY ? "/svc/studio" : "http://127.0.0.1:8015");
 
 export const AUTH_TOKEN_KEY = "uyol_auth_token";
 
@@ -56,6 +57,7 @@ function resolveApiUrl(path: string): string {
   if (path.startsWith("/api/v1/documents")) return `${DOCUMENTS_API_BASE}${path}`;
   if (path.startsWith("/api/v1/telegram")) return `${TELEGRAM_API_BASE}${path}`;
   if (path.startsWith("/api/v1/tracking")) return `${TRACKING_API_BASE}${path}`;
+  if (path.startsWith("/api/v1/studio")) return `${STUDIO_API_BASE}${path}`;
   return `${API_BASE}${path}`;
 }
 
@@ -143,6 +145,31 @@ export async function financeFetch<T = any>(
 
 export function downloadApiFile(path: string) {
   window.open(resolveApiUrl(path), "_blank");
+}
+
+export async function apiFetchBlob(path: string, init?: RequestInit): Promise<Blob> {
+  const url = resolveApiUrl(path);
+  const token = getAuthToken();
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers || {}),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      msg = errJson.detail?.message || errJson.detail?.detail || errJson.detail || msg;
+    } catch {
+      // ignore
+    }
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  return res.blob();
 }
 
 /** Fire-and-forget authenticated client-side audit tracker (table views, page views, exports). */

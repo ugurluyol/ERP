@@ -84,6 +84,10 @@ jobs:
               - 'services/14-tracking/**'
               - 'shared/**'
               - 'deploy/Dockerfile.service'
+            studio:
+              - 'services/15-studio/**'
+              - 'shared/**'
+              - 'deploy/Dockerfile.service'
             web:
               - 'apps/web/**'
               - 'deploy/Dockerfile.web'
@@ -106,6 +110,7 @@ jobs:
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.documents }}" == "true" ]] && SERVICES+=('{"name":"documents","dir":"12-documents","port":"8012"}')
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.telegram }}" == "true" ]] && SERVICES+=('{"name":"telegram","dir":"13-telegram","port":"8013"}')
           [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.tracking }}" == "true" ]] && SERVICES+=('{"name":"tracking","dir":"14-tracking","port":"8014"}')
+          [[ "$FORCE_ALL" == "true" || "${{ steps.filter.outputs.studio }}" == "true" ]] && SERVICES+=('{"name":"studio","dir":"15-studio","port":"8015"}')
 
           if [ ${#SERVICES[@]} -eq 0 ]; then
             echo "matrix=[]" >> "$GITHUB_OUTPUT"

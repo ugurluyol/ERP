@@ -36,6 +36,7 @@ SERVICE_CODE_MAP: dict[str, str] = {
     "documents": "12-documents",
     "telegram": "13-telegram",
     "tracking": "14-tracking",
+    "studio": "15-studio",
 }
 
 SENSITIVE_KEY_FRAGMENTS = (
@@ -201,6 +202,10 @@ def _describe_entity(service_id: str, path: str) -> tuple[str, bool]:
         ("/api/v1/documents", "Sənədlər Bazası (File Vault)", True),
         ("/api/v1/telegram", "Telegram Sürücü Çatı", False),
         ("/api/v1/tracking", "Müştəri Yük İzləmə (track.uyol.app)", True),
+        ("/api/v1/studio/modules", "Modul Studiyası (Özəl Bölmələr)", True),
+        ("/api/v1/studio/page-tables", "Özəl Cədvəllər & Excel İdxal", True),
+        ("/api/v1/studio/export", "Çoxformatlı Məlumat İxracı", True),
+        ("/api/v1/studio", "Modul Studiyası", True),
         ("/api/v1/admin/global-roles", "Qlobal Rollar (Əsas Admin Panel)", True),
         ("/api/v1/admin/landing", "Landing Müraciətləri & Statistika", True),
         ("/api/v1/admin/balance", "Biznes Balansı", False),

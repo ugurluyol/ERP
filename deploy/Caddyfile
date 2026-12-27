@@ -52,6 +52,9 @@
 	handle_path /svc/tracking/* {
 		reverse_proxy tracking-service:8014
 	}
+	handle_path /svc/studio/* {
+		reverse_proxy studio-service:8015
+	}
 
 	# Next.js Frontend (default)
 	handle {
@@ -65,6 +68,9 @@
 
 	handle_path /svc/tracking/* {
 		reverse_proxy tracking-service:8014
+	}
+	handle_path /svc/studio/* {
+		reverse_proxy studio-service:8015
 	}
 
 	handle {

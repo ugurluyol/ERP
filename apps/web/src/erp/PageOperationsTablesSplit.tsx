@@ -1,29 +1,41 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  BarChart3,
   CheckCircle2,
-  Database,
+  ClipboardCheck,
+  Download,
+  FileSpreadsheet,
   Layers,
   SlidersHorizontal,
   Table2,
-  Wrench,
 } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 import { READ_ONLY_TABLES, ReadOnlyTablesWorkspace } from "./ReadOnlyTablesWorkspace";
-import { UniversalTableFilterWrapper } from "@/components/data-grid/UniversalTableFilters";
+import {
+  OperationsTaskBoard,
+  type CustomStudioTableSummary,
+  type StudioStatusOption,
+} from "./OperationsTaskBoard";
+import { OperationsStatsCharts } from "./OperationsStatsCharts";
+import { OperationsTablesAndExcelTab } from "./OperationsTablesAndExcelTab";
+import { OperationsExportCenter } from "./OperationsExportCenter";
+import { CustomStudioTableView } from "./CustomStudioTableView";
 
 export type PageSectionMode = "operations" | "tables";
+export type OperationsSubTab = "tasks" | "overview" | "tables_excel" | "export";
 
 export interface PageSplitContextValue {
   /** Whether the current component is mounted inside a 2-part split page */
   isSplitPage: boolean;
-  /** Currently active section: "operations" (no data tables) or "tables" (data tables only) */
+  /** Currently active section: "operations" (4-tab work hub) or "tables" (unified data table) */
   mode: PageSectionMode;
   /** Switch directly to the Tables section (optionally focusing a specific sub-table ID) */
   openTables: (tableId?: string) => void;
   /** Switch directly back to the Operations section */
-  openOperations: () => void;
+  openOperations: (subTab?: OperationsSubTab) => void;
 }
 
 const PageSplitContext = createContext<PageSplitContextValue>({
@@ -72,7 +84,7 @@ export function SplitTableRedirectCard({
           </div>
           <p className="text-[12px] text-[#475569] mt-0.5">
             {description ||
-              "Cədvəl siyahısı, axtarış, sətir əməliyyatları və sütun idarəetməsi «Cədvəl(lər) hissəsi» bölməsində yerləşir."}
+              "Vahid cədvəl siyahısı, sütun filtrləri, detal/redaktə pop-up-ları və DB sütun idarəetməsi «Cədvəl(lər) hissəsi» bölməsində yerləşir."}
           </p>
         </div>
       </div>
@@ -98,9 +110,13 @@ export interface SplitRequestedView {
 export interface PageOperationsTablesSplitProps {
   /** Unique identifier of the host page (resets mode to operations when switching pages) */
   pageKey: string;
-  /** Main Operations UI (forms, KPIs, Kanban, actions, carousel — ZERO listing tables) */
+  /** Optional custom Studio Module ID (when rendered by DynamicCustomModulePage) */
+  studioModuleId?: string;
+  /** Optional workflow status options for custom studio modules */
+  customStatusOptions?: StudioStatusOption[];
+  /** Main Operations UI (forms, KPIs, Kanban, actions — rendered inside Tab 2: Ümumi & Statistika) */
   operationsContent: React.ReactNode;
-  /** Optional interactive table renderer per tableId (rendered inside Cədvəllər hissəsi with full row actions) */
+  /** Kept optional for backward compatibility — unified table now supersedes separate interactive views */
   interactiveTableRenderers?: Record<string, () => React.ReactNode>;
   /** Whether the user can access the Operations section (default true) */
   canViewOperations?: boolean;
@@ -118,18 +134,31 @@ export interface PageOperationsTablesSplitProps {
   canDeleteColumns: boolean;
   canBindColumnInputs: boolean;
   canEditColumnPlacement: boolean;
+  canCreateCustomTable?: boolean;
+  canImportExcel?: boolean;
+  canDeleteCustomTable?: boolean;
+  canExportTables?: boolean;
+  canOpenStudio?: boolean;
+  onOpenStudio?: () => void;
   financeRole?: string;
 }
 
 /**
  * Full-width 2-part page layout:
- *  - Mode 1: [Əməliyyat hissəsi] — operations, creation forms, KPIs, wizards, Kanban, chat (no raw data tables)
- *  - Mode 2: [Cədvəl(lər) hissəsi] — 1 table per sub-section (with interactive row actions + DB/CSV/Drive links)
+ *  - Mode 1: [Əməliyyat hissəsi] — 4-Tab Operations Hub:
+ *      1) İş Tapşırıqları (DEFAULT OPEN — categorized action cards, NOT a table)
+ *      2) Ümumi & Statistika (KPIs + forms/tools + live Recharts graphs)
+ *      3) Cədvəllər & Excel İdxal (tables list + create new table from scratch/Excel + bulk import)
+ *      4) Məlumat İxracı (Export) (Excel .xlsx, CSV, PDF, Word .doc, JSON)
+ *  - Mode 2: [Cədvəl(lər) hissəsi] — Single Unified Table per sub-section:
+ *      (Built-in + Custom tables, +Yeni Sütun, Sənədlər Link, Search, Per-Column Filters,
+ *       Click-to-Sort, Colored Status Badges, Row Click -> Details Pop-up, Row Redaktə et -> Update Pop-up)
  */
 export function PageOperationsTablesSplit({
   pageKey,
+  studioModuleId,
+  customStatusOptions = [],
   operationsContent,
-  interactiveTableRenderers,
   canViewOperations = true,
   tableIds,
   canViewTable,
@@ -141,9 +170,15 @@ export function PageOperationsTablesSplit({
   canDeleteColumns,
   canBindColumnInputs,
   canEditColumnPlacement,
+  canCreateCustomTable = true,
+  canImportExcel = true,
+  canDeleteCustomTable = true,
+  canExportTables = true,
+  canOpenStudio = false,
+  onOpenStudio,
   financeRole = "finance_admin",
 }: PageOperationsTablesSplitProps) {
-  const allowedTables = useMemo(
+  const allowedBuiltInTables = useMemo(
     () =>
       tableIds
         .filter((tid) => canViewTable(tid))
@@ -152,22 +187,56 @@ export function PageOperationsTablesSplit({
     [tableIds, canViewTable]
   );
 
-  const [mode, setMode] = useState<PageSectionMode>(
-    canViewOperations ? "operations" : "tables"
-  );
-  const [activeTableId, setActiveTableId] = useState<string>(allowedTables[0]?.id || "");
-  /** Within a table sub-section that also has an interactive table renderer, user can toggle between Interactive & DB/CSV view */
-  const [tableViewKind, setTableViewKind] = useState<"interactive" | "database">("interactive");
-  /** Incremented after a row pop-up Edit/Update saves so the interactive table re-fetches fresh data */
-  const [tableRefreshTick, setTableRefreshTick] = useState(0);
+  const [customTables, setCustomTables] = useState<CustomStudioTableSummary[]>([]);
+  const [mode, setMode] = useState<PageSectionMode>(canViewOperations ? "operations" : "tables");
+  // Variant 2 (Confirmed by user): Default open tab in Operations is "İş Tapşırıqları"!
+  const [opsTab, setOpsTab] = useState<OperationsSubTab>("tasks");
+  const [pendingTasksCount, setPendingTasksCount] = useState<number>(0);
+  const [dataRefreshTick, setDataRefreshTick] = useState<number>(0);
 
-  // Reset to Operations when navigating to a different page (unless an explicit table request targets this page)
+  const allTableEntries = useMemo(() => {
+    const sys = allowedBuiltInTables.map((t) => ({
+      id: t.id,
+      label: t.label,
+      kind: "system" as const,
+      sysDef: t,
+      customDef: undefined as CustomStudioTableSummary | undefined,
+    }));
+    const cus = customTables.map((ct) => ({
+      id: `custom:${ct.id}`,
+      label: ct.name,
+      kind: "custom" as const,
+      sysDef: undefined,
+      customDef: ct,
+    }));
+    return [...sys, ...cus];
+  }, [allowedBuiltInTables, customTables]);
+
+  const [activeTableId, setActiveTableId] = useState<string>(allTableEntries[0]?.id || "");
+
+  // Fetch custom tables belonging to this pageKey (from 15-studio)
+  const loadCustomTables = useCallback(async () => {
+    try {
+      const res = await apiFetch<any>(
+        `/api/v1/studio/page-tables?page_key=${encodeURIComponent(pageKey)}`
+      );
+      setCustomTables(res?.tables || []);
+    } catch {
+      setCustomTables([]);
+    }
+  }, [pageKey]);
+
   useEffect(() => {
-    setTableViewKind("interactive");
+    loadCustomTables();
+  }, [loadCustomTables]);
+
+  // Reset when switching pages
+  useEffect(() => {
+    setOpsTab("tasks");
     if (requestedView && requestedView.mode === "tables") {
       const match = requestedView.tableId
-        ? allowedTables.find((t) => t.id === requestedView.tableId)
-        : allowedTables[0];
+        ? allTableEntries.find((t) => t.id === requestedView.tableId)
+        : allTableEntries[0];
       if (match) {
         setMode("tables");
         setActiveTableId(match.id);
@@ -175,19 +244,19 @@ export function PageOperationsTablesSplit({
       }
     }
     setMode(canViewOperations ? "operations" : "tables");
-    setActiveTableId(allowedTables[0]?.id || "");
+    setActiveTableId(allTableEntries[0]?.id || "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageKey]);
 
-  // Handle in-page or cross-page requests to open a specific mode / sub-table
+  // Handle cross-page / external requests
   useEffect(() => {
     if (!requestedView) return;
-    if (requestedView.mode === "tables" && allowedTables.length > 0) {
+    if (requestedView.mode === "tables" && allTableEntries.length > 0) {
       setMode("tables");
-      if (requestedView.tableId && allowedTables.some((t) => t.id === requestedView.tableId)) {
+      if (requestedView.tableId && allTableEntries.some((t) => t.id === requestedView.tableId)) {
         setActiveTableId(requestedView.tableId);
-      } else if (!allowedTables.some((t) => t.id === activeTableId)) {
-        setActiveTableId(allowedTables[0].id);
+      } else if (!allTableEntries.some((t) => t.id === activeTableId)) {
+        setActiveTableId(allTableEntries[0].id);
       }
     } else if (requestedView.mode === "operations" && canViewOperations) {
       setMode("operations");
@@ -195,41 +264,36 @@ export function PageOperationsTablesSplit({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedView?.tick, requestedView?.mode, requestedView?.tableId]);
 
-  // Keep activeTableId valid if permissions change
+  // Keep activeTableId valid
   useEffect(() => {
-    if (allowedTables.length > 0 && !allowedTables.some((t) => t.id === activeTableId)) {
-      setActiveTableId(allowedTables[0].id);
+    if (allTableEntries.length > 0 && !allTableEntries.some((t) => t.id === activeTableId)) {
+      setActiveTableId(allTableEntries[0].id);
     }
-  }, [allowedTables, activeTableId]);
-
-  // Reset sub-view to interactive whenever active sub-table changes
-  useEffect(() => {
-    setTableViewKind("interactive");
-  }, [activeTableId]);
+  }, [allTableEntries, activeTableId]);
 
   const openTables = (tableId?: string) => {
-    if (allowedTables.length === 0) return;
-    if (tableId && allowedTables.some((t) => t.id === tableId)) {
+    if (allTableEntries.length === 0) return;
+    if (tableId && allTableEntries.some((t) => t.id === tableId)) {
       setActiveTableId(tableId);
-    } else if (!allowedTables.some((t) => t.id === activeTableId)) {
-      setActiveTableId(allowedTables[0].id);
+    } else if (!allTableEntries.some((t) => t.id === activeTableId)) {
+      setActiveTableId(allTableEntries[0].id);
     }
     setMode("tables");
   };
 
-  const openOperations = () => {
+  const openOperations = (subTab?: OperationsSubTab) => {
     if (!canViewOperations) return;
+    if (subTab) setOpsTab(subTab);
     setMode("operations");
   };
 
-  // If no tables are available/permitted for this page, just render operations cleanly
-  if (allowedTables.length === 0) {
+  // If neither built-in nor custom tables exist and user cannot create any, render operations directly
+  if (allTableEntries.length === 0 && !canCreateCustomTable) {
     return <>{operationsContent}</>;
   }
 
   const effectiveMode: PageSectionMode = canViewOperations ? mode : "tables";
-  const currentTable = allowedTables.find((t) => t.id === activeTableId) || allowedTables[0];
-  const hasInteractiveRenderer = Boolean(interactiveTableRenderers?.[currentTable.id]);
+  const currentEntry = allTableEntries.find((t) => t.id === activeTableId) || allTableEntries[0];
 
   const splitCtxValue: PageSplitContextValue = {
     isSplitPage: true,
@@ -241,7 +305,7 @@ export function PageOperationsTablesSplit({
   return (
     <PageSplitContext.Provider value={splitCtxValue}>
       <div className="space-y-5">
-        {/* FULL-WIDTH ARCHITECTURAL 2-PART MODE SWITCHER (Distinct from regular tabs/buttons) */}
+        {/* FULL-WIDTH ARCHITECTURAL 2-PART MODE SWITCHER */}
         {canViewOperations && (
           <div
             role="tablist"
@@ -260,7 +324,6 @@ export function PageOperationsTablesSplit({
                   : "bg-white border-[#E2E4EC] text-[#1E1E1E] hover:border-[#1E1E1E]/40 hover:bg-[#FAFAFC]"
               }`}
             >
-              {/* Distinct top-left structural accent stripe */}
               <span
                 className={`absolute left-0 top-0 bottom-0 w-1.5 transition-colors ${
                   effectiveMode === "operations" ? "bg-[#DDF32C]" : "bg-[#E2E4EC] group-hover:bg-[#1E1E1E]/30"
@@ -270,7 +333,7 @@ export function PageOperationsTablesSplit({
                 <div
                   className={`w-12 h-12 rounded-[13px] flex items-center justify-center shrink-0 transition-transform duration-200 ${
                     effectiveMode === "operations"
-                      ? "bg-[#DDF32C] text-[#171717] scale-100"
+                      ? "bg-[#DDF32C] text-[#171717]"
                       : "bg-[#F2F2F7] text-[#333333] group-hover:bg-[#1E1E1E] group-hover:text-[#DDF32C]"
                   }`}
                 >
@@ -281,6 +344,11 @@ export function PageOperationsTablesSplit({
                     <span className="text-[10px] font-bold uppercase tracking-[0.14em] opacity-70">
                       01 · İŞ SAHƏSİ
                     </span>
+                    {pendingTasksCount > 0 && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400 text-[#1E1E1E] text-[10px] font-extrabold">
+                        {pendingTasksCount} tapşırıq
+                      </span>
+                    )}
                     {effectiveMode === "operations" && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DDF32C]/20 text-[#DDF32C] text-[10px] font-bold">
                         <CheckCircle2 className="w-3 h-3" /> Aktiv
@@ -295,7 +363,7 @@ export function PageOperationsTablesSplit({
                       effectiveMode === "operations" ? "text-white/70" : "text-[#555555]"
                     }`}
                   >
-                    Yeni qeyd yaratma, formalar, KPI və operativ idarəetmə
+                    İş tapşırıqları, qrafiklər, Excel idxal &amp; çoxformatlı ixrac
                   </div>
                 </div>
               </div>
@@ -315,14 +383,14 @@ export function PageOperationsTablesSplit({
               type="button"
               role="tab"
               aria-selected={effectiveMode === "tables"}
-              onClick={() => setMode("tables")}
-              className={`group relative w-full text-left rounded-[16px] px-5 py-4 border-2 transition-all duration-200 cursor-pointer overflow-hidden flex items-center justify-between gap-4 ${
+              onClick={() => openTables()}
+              disabled={allTableEntries.length === 0}
+              className={`group relative w-full text-left rounded-[16px] px-5 py-4 border-2 transition-all duration-200 cursor-pointer overflow-hidden flex items-center justify-between gap-4 disabled:opacity-50 ${
                 effectiveMode === "tables"
                   ? "bg-[#0F172A] border-[#38BDF8] text-white shadow-[0_10px_28px_-12px_rgba(15,23,42,0.65)]"
                   : "bg-white border-[#E2E4EC] text-[#1E1E1E] hover:border-[#0284C7]/50 hover:bg-[#F0F9FF]/40"
               }`}
             >
-              {/* Distinct top-left structural accent stripe */}
               <span
                 className={`absolute left-0 top-0 bottom-0 w-1.5 transition-colors ${
                   effectiveMode === "tables" ? "bg-[#38BDF8]" : "bg-[#BAE6FD] group-hover:bg-[#0284C7]"
@@ -332,7 +400,7 @@ export function PageOperationsTablesSplit({
                 <div
                   className={`w-12 h-12 rounded-[13px] flex items-center justify-center shrink-0 transition-transform duration-200 ${
                     effectiveMode === "tables"
-                      ? "bg-[#38BDF8] text-[#0F172A] scale-100"
+                      ? "bg-[#38BDF8] text-[#0F172A]"
                       : "bg-[#E0F2FE] text-[#0284C7] group-hover:bg-[#0284C7] group-hover:text-white"
                   }`}
                 >
@@ -351,7 +419,7 @@ export function PageOperationsTablesSplit({
                       }`}
                     >
                       <Layers className="w-3 h-3" />
-                      {allowedTables.length} {allowedTables.length > 1 ? "cədvəl" : "cədvəl"}
+                      {allTableEntries.length} cədvəl
                     </span>
                     {effectiveMode === "tables" && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-300 text-[10px] font-bold">
@@ -360,16 +428,14 @@ export function PageOperationsTablesSplit({
                     )}
                   </div>
                   <div className="text-[16px] font-extrabold tracking-tight leading-snug mt-0.5">
-                    {allowedTables.length > 1 ? "Cədvəllər hissəsi" : "Cədvəl hissəsi"}
+                    {allTableEntries.length > 1 ? "Cədvəllər hissəsi" : "Cədvəl hissəsi"}
                   </div>
                   <div
                     className={`text-[12px] truncate mt-0.5 ${
                       effectiveMode === "tables" ? "text-slate-300" : "text-[#475569]"
                     }`}
                   >
-                    {allowedTables.length > 1
-                      ? allowedTables.map((t) => t.label.replace(/ Cədvəli$/i, "")).join(" · ")
-                      : `${currentTable.label} · axtarış, sütunlar və CSV`}
+                    Vahid cədvəl · sütun filtrləri, DB sütunları, sənəd linkləri &amp; pop-up redaktə
                   </div>
                 </div>
               </div>
@@ -388,96 +454,198 @@ export function PageOperationsTablesSplit({
 
         {/* ACTIVE SECTION CONTENT */}
         {effectiveMode === "operations" ? (
-          <>{operationsContent}</>
-        ) : (
           <div className="space-y-4">
-            {/* Sub-section bar when page has 2+ tables (strictly 1 table per sub-section!) + Interactive/DB toggle */}
-            {(allowedTables.length > 1 || hasInteractiveRenderer) && (
-              <div className="uyol-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                {allowedTables.length > 1 ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {allowedTables.map((tb, idx) => {
-                      const isAct = tb.id === currentTable.id;
-                      return (
-                        <button
-                          key={tb.id}
-                          type="button"
-                          onClick={() => setActiveTableId(tb.id)}
-                          className={`px-3.5 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-2 transition-all cursor-pointer ${
-                            isAct
-                              ? "bg-[#0F172A] text-[#38BDF8] shadow-xs"
-                              : "bg-[#F2F2F7] text-[#333333] hover:bg-[#E6E6EE]"
-                          }`}
-                        >
-                          <span
-                            className={`w-5 h-5 rounded-md text-[10.5px] font-bold inline-flex items-center justify-center ${
-                              isAct
-                                ? "bg-[#38BDF8] text-[#0F172A]"
-                                : "bg-white text-[#0284C7] border border-[#DCE8F2]"
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <span>{tb.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 text-[13px] font-bold text-[#0F172A]">
-                    <Table2 className="w-4 h-4 text-[#0284C7]" />
-                    <span>{currentTable.label}</span>
-                  </div>
+            {/* 4-TAB TOP NAVIGATION BAR INSIDE ƏMƏLİYYAT HİSSƏSİ */}
+            <div className="uyol-card p-2 flex flex-wrap items-center gap-1.5 bg-[#FCFCFC]">
+              <button
+                type="button"
+                onClick={() => setOpsTab("tasks")}
+                className={`flex-1 min-w-[165px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                  opsTab === "tasks"
+                    ? "bg-[#1E1E1E] text-[#DDF32C] shadow-xs"
+                    : "bg-[#F4F5F9] text-[#333333] hover:bg-[#E8EAF2]"
+                }`}
+              >
+                <ClipboardCheck className="w-4 h-4 shrink-0" />
+                <span>İş Tapşırıqları</span>
+                {pendingTasksCount > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-extrabold ${
+                      opsTab === "tasks" ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-amber-100 text-amber-900"
+                    }`}
+                  >
+                    {pendingTasksCount}
+                  </span>
                 )}
+              </button>
 
-                {hasInteractiveRenderer && (
-                  <div className="inline-flex items-center gap-1 bg-[#F2F2F7] p-1 rounded-[10px] border border-[#E2E4EC]">
-                    <button
-                      type="button"
-                      onClick={() => setTableViewKind("interactive")}
-                      className={`px-3 py-1.5 rounded-[8px] text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                        tableViewKind === "interactive"
-                          ? "bg-[#1E1E1E] text-[#DDF32C]"
-                          : "text-[#444444] hover:text-[#1E1E1E]"
-                      }`}
-                    >
-                      <Wrench className="w-3.5 h-3.5" />
-                      <span>İdarəetmə Cədvəli</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTableViewKind("database")}
-                      className={`px-3 py-1.5 rounded-[8px] text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                        tableViewKind === "database"
-                          ? "bg-[#0F172A] text-[#38BDF8]"
-                          : "text-[#444444] hover:text-[#0F172A]"
-                      }`}
-                    >
-                      <Database className="w-3.5 h-3.5" />
-                      <span>DB · Sütunlar · CSV · Sənədlər</span>
-                    </button>
-                  </div>
+              <button
+                type="button"
+                onClick={() => setOpsTab("overview")}
+                className={`flex-1 min-w-[165px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                  opsTab === "overview"
+                    ? "bg-[#1E1E1E] text-[#DDF32C] shadow-xs"
+                    : "bg-[#F4F5F9] text-[#333333] hover:bg-[#E8EAF2]"
+                }`}
+              >
+                <BarChart3 className="w-4 h-4 shrink-0" />
+                <span>Ümumi &amp; Statistika</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOpsTab("tables_excel")}
+                className={`flex-1 min-w-[175px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                  opsTab === "tables_excel"
+                    ? "bg-[#1E1E1E] text-[#DDF32C] shadow-xs"
+                    : "bg-[#F4F5F9] text-[#333333] hover:bg-[#E8EAF2]"
+                }`}
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span>Cədvəllər &amp; Excel İdxal</span>
+                {customTables.length > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      opsTab === "tables_excel" ? "bg-[#DDF32C] text-[#1E1E1E]" : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    +{customTables.length}
+                  </span>
                 )}
+              </button>
+
+              {canExportTables && (
+                <button
+                  type="button"
+                  onClick={() => setOpsTab("export")}
+                  className={`flex-1 min-w-[165px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    opsTab === "export"
+                      ? "bg-[#1E1E1E] text-[#DDF32C] shadow-xs"
+                      : "bg-[#F4F5F9] text-[#333333] hover:bg-[#E8EAF2]"
+                  }`}
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Məlumat İxracı</span>
+                </button>
+              )}
+            </div>
+
+            {/* TAB 1: İŞ TAPŞIRIQLARI (DEFAULT OPEN) */}
+            {opsTab === "tasks" && (
+              <OperationsTaskBoard
+                tableIds={allowedBuiltInTables.map((t) => t.id)}
+                customTables={customTables}
+                customStatusOptions={customStatusOptions}
+                financeRole={financeRole}
+                onOpenTable={(tid) => openTables(tid)}
+                onNotify={onNotify}
+                onCountChange={setPendingTasksCount}
+                onDataMutated={() => setDataRefreshTick((t) => t + 1)}
+              />
+            )}
+
+            {/* TAB 2: ÜMUMİ & STATİSTİKA (KPIs + FORMS + LIVE RECHARTS) */}
+            {opsTab === "overview" && (
+              <div className="space-y-5">
+                <OperationsStatsCharts
+                  tableIds={allowedBuiltInTables.map((t) => t.id)}
+                  customTables={customTables}
+                  financeRole={financeRole}
+                  refreshTick={dataRefreshTick}
+                />
+                {operationsContent}
               </div>
             )}
 
-            {/* Strictly ONE table rendered at full width — wrapped with universal search, per-column filters, row Details pop-up & row Edit pop-up */}
-            {hasInteractiveRenderer && tableViewKind === "interactive" ? (
-              <UniversalTableFilterWrapper
-                key={`interactive-${currentTable.id}-${tableRefreshTick}`}
-                tableKey={`${pageKey}:${currentTable.id}`}
-                tableId={currentTable.id}
-                tableLabel={currentTable.label}
+            {/* TAB 3: CƏDVƏLLƏR & EXCEL İDXAL */}
+            {opsTab === "tables_excel" && (
+              <OperationsTablesAndExcelTab
+                pageKey={pageKey}
+                moduleId={studioModuleId}
+                systemTableIds={allowedBuiltInTables.map((t) => t.id)}
+                customTables={customTables}
+                canCreateCustomTable={canCreateCustomTable}
+                canImportExcel={canImportExcel}
+                canDeleteCustomTable={canDeleteCustomTable}
+                canOpenStudio={canOpenStudio}
+                onOpenStudio={onOpenStudio}
+                onOpenTable={(tid) => openTables(tid)}
+                onReloadCustomTables={async () => {
+                  await loadCustomTables();
+                  setDataRefreshTick((t) => t + 1);
+                }}
+                onNotify={onNotify}
+              />
+            )}
+
+            {/* TAB 4: MƏLUMAT İXRACI (EXPORT) */}
+            {opsTab === "export" && canExportTables && (
+              <OperationsExportCenter
+                pageKey={pageKey}
+                systemTableIds={allowedBuiltInTables.map((t) => t.id)}
+                customTables={customTables}
                 financeRole={financeRole}
                 onNotify={onNotify}
-                onRecordUpdated={() => setTableRefreshTick((t) => t + 1)}
-              >
-                {interactiveTableRenderers![currentTable.id]()}
-              </UniversalTableFilterWrapper>
-            ) : (
+              />
+            )}
+          </div>
+        ) : (
+          /* MODE 2: UNIFIED SINGLE TABLE PER SUB-SECTION (NO 2-MODE TOGGLE!) */
+          <div className="space-y-4">
+            {allTableEntries.length > 1 && currentEntry && (
+              <div className="uyol-card px-3.5 py-2.5 flex flex-wrap items-center gap-1.5">
+                {allTableEntries.map((tb, idx) => {
+                  const isAct = tb.id === currentEntry.id;
+                  return (
+                    <button
+                      key={tb.id}
+                      type="button"
+                      onClick={() => setActiveTableId(tb.id)}
+                      className={`px-3.5 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-2 transition-all cursor-pointer ${
+                        isAct
+                          ? "bg-[#0F172A] text-[#38BDF8] shadow-xs"
+                          : "bg-[#F2F2F7] text-[#333333] hover:bg-[#E6E6EE]"
+                      }`}
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-md text-[10.5px] font-bold inline-flex items-center justify-center ${
+                          isAct
+                            ? "bg-[#38BDF8] text-[#0F172A]"
+                            : "bg-white text-[#0284C7] border border-[#DCE8F2]"
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span>{tb.label}</span>
+                      {tb.kind === "custom" && (
+                        <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">
+                          Özəl
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {currentEntry?.kind === "custom" && currentEntry.customDef ? (
+              <CustomStudioTableView
+                key={`custom-${currentEntry.customDef.id}-${dataRefreshTick}`}
+                table={currentEntry.customDef}
+                canCreate={canCreateCustomTable}
+                canEdit={true}
+                canDelete={canDeleteCustomTable}
+                onSwitchToOperations={canViewOperations ? () => setMode("operations") : undefined}
+                onNotify={onNotify}
+                onMutated={() => {
+                  loadCustomTables();
+                  setDataRefreshTick((t) => t + 1);
+                }}
+              />
+            ) : currentEntry ? (
               <ReadOnlyTablesWorkspace
-                key={`db-${currentTable.id}`}
-                tableId={currentTable.id}
+                key={`unified-${currentEntry.id}-${dataRefreshTick}`}
+                tableId={currentEntry.id}
                 embedded
                 onSwitchToOperations={canViewOperations ? () => setMode("operations") : undefined}
                 canOpenTaskPage={canOpenTaskPage}
@@ -489,7 +657,7 @@ export function PageOperationsTablesSplit({
                 canEditColumnPlacement={canEditColumnPlacement}
                 financeRole={financeRole}
               />
-            )}
+            ) : null}
           </div>
         )}
       </div>

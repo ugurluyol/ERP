@@ -1679,6 +1679,86 @@ export function ReadOnlyTablesWorkspace({
                               return s;
                             };
                             const display = formatCell(raw);
+                            const isBadgeCol =
+                              c.key === "status" ||
+                              c.key === "stage" ||
+                              c.key === "payment_status" ||
+                              c.key === "esign_status" ||
+                              c.key === "corridor_lane" ||
+                              c.key === "priority" ||
+                              c.key === "aetr_violation";
+                            if (isBadgeCol && display !== "—") {
+                              const dl = display.toLowerCase();
+                              let badgeCls = "bg-slate-100 text-slate-800 border-slate-200";
+                              if (
+                                [
+                                  "active",
+                                  "aktiv",
+                                  "paid",
+                                  "ödənilib",
+                                  "signed",
+                                  "approved",
+                                  "released",
+                                  "won",
+                                  "done",
+                                  "closed",
+                                  "green",
+                                  "posted",
+                                  "converted",
+                                  "accepted",
+                                  "completed",
+                                ].some((k) => dl.includes(k))
+                              ) {
+                                badgeCls = "bg-emerald-50 text-emerald-800 border-emerald-200";
+                              } else if (
+                                [
+                                  "draft",
+                                  "pending",
+                                  "preparing",
+                                  "yellow",
+                                  "probation",
+                                  "invited",
+                                  "new",
+                                  "gözləyir",
+                                  "calculated",
+                                  "medium",
+                                ].some((k) => dl.includes(k))
+                              ) {
+                                badgeCls = "bg-amber-50 text-amber-900 border-amber-200";
+                              } else if (
+                                ["sent", "open", "in_progress", "negotiation", "contacted", "submitted", "review"].some(
+                                  (k) => dl.includes(k)
+                                )
+                              ) {
+                                badgeCls = "bg-sky-50 text-sky-900 border-sky-200";
+                              } else if (
+                                [
+                                  "red",
+                                  "rejected",
+                                  "terminated",
+                                  "suspended",
+                                  "expired",
+                                  "lost",
+                                  "urgent",
+                                  "high",
+                                  "storno",
+                                  "cancelled",
+                                  "unpaid",
+                                  "bəli",
+                                ].some((k) => dl.includes(k))
+                              ) {
+                                badgeCls = "bg-red-50 text-red-800 border-red-200";
+                              }
+                              return (
+                                <td key={c.key} className="px-4 py-2.5 whitespace-nowrap">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badgeCls}`}
+                                  >
+                                    {display}
+                                  </span>
+                                </td>
+                              );
+                            }
                             return (
                               <td key={c.key} className="px-4 py-2.5 whitespace-nowrap">
                                 {display}

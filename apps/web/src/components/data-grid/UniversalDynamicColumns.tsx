@@ -27,6 +27,7 @@ import {
   TASKS_API_BASE,
   TELEGRAM_API_BASE,
   TRACKING_API_BASE,
+  STUDIO_API_BASE,
   WEBPAGE_API_BASE,
   getAuthToken,
 } from "@/lib/api";
@@ -44,7 +45,8 @@ export type ServiceId =
   | "road"
   | "webpage"
   | "telegram"
-  | "tracking";
+  | "tracking"
+  | "studio";
 
 export type DynamicDataType = "text" | "number" | "currency" | "date" | "boolean" | "select" | "file";
 
@@ -85,6 +87,7 @@ export const SERVICE_BASE_URL: Record<ServiceId, string> = {
   webpage: WEBPAGE_API_BASE,
   telegram: TELEGRAM_API_BASE,
   tracking: TRACKING_API_BASE,
+  studio: STUDIO_API_BASE,
 };
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {

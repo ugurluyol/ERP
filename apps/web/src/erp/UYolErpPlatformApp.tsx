@@ -8,6 +8,7 @@ import {
   ArrowUp,
   BarChart3,
   Bell,
+  Blocks,
   BookOpen,
   Briefcase,
   Calendar,
@@ -149,6 +150,13 @@ import { WebPageWorkspace } from "@/webpage/WebPageWorkspace";
 import { DocumentsVaultView } from "@/documents/DocumentsVaultView";
 import { TelegramDriverChatPanel } from "@/telegram/TelegramDriverChatPanel";
 import { TrackingAdminWorkspace } from "@/tracking/TrackingAdminWorkspace";
+import { ModulStudiyasiWorkspace } from "@/studio/ModulStudiyasiWorkspace";
+import { DynamicCustomModulePage } from "@/studio/DynamicCustomModulePage";
+import {
+  getStudioIcon,
+  getStudioNavGroupInfo,
+  type StudioModuleItem,
+} from "@/studio/studioTypes";
 import { TaskPageCarousel, type CarouselSlide } from "@/erp/TaskPageCarousel";
 import {
   READ_ONLY_TABLES,
@@ -550,6 +558,23 @@ const TASK_PAGES: TaskPageDef[] = [
     ],
     icon: Compass,
   },
+
+  // Modul Studiyası (No-Code ERP Builder — satılan/lisenziyalı servis)
+  {
+    id: "studio_builder",
+    label: "Modul Studiyası",
+    group: "custom",
+    groupLabel: "Özəl Bölmələr",
+    service: "studio",
+    anyPermissions: [
+      "studio.modules.view",
+      "studio.modules.create",
+      "studio.modules.edit",
+      "studio.modules.permissions",
+      "studio.modules.delete",
+    ],
+    icon: Blocks,
+  },
 ];
 
 export default function UYolErpPlatformApp() {
@@ -577,6 +602,7 @@ export default function UYolErpPlatformApp() {
   const [navHistory, setNavHistory] = useState<ErpNavHistoryEntry[]>([]);
   const [requestedSlide, setRequestedSlide] = useState<{ id: string; tick: number } | null>(null);
   const [requestedSplitView, setRequestedSplitView] = useState<SplitRequestedView | null>(null);
+  const [customStudioModules, setCustomStudioModules] = useState<StudioModuleItem[]>([]);
 
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
   const [deadlineFeeDraft, setDeadlineFeeDraft] = useState("150");
@@ -779,6 +805,25 @@ export default function UYolErpPlatformApp() {
     }
   }, [authChecked, canViewBalance, loadBusinessBalance]);
 
+  const loadStudioModules = useCallback(async () => {
+    if (!canAccessService("studio")) {
+      setCustomStudioModules([]);
+      return;
+    }
+    try {
+      const res = await apiFetch<any>("/api/v1/studio/modules");
+      setCustomStudioModules(res?.modules || []);
+    } catch {
+      setCustomStudioModules([]);
+    }
+  }, [canAccessService]);
+
+  useEffect(() => {
+    if (authChecked && canAccessService("studio")) {
+      loadStudioModules();
+    }
+  }, [authChecked, canAccessService, loadStudioModules]);
+
   const financeRole =
     isPrivilegedOwner || currentUser?.role_code === "company_admin"
       ? "finance_admin"
@@ -951,6 +996,7 @@ export default function UYolErpPlatformApp() {
       crm: "#FB923C",
       webpage: "#22D3EE",
       telegram_chat: "#38BDF8",
+      custom: "#38BDF8",
     };
 
     const items: Array<{
@@ -1010,6 +1056,23 @@ export default function UYolErpPlatformApp() {
         },
       });
     }
+    // Dynamic custom ERP modules created in Modul Studiyası (filtered by backend role permissions!)
+    for (const mod of customStudioModules) {
+      if (!mod?.my_permissions?.can_view) continue;
+      const gInfo = getStudioNavGroupInfo(mod.nav_group);
+      items.push({
+        key: `work:studio_mod:${mod.id}`,
+        area: "work",
+        tab: `studio_mod:${mod.id}`,
+        label: mod.name,
+        icon: getStudioIcon(mod.icon),
+        defaultGroup: {
+          id: `def_${gInfo.id}`,
+          name: gInfo.label,
+          color: gInfo.color,
+        },
+      });
+    }
     for (const t of analyticsTabs) {
       items.push({
         key: `analytics:${t.id}`,
@@ -1032,7 +1095,7 @@ export default function UYolErpPlatformApp() {
       });
     }
     return items;
-  }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, analyticsTabs, canAccessDrive]);
+  }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, customStudioModules, analyticsTabs, canAccessDrive]);
 
   const orderedTables = useMemo(() => {
     if (!customTableOrder.length) return visibleTables;
@@ -1126,6 +1189,12 @@ export default function UYolErpPlatformApp() {
     [activeArea, activeTab, visibleTaskPages]
   );
 
+  const activeStudioModule = useMemo(() => {
+    if (activeArea !== "work" || !activeTab.startsWith("studio_mod:")) return null;
+    const modId = activeTab.slice("studio_mod:".length);
+    return customStudioModules.find((m) => m.id === modId) || null;
+  }, [activeArea, activeTab, customStudioModules]);
+
   const isCurrentTaskRoad = Boolean(activeArea === "work" && activeTaskDef?.roadTab);
 
   const selectedMarketplaceSvc =
@@ -1147,6 +1216,7 @@ export default function UYolErpPlatformApp() {
       return `Tapşırıqlar · ${tasksTabs.find((t) => t.id === activeTab)?.label || "Kanban"}`;
     }
     if (activeArea === "work") {
+      if (activeStudioModule) return activeStudioModule.name;
       return activeTaskDef ? activeTaskDef.label : "İşlərim";
     }
     if (activeArea === "tables") {
@@ -1170,10 +1240,16 @@ export default function UYolErpPlatformApp() {
         if (target.tab === "documents_vault") return canAccessDrive;
         return visibleTables.some((tb) => tb.id === target.tab);
       }
-      if (target.area === "work") return visibleTaskPages.some((tp) => tp.id === target.tab);
+      if (target.area === "work") {
+        if (target.tab.startsWith("studio_mod:")) {
+          const mid = target.tab.slice("studio_mod:".length);
+          return customStudioModules.some((m) => m.id === mid);
+        }
+        return visibleTaskPages.some((tp) => tp.id === target.tab);
+      }
       return false;
     },
-    [canShowAdmin, adminTabs, emailTabs, tasksTabs, analyticsTabs, canAccessDrive, visibleTables, visibleTaskPages]
+    [canShowAdmin, adminTabs, emailTabs, tasksTabs, analyticsTabs, canAccessDrive, visibleTables, visibleTaskPages, customStudioModules]
   );
 
   const navigateTo = useCallback(
@@ -1695,6 +1771,21 @@ export default function UYolErpPlatformApp() {
         return <TelegramDriverChatPanel onNotify={notify} />;
       case "customer_tracking":
         return <TrackingAdminWorkspace onNotify={notify} />;
+      case "studio_builder":
+        return (
+          <ModulStudiyasiWorkspace
+            canCreate={isPrivilegedOwner || hasPerm("studio.modules.create")}
+            canEdit={isPrivilegedOwner || hasPerm("studio.modules.edit")}
+            canEditPermissions={isPrivilegedOwner || hasPerm("studio.modules.permissions")}
+            canDelete={isPrivilegedOwner || hasPerm("studio.modules.delete")}
+            onOpenModule={(modId) => {
+              setActiveArea("work");
+              setActiveTab(`studio_mod:${modId}`);
+            }}
+            onModulesChanged={loadStudioModules}
+            onNotify={notify}
+          />
+        );
       default:
         return null;
     }
@@ -1852,7 +1943,9 @@ export default function UYolErpPlatformApp() {
                   : Database
                 : activeArea === "analytics"
                   ? PieChart
-                  : activeTaskDef?.icon || Briefcase;
+                  : activeStudioModule
+                    ? getStudioIcon(activeStudioModule.icon)
+                    : activeTaskDef?.icon || Briefcase;
 
   if (!authChecked) {
     return (
@@ -2132,6 +2225,12 @@ export default function UYolErpPlatformApp() {
                   canDeleteColumns={hasPerm("tables.columns.delete")}
                   canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
                   canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+                  canCreateCustomTable={isPrivilegedOwner || hasPerm("tables.custom.create")}
+                  canImportExcel={isPrivilegedOwner || hasPerm("tables.custom.import")}
+                  canDeleteCustomTable={isPrivilegedOwner || hasPerm("tables.custom.delete")}
+                  canExportTables={isPrivilegedOwner || hasPerm("tables.export")}
+                  canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.create"])}
+                  onOpenStudio={() => openTaskPage("studio_builder")}
                   financeRole={financeRole}
                   operationsContent={
                     <AccountManagementView
@@ -2158,6 +2257,12 @@ export default function UYolErpPlatformApp() {
                   canDeleteColumns={hasPerm("tables.columns.delete")}
                   canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
                   canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+                  canCreateCustomTable={isPrivilegedOwner || hasPerm("tables.custom.create")}
+                  canImportExcel={isPrivilegedOwner || hasPerm("tables.custom.import")}
+                  canDeleteCustomTable={isPrivilegedOwner || hasPerm("tables.custom.delete")}
+                  canExportTables={isPrivilegedOwner || hasPerm("tables.export")}
+                  canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.create"])}
+                  onOpenStudio={() => openTaskPage("studio_builder")}
                   financeRole={financeRole}
                   operationsContent={
                     <BalanceWorkspaceView
@@ -2230,6 +2335,12 @@ export default function UYolErpPlatformApp() {
                   canDeleteColumns={hasPerm("tables.columns.delete")}
                   canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
                   canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+                  canCreateCustomTable={isPrivilegedOwner || hasPerm("tables.custom.create")}
+                  canImportExcel={isPrivilegedOwner || hasPerm("tables.custom.import")}
+                  canDeleteCustomTable={isPrivilegedOwner || hasPerm("tables.custom.delete")}
+                  canExportTables={isPrivilegedOwner || hasPerm("tables.export")}
+                  canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.create"])}
+                  onOpenStudio={() => openTaskPage("studio_builder")}
                   financeRole={financeRole}
                   operationsContent={<TasksWorkspace onNotify={notify} />}
                 />
@@ -2302,6 +2413,16 @@ export default function UYolErpPlatformApp() {
               roadPerms={roadEnginePerms}
               onNotify={notify}
             />
+          ) : activeArea === "work" && activeStudioModule ? (
+            <DynamicCustomModulePage
+              key={`studio-page-${activeStudioModule.id}`}
+              moduleItem={activeStudioModule}
+              canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.edit"])}
+              onOpenStudio={() => openTaskPage("studio_builder")}
+              canOpenTaskPage={canOpenTaskPage}
+              onOpenTaskPage={openTaskPage}
+              onNotify={notify}
+            />
           ) : activeArea === "work" && activeTaskDef ? (
             PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`] ? (
               <PageOperationsTablesSplit
@@ -2318,6 +2439,12 @@ export default function UYolErpPlatformApp() {
                 canDeleteColumns={hasPerm("tables.columns.delete")}
                 canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
                 canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+                canCreateCustomTable={isPrivilegedOwner || hasPerm("tables.custom.create")}
+                canImportExcel={isPrivilegedOwner || hasPerm("tables.custom.import")}
+                canDeleteCustomTable={isPrivilegedOwner || hasPerm("tables.custom.delete")}
+                canExportTables={isPrivilegedOwner || hasPerm("tables.export")}
+                canOpenStudio={canAccessService("studio") && hasAnyPerm(["studio.modules.view", "studio.modules.create"])}
+                onOpenStudio={() => openTaskPage("studio_builder")}
                 financeRole={financeRole}
                 operationsContent={renderNonRoadTaskPage(activeTaskDef.id)}
               />

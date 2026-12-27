@@ -973,6 +973,68 @@ export const ERP_SERVICES_CATALOG: ErpServiceCatalogItem[] = [
       realtimeAlerts: true,
     },
   },
+  {
+    id: "studio",
+    code: "15-studio",
+    name: "Modul Studiyası (No-Code Builder)",
+    shortName: "Modul Studiyası",
+    sellable: true,
+    tagline: "Kod yazmadan 5 addımda şirkətinizə özəl ERP bölmələri, cədvəllər və iş axınları qurun",
+    category: "İdarəetmə & Təhlükəsizlik",
+    defaultTab: "modules",
+    summary:
+      "Öz biznes proseslərinizə uyğun yeni ERP bölmələri yaradın: sıfırdan və ya Excel yükləyərək cədvəl qurun, iş tapşırıqları və qrafiklər əlavə edin, hansı rolların görəcəyini təyin edin — yaratdığınız bölmə dərhal sol menyuda açılsın.",
+    fullDescription:
+      "Modul Studiyası (15-studio) proqramçıya ehtiyac olmadan şirkətlərin öz ehtiyaclarına uyğun yeni ERP bölmələri və cədvəllər yaratması üçün 5 mərhələli sihirbaz (wizard) təqdim edir. Hazır biznes şablonlarından başlamaq, Excel (.xlsx/.csv) faylı yükləyib saniyələr içində işlək cədvəl və bölmə yaratmaq, status əsaslı İş Tapşırıqları və canlı statistika qrafikləri qurmaq, rol icazələrini (Sahibkar & Admin məcburi açıq qalmaqla) tənzimləmək mümkündür.",
+    highlights: [
+      "5 mərhələli sadə sihirbaz: Ad/İkon → Cədvəl & Excel → İş Tapşırıqları & Qrafik → Rollar → Dərc Et",
+      "Excel (.xlsx / .csv) faylından canlı önizləmə ilə yeni bölmə və ya cədvəl yaratmaq",
+      "Yaradılan hər bölmə avtomatik sol Naviqasiya Menuda görünür və 2-hissəli ERP kimi işləyir",
+      "Rol əsaslı incə icazələr (Baxış / Yaratma / Redaktə / Silmə / İxrac) — Sahibkar & Admin məcburi",
+    ],
+    modules: [
+      {
+        title: "5 Mərhələli Bölmə Sihirbazı",
+        tabId: "modules",
+        badge: "No-Code",
+        description:
+          "İkon, rəng, sol menyu qrupu, 1..N cədvəl, iş tapşırıqları və statistika qrafiklərini addım-addım qurub dərhal dərc etmək.",
+      },
+      {
+        title: "Excel → Yeni Cədvəl & Kütləvi İdxal",
+        tabId: "modules",
+        badge: "Excel / CSV",
+        description:
+          "Mövcud Excel fayllarınızı avtomatik sütun tipləri (mətn, rəqəm, tarix, seçim) ilə canlı cədvələ və ya tam bölməyə çevirmək.",
+      },
+      {
+        title: "Hazır Biznes Şablonları",
+        tabId: "templates",
+        badge: "5 Şablon",
+        description:
+          "Avto Təmir, Ofis/Anbar İnventarı, Satınalma, Yanacaq Kartları və Partnyor Tarifləri üçün 1 kliklik hazır şablonlar.",
+      },
+      {
+        title: "Rol İcazə Matrisi & İxrac Mərkəzi",
+        tabId: "modules",
+        badge: "RBAC + Export",
+        description:
+          "Yaradılan bölmələri yalnız seçilmiş rollara açmaq (Sahibkar & Admin həmişə açıq) və Excel/CSV/PDF/Word/JSON ixracı.",
+      },
+    ],
+    benefits: [
+      "Şirkətə xüsusi proseslər (təmir, inventar, satınalma, yanacaq kartları və s.) üçün əlavə proqram yazdırmağa ehtiyac qalmır.",
+      "Excel cədvəllərində pərakəndə saxlanan datalar saniyələr içində təhlükəsiz, audit loqlu ERP bölməsinə köçürülür.",
+      "Hər yaradılan bölmə avtomatik axtarış, sütun filtrləri, detal/redaktə pop-up-ları və qrafiklər qazanır.",
+    ],
+    integrations: ["admin", "logistics", "finance", "hr", "crm", "legal", "analytics"],
+    targetRoles: ["Şirkət Sahibi", "Şirkət Admini", "Əməliyyat Direktoru", "Şöbə Rəhbəri"],
+    specs: {
+      dynamicColumns: true,
+      exportFormats: ["Excel (.xlsx)", "CSV", "PDF", "Word (.doc)", "JSON"],
+      realtimeAlerts: false,
+    },
+  },
 ];
 
 export const MARKETPLACE_SERVICES_CATALOG: ErpServiceCatalogItem[] = ERP_SERVICES_CATALOG.filter(
