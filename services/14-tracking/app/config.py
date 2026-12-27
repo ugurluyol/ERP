@@ -28,9 +28,18 @@ class TrackingSettings(BaseSettings):
 
     admin_service_url: str = os.getenv("ADMIN_SERVICE_URL", "http://127.0.0.1:8000")
     logistics_service_url: str = os.getenv("LOGISTICS_SERVICE_URL", "http://127.0.0.1:8001")
+    email_service_url: str = os.getenv("EMAIL_SERVICE_URL", "http://127.0.0.1:8008")
     public_base_url: str = os.getenv("PUBLIC_BASE_URL", "https://logistics.uyol.app")
     public_track_base_url: str = os.getenv("PUBLIC_TRACK_BASE_URL", "https://track.uyol.app")
     internal_sync_secret: str = os.getenv("INTERNAL_SYNC_SECRET", "uyol-internal-sync-dev")
+
+    # Fallback platform SMTP (used if user's personal mailbox in 08-email is not connected)
+    smtp_host: str = os.getenv("SMTP_HOST", "")
+    smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
+    smtp_user: str = os.getenv("SMTP_USER", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_from: str = os.getenv("SMTP_FROM", "no-reply@uyol.app")
+    smtp_use_tls: bool = os.getenv("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes")
 
     @property
     def is_postgres(self) -> bool:

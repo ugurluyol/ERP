@@ -780,6 +780,12 @@ def evaluate_service_licenses(
                 if isinstance(road_entry, dict) and road_entry.get("enabled"):
                     if not (isinstance(entry, dict) and entry.get("enabled")):
                         entry = road_entry
+            elif sid == "tracking" and entry is None:
+                # Backward-compatible: if `tracking` is not explicitly configured yet,
+                # inherit active license from `logistics` (or `road`) so logistics businesses see it immediately.
+                log_entry = effective_lics.get("logistics") or effective_lics.get("road")
+                if isinstance(log_entry, dict) and log_entry.get("enabled"):
+                    entry = log_entry
             if isinstance(entry, dict):
                 enabled = bool(entry.get("enabled", False))
                 granted_at = entry.get("grantedAt")

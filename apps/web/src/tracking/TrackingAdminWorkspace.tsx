@@ -2,16 +2,21 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
   Eye,
+  Loader2,
+  Mail,
   MapPin,
   MessageCircle,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Settings,
   Trash2,
   Truck,
@@ -38,11 +43,15 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Create cargo modal
+  // Create cargo modal (with 1-step automatic email send!)
   const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [cCode, setCCode] = useState("");
   const [cCustomer, setCCustomer] = useState("");
   const [cPhone, setCPhone] = useState("");
+  const [cEmail, setCEmail] = useState("");
+  const [cSendEmailNow, setCSendEmailNow] = useState(true);
+  const [cEmailCustomNote, setCEmailCustomNote] = useState("");
   const [cCargo, setCCargo] = useState("Kommersiya yükü");
   const [cWeight, setCWeight] = useState("");
   const [cPackages, setCPackages] = useState("");
@@ -55,6 +64,13 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
   const [cPlate, setCPlate] = useState("");
   const [cNote, setCNote] = useState("");
 
+  // Send Email Modal (for any existing cargo)
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailNote, setEmailNote] = useState("");
+
   // Add live status / location event form
   const [evStage, setEvStage] = useState(2);
   const [evTitle, setEvTitle] = useState("");
@@ -63,6 +79,9 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
   const [evEta, setEvEta] = useState("");
   const [evDelayed, setEvDelayed] = useState(false);
   const [evDelayNote, setEvDelayNote] = useState("");
+  const [evNotifyEmail, setEvNotifyEmail] = useState(false);
+  const [evEmailAddr, setEvEmailAddr] = useState("");
+  const [updatingEvent, setUpdatingEvent] = useState(false);
 
   // Company support card modal
   const [showProfile, setShowProfile] = useState(false);
@@ -101,6 +120,7 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
       setEvEta(d.eta_date || "");
       setEvDelayed(Boolean(d.is_delayed));
       setEvDelayNote(d.delay_note || "");
+      setEvEmailAddr(d.customer_email || "");
     } catch {
       setSelectedDetail(null);
     }
@@ -136,11 +156,21 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
       (c) =>
         (c.tracking_code || "").toLowerCase().includes(q) ||
         (c.customer_name || "").toLowerCase().includes(q) ||
+        (c.customer_email || "").toLowerCase().includes(q) ||
         (c.origin_city || "").toLowerCase().includes(q) ||
         (c.destination_city || "").toLowerCase().includes(q) ||
         (c.vehicle_plate || "").toLowerCase().includes(q)
     );
   }, [cargos, search]);
+
+  const openSendEmailModal = (cargo: any) => {
+    setEmailTo(cargo.customer_email || "");
+    setEmailSubject(
+      `Yük İzləmə Kodunuz: ${cargo.tracking_code} (${cargo.origin_city} → ${cargo.destination_city})`
+    );
+    setEmailNote("");
+    setShowEmailModal(true);
+  };
 
   const handleImportRoad = async () => {
     setImporting(true);
@@ -157,13 +187,18 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreating(true);
     try {
+      const shouldEmail = Boolean(cSendEmailNow && cEmail.trim());
       const created = await apiFetch<any>("/api/v1/tracking/cargos", {
         method: "POST",
         body: JSON.stringify({
           tracking_code: cCode.trim(),
           customer_name: cCustomer.trim(),
           customer_phone: cPhone.trim(),
+          customer_email: cEmail.trim(),
+          send_email_now: shouldEmail,
+          email_custom_note: cEmailCustomNote.trim(),
           cargo_name: cCargo.trim() || "Kommersiya yükü",
           weight_kg: Number(cWeight || 0),
           packages_count: Number(cPackages || 0),
@@ -181,6 +216,9 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
       setCCode("");
       setCCustomer("");
       setCPhone("");
+      setCEmail("");
+      setCSendEmailNow(true);
+      setCEmailCustomNote("");
       setCCargo("Kommersiya yükü");
       setCWeight("");
       setCPackages("");
@@ -194,9 +232,59 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
       setCNote("");
       await loadList();
       if (created?.id) setSelectedId(created.id);
-      onNotify(`Yeni izləmə kodu yaradıldı: ${created.tracking_code} ✓`);
+
+      const ed = created?.email_delivery;
+      if (ed) {
+        if (ed.delivery_status === "sent") {
+          onNotify(
+            `İzləmə kodu yaradıldı (${created.tracking_code}) və ${ed.recipient_email} ünvanına e-poçt göndərildi ✓`
+          );
+        } else {
+          onNotify(
+            `İzləmə kodu yaradıldı (${created.tracking_code}), amma e-poçt göndərilmədi: ${ed.delivery_error || "SMTP konfiqurasiyasını yoxlayın"}`
+          );
+        }
+      } else {
+        onNotify(`Yeni izləmə kodu yaradıldı: ${created.tracking_code} ✓`);
+      }
     } catch (err: any) {
       onNotify(`Xəta: ${err?.message}`);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleSendEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDetail || !emailTo.trim()) return;
+    setSendingEmail(true);
+    try {
+      const res = await apiFetch<any>(`/api/v1/tracking/cargos/${selectedDetail.id}/send-email`, {
+        method: "POST",
+        body: JSON.stringify({
+          recipient_email: emailTo.trim(),
+          subject: emailSubject.trim(),
+          custom_note: emailNote.trim(),
+          save_email_to_cargo: true,
+        }),
+      });
+      if (res?.cargo) setSelectedDetail(res.cargo);
+      await loadList();
+      setShowEmailModal(false);
+      if (res?.ok) {
+        const chLabel = res.email_delivery?.delivery_channel === "mailbox" ? "Korporativ poçtla" : "SMTP ilə";
+        onNotify(
+          `İzləmə kodu və link (${selectedDetail.tracking_code}) ${chLabel} ${emailTo.trim()} ünvanına göndərildi ✓`
+        );
+      } else {
+        onNotify(
+          `E-poçt göndərilərkən xəta oldu: ${res?.email_delivery?.delivery_error || "Poçt qutusu və ya SMTP parametrlərini yoxlayın."}`
+        );
+      }
+    } catch (err: any) {
+      onNotify(`E-poçt xətası: ${err?.message}`);
+    } finally {
+      setSendingEmail(false);
     }
   };
 
@@ -204,6 +292,7 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
     e.preventDefault();
     if (!selectedDetail) return;
     const titleToSend = evTitle.trim() || STAGES[evStage]?.label.replace(/^\d+\.\s*/, "") || "Status yeniləndi";
+    setUpdatingEvent(true);
     try {
       const updated = await apiFetch<any>(`/api/v1/tracking/cargos/${selectedDetail.id}/events`, {
         method: "POST",
@@ -215,15 +304,32 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
           eta_date: evEta.trim(),
           is_delayed: evDelayed,
           delay_note: evDelayNote.trim(),
+          notify_customer_email: Boolean(evNotifyEmail && (evEmailAddr.trim() || selectedDetail.customer_email)),
+          recipient_email: evEmailAddr.trim() || selectedDetail.customer_email || "",
         }),
       });
       setSelectedDetail(updated);
       setEvTitle("");
       setEvNote("");
+      setEvNotifyEmail(false);
       await loadList();
-      onNotify(`«${selectedDetail.tracking_code}» statusu yeniləndi — müştəri artıq canlı görür ✓`);
+
+      const ed = updated?.email_delivery;
+      if (ed && ed.delivery_status === "sent") {
+        onNotify(
+          `«${selectedDetail.tracking_code}» statusu yeniləndi və ${ed.recipient_email} ünvanına bildiriş göndərildi ✓`
+        );
+      } else if (ed) {
+        onNotify(
+          `Status yeniləndi, amma e-poçt bildirişi göndərilmədi: ${ed.delivery_error || "SMTP yoxlayın"}`
+        );
+      } else {
+        onNotify(`«${selectedDetail.tracking_code}» statusu yeniləndi — müştəri artıq canlı görür ✓`);
+      }
     } catch (err: any) {
       onNotify(`Xəta: ${err?.message}`);
+    } finally {
+      setUpdatingEvent(false);
     }
   };
 
@@ -295,7 +401,7 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
             </span>
           </div>
           <p className="text-[11.5px] text-[#C5C5D0] mt-0.5">
-            Müştəriyə qısa link göndərin — qeydiyyatsız, bir kliklə yükün harada olduğunu və çatma tarixini görsün. Daxili qiymətlər heç vaxt göstərilmir.
+            İzləmə kodu və canlı link yaradaraq birbaşa müştərinin <b>e-poçt ünvanına</b> və ya <b>WhatsApp-ına</b> göndərin. Daxili qiymətlər heç vaxt göstərilmir.
           </p>
         </div>
 
@@ -305,12 +411,6 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
             className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             Reyslər
-          </ErpLinkButton>
-          <ErpLinkButton
-            target={{ area: "work", tab: "telegram_drivers_chat" }}
-            className="bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-          >
-            Telegram Çatı
           </ErpLinkButton>
           <button
             type="button"
@@ -339,9 +439,9 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
           <button
             type="button"
             onClick={() => setShowCreate(true)}
-            className="uyol-btn-primary px-3.5 py-2 text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="uyol-btn-primary px-3.5 py-2 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" /> Yeni İzləmə Kodu
+            <Plus className="w-3.5 h-3.5" /> Yeni İzləmə Kodu &amp; Mail
           </button>
         </div>
       </div>
@@ -349,14 +449,14 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
       {/* Main Split View */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Cargo Cards List */}
-        <div className="lg:col-span-5 uyol-card p-3.5 space-y-2.5 max-h-[680px] flex flex-col">
+        <div className="lg:col-span-5 uyol-card p-3.5 space-y-2.5 max-h-[760px] flex flex-col">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-[#777777] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Kod, müştəri, şəhər, maşın axtar..."
+                placeholder="Kod, müştəri, e-poçt, şəhər, maşın..."
                 className="uyol-input w-full pl-8 pr-3 py-1.5 text-[12px]"
               />
             </div>
@@ -370,7 +470,7 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
               <div className="p-8 text-center text-[12.5px] text-[#666666] space-y-2">
                 <div>Hələ müştəri izləmə kodu yaradılmayıb.</div>
                 <div className="text-[11.5px]">
-                  Yuxarıdan <b>«Road Reyslərindən Gətir»</b> və ya <b>«Yeni İzləmə Kodu»</b> düyməsinə basın.
+                  Yuxarıdan <b>«Road Reyslərindən Gətir»</b> və ya <b>«Yeni İzləmə Kodu &amp; Mail»</b> düyməsinə basın.
                 </div>
               </div>
             ) : (
@@ -403,10 +503,27 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                     </div>
                     <div className={`text-[11.5px] flex items-center justify-between gap-2 ${active ? "text-[#CFCFD8]" : "text-[#555555]"}`}>
                       <span className="truncate">{c.customer_name}</span>
-                      <span className="inline-flex items-center gap-1 shrink-0 text-[10.5px]">
-                        <Eye className="w-3 h-3" /> {c.view_count || 0}
-                      </span>
+                      <div className="inline-flex items-center gap-2 shrink-0 text-[10.5px]">
+                        {Number(c.email_sent_count || 0) > 0 && (
+                          <span
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded ${
+                              active ? "bg-emerald-500/20 text-emerald-300" : "bg-emerald-50 text-emerald-700"
+                            }`}
+                            title="E-poçt göndərilib"
+                          >
+                            <Mail className="w-2.5 h-2.5" /> {c.email_sent_count}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-0.5">
+                          <Eye className="w-3 h-3" /> {c.view_count || 0}
+                        </span>
+                      </div>
                     </div>
+                    {c.customer_email && (
+                      <div className={`text-[10.5px] truncate ${active ? "text-sky-300" : "text-[#0284C7]"}`}>
+                        ✉ {c.customer_email}
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -414,7 +531,7 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
           </div>
         </div>
 
-        {/* Right: Active Cargo Live Updater & Share Panel */}
+        {/* Right: Active Cargo Live Updater, Email Sender & History */}
         <div className="lg:col-span-7 uyol-card p-5 space-y-4">
           {!selectedDetail ? (
             <div className="py-16 text-center text-[13px] text-[#666666]">
@@ -431,6 +548,11 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                     <span className="text-[12px] font-semibold text-[#555555]">
                       {selectedDetail.customer_name}
                     </span>
+                    {selectedDetail.customer_email && (
+                      <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10.5px] font-semibold">
+                        ✉ {selectedDetail.customer_email}
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-[17px] font-bold text-[#1E1E1E] mt-1">
                     {selectedDetail.origin_city} → {selectedDetail.destination_city}
@@ -441,10 +563,19 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                     </span>
                     <span>ETA: <b>{selectedDetail.eta_date || "Dəqiqləşdirilir"}</b></span>
                     <span>Baxış: <b>{selectedDetail.view_count || 0}</b></span>
+                    <span>Göndərilən mail: <b>{selectedDetail.email_sent_count || 0}</b></span>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openSendEmailModal(selectedDetail)}
+                    className="px-3 py-1.5 rounded-[9px] bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Müştəriyə Mail Göndər</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => copyShareUrl(selectedDetail)}
@@ -479,6 +610,28 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
+              </div>
+
+              {/* Direct Share Link Box */}
+              <div className="rounded-[10px] bg-[#F0F9FF] border border-[#BAE6FD] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <div className="min-w-0">
+                  <span className="text-[10.5px] font-bold uppercase text-[#0369A1] block">Müştərinin Canlı İzləmə Linki</span>
+                  <a
+                    href={selectedDetail.share_url || `${trackBaseUrl}/${selectedDetail.tracking_code}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono font-bold text-[#0F172A] hover:underline break-all"
+                  >
+                    {selectedDetail.share_url || `${trackBaseUrl}/${selectedDetail.tracking_code}`}
+                  </a>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openSendEmailModal(selectedDetail)}
+                  className="px-3 py-1 rounded-[8px] bg-[#0F172A] text-[#38BDF8] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Send className="w-3 h-3" /> Linki Mail-lə Göndər
+                </button>
               </div>
 
               {/* Quick Live Status Update Form */}
@@ -533,19 +686,46 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                   placeholder="Müştəriyə aydın qısa izah (məs: Hər şey plan üzrə gedir, sabah günorta çatacaq)"
                   className="uyol-input w-full px-3 py-2 bg-white"
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex items-center gap-2 text-[11.5px] font-medium text-[#333333] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={evDelayed}
-                      onChange={(e) => setEvDelayed(e.target.checked)}
-                    />
-                    <span>Gecikmə xəbərdarlığı göstər</span>
-                  </label>
-                  <button type="submit" className="uyol-btn-primary px-4 py-2 text-[12px] font-semibold cursor-pointer">
-                    Statusu Yenilə &amp; Müştəriyə Göstər
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-2 text-[11.5px] font-medium text-[#333333] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={evDelayed}
+                        onChange={(e) => setEvDelayed(e.target.checked)}
+                      />
+                      <span>Gecikmə xəbərdarlığı</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-[11.5px] font-semibold text-[#0369A1] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={evNotifyEmail}
+                        onChange={(e) => setEvNotifyEmail(e.target.checked)}
+                      />
+                      <span>Müştəriyə e-poçtla da bildir</span>
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={updatingEvent}
+                    className="uyol-btn-primary px-4 py-2 text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {updatingEvent && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Statusu Yenilə &amp; Göstər</span>
                   </button>
                 </div>
+
+                {evNotifyEmail && (
+                  <input
+                    type="email"
+                    value={evEmailAddr}
+                    onChange={(e) => setEvEmailAddr(e.target.value)}
+                    placeholder="Müştəri e-poçt ünvanı (məs: client@company.az)"
+                    required
+                    className="uyol-input w-full px-3 py-1.5 bg-sky-50 border-sky-300 text-[12px]"
+                  />
+                )}
                 {evDelayed && (
                   <input
                     value={evDelayNote}
@@ -556,24 +736,66 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                 )}
               </form>
 
-              {/* Event History */}
-              <div className="space-y-2">
-                <div className="text-[12px] font-bold text-[#333333]">
-                  Müştərinin Gördüyü Tarixçə ({(selectedDetail.events || []).length})
-                </div>
-                <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-1">
-                  {(selectedDetail.events || []).map((ev: any) => (
-                    <div key={ev.id} className="p-2.5 rounded-[9px] bg-[#FAFAFD] border border-[#ECECF2] text-[12px]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[#1E1E1E]">{ev.title}</span>
-                        <span className="text-[10.5px] font-mono text-[#666666]">
-                          {String(ev.event_time || "").slice(0, 16).replace("T", " ")}
-                        </span>
+              {/* Event History & Email Delivery Logs side by side */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="space-y-2">
+                  <div className="text-[12px] font-bold text-[#333333]">
+                    Müştərinin Gördüyü Tarixçə ({(selectedDetail.events || []).length})
+                  </div>
+                  <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
+                    {(selectedDetail.events || []).map((ev: any) => (
+                      <div key={ev.id} className="p-2.5 rounded-[9px] bg-[#FAFAFD] border border-[#ECECF2] text-[12px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#1E1E1E]">{ev.title}</span>
+                          <span className="text-[10px] font-mono text-[#666666]">
+                            {String(ev.event_time || "").slice(0, 16).replace("T", " ")}
+                          </span>
+                        </div>
+                        {ev.location && <div className="text-[11px] text-[#555555]">📍 {ev.location}</div>}
+                        {ev.note && <div className="text-[11px] text-[#666666] mt-0.5">{ev.note}</div>}
                       </div>
-                      {ev.location && <div className="text-[11px] text-[#555555]">📍 {ev.location}</div>}
-                      {ev.note && <div className="text-[11px] text-[#666666] mt-0.5">{ev.note}</div>}
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[12px] font-bold text-[#333333] inline-flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <span>E-poçt Göndəriş Tarixçəsi ({(selectedDetail.email_logs || []).length})</span>
+                  </div>
+                  <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
+                    {(selectedDetail.email_logs || []).length === 0 ? (
+                      <div className="p-4 rounded-[9px] border border-dashed border-[#DCDCE6] text-center text-[11.5px] text-[#666666]">
+                        Bu yük üçün hələ e-poçt göndərilməyib.
+                      </div>
+                    ) : (
+                      (selectedDetail.email_logs || []).map((lg: any) => (
+                        <div key={lg.id} className="p-2.5 rounded-[9px] bg-[#FAFAFD] border border-[#ECECF2] text-[11.5px] space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#0F172A] truncate">{lg.recipient_email}</span>
+                            {lg.delivery_status === "sent" ? (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold inline-flex items-center gap-0.5 shrink-0">
+                                <CheckCircle2 className="w-2.5 h-2.5" /> Göndərildi
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-0.5 shrink-0">
+                                <AlertCircle className="w-2.5 h-2.5" /> {lg.delivery_status}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] text-[#64748B] flex items-center justify-between gap-2">
+                            <span>
+                              {lg.delivery_channel === "mailbox" ? "Korporativ Poçt" : "SMTP"} · {lg.sent_by_name || "Sistem"}
+                            </span>
+                            <span className="font-mono">{String(lg.sent_at || "").slice(0, 16).replace("T", " ")}</span>
+                          </div>
+                          {lg.delivery_error && (
+                            <div className="text-[10.5px] text-red-600 break-words">{lg.delivery_error}</div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               </div>
             </>
@@ -581,20 +803,21 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
         </div>
       </div>
 
-      {/* CREATE NEW TRACKED CARGO MODAL */}
+      {/* CREATE NEW TRACKED CARGO MODAL (WITH INSTANT EMAIL SEND) */}
       {showCreate && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setShowCreate(false)}>
           <form
             onSubmit={handleCreate}
+            onClick={(e) => e.stopPropagation()}
             className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-xl overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 bg-[#1E1E1E] text-white flex items-center justify-between">
-              <div className="text-[14.5px] font-semibold">Yeni Müştəri Yük İzləmə Kodu</div>
+              <div className="text-[14.5px] font-semibold">Yeni Müştəri Yük İzləmə Kodu &amp; Mail Göndərişi</div>
               <button type="button" onClick={() => setShowCreate(false)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-3 text-[12.5px] max-h-[80vh] overflow-y-auto">
+            <div className="p-5 space-y-3 text-[12.5px] max-h-[82vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
                   value={cCustomer}
@@ -604,10 +827,23 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                   className="uyol-input px-3 py-2"
                 />
                 <input
+                  type="email"
+                  value={cEmail}
+                  onChange={(e) => setCEmail(e.target.value)}
+                  placeholder="Müştəri E-poçt ünvanı (məs: client@sirket.az)"
+                  className="uyol-input px-3 py-2 border-[#0284C7]/50"
+                />
+                <input
                   value={cPhone}
                   onChange={(e) => setCPhone(e.target.value)}
                   placeholder="Müştəri WhatsApp / Telefonu"
                   className="uyol-input px-3 py-2"
+                />
+                <input
+                  value={cCode}
+                  onChange={(e) => setCCode(e.target.value.toUpperCase())}
+                  placeholder="Xüsusi kod (boş qalsa avtomatik: UY-...)"
+                  className="uyol-input px-3 py-2 font-mono"
                 />
                 <input
                   value={cOrigin}
@@ -630,9 +866,9 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                   className="uyol-input px-3 py-2"
                 />
                 <input
-                  value={cCode}
-                  onChange={(e) => setCCode(e.target.value.toUpperCase())}
-                  placeholder="Xüsusi kod (boş qalsa avtomatik: UY-...)"
+                  value={cPlate}
+                  onChange={(e) => setCPlate(e.target.value.toUpperCase())}
+                  placeholder="Maşın № (opsional)"
                   className="uyol-input px-3 py-2 font-mono"
                 />
                 <input
@@ -662,12 +898,6 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                   ))}
                 </select>
                 <input
-                  value={cPlate}
-                  onChange={(e) => setCPlate(e.target.value.toUpperCase())}
-                  placeholder="Maşın № (opsional)"
-                  className="uyol-input px-3 py-2 font-mono"
-                />
-                <input
                   type="date"
                   value={cEtaDate}
                   onChange={(e) => setCEtaDate(e.target.value)}
@@ -680,25 +910,142 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
                   placeholder="Saat aralığı (məs: 14:00 – 18:00)"
                   className="uyol-input px-3 py-2"
                 />
+                <input
+                  value={cLocation}
+                  onChange={(e) => setCLocation(e.target.value)}
+                  placeholder="Cari yer (məs: İstanbul terminalı)"
+                  className="uyol-input px-3 py-2"
+                />
               </div>
-              <input
-                value={cLocation}
-                onChange={(e) => setCLocation(e.target.value)}
-                placeholder="Cari yer (məs: İstanbul yükləmə terminalı)"
-                className="uyol-input w-full px-3 py-2"
-              />
               <input
                 value={cNote}
                 onChange={(e) => setCNote(e.target.value)}
-                placeholder="Müştəriyə qısa qeyd (opsional)"
+                placeholder="Müştərinin izləmə səhifəsində görəcəyi qeyd (opsional)"
                 className="uyol-input w-full px-3 py-2"
               />
+
+              {/* Instant Email Delivery Option */}
+              <div className="rounded-[11px] bg-[#F0F9FF] border border-[#BAE6FD] p-3 space-y-2">
+                <label className="flex items-center gap-2 text-[12px] font-bold text-[#0F172A] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cSendEmailNow}
+                    onChange={(e) => setCSendEmailNow(e.target.checked)}
+                  />
+                  <Mail className="w-4 h-4 text-[#0284C7]" />
+                  <span>Yaradılan kimi izləmə kodunu və linkini müştərinin e-poçtuna göndər</span>
+                </label>
+                {cSendEmailNow && (
+                  <input
+                    value={cEmailCustomNote}
+                    onChange={(e) => setCEmailCustomNote(e.target.value)}
+                    placeholder="E-poçta əlavə mesaj (opsional, məs: Yükünüz bu gün yola çıxır)"
+                    className="uyol-input w-full px-3 py-1.5 bg-white text-[12px]"
+                  />
+                )}
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setShowCreate(false)} className="uyol-btn-secondary px-4 py-2 cursor-pointer">
                   Ləğv et
                 </button>
-                <button type="submit" className="uyol-btn-primary px-5 py-2 font-semibold cursor-pointer">
-                  İzləmə Kodu Yarat
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="uyol-btn-primary px-5 py-2 font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {cSendEmailNow && cEmail.trim()
+                      ? "İzləmə Kodu Yarat & E-poçt Göndər"
+                      : "İzləmə Kodu Yarat"}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SEND TRACKING EMAIL MODAL */}
+      {showEmailModal && selectedDetail && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setShowEmailModal(false)}>
+          <form
+            onSubmit={handleSendEmailSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-lg overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-3.5 bg-[#0F172A] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Mail className="w-4.5 h-4.5 text-[#38BDF8]" />
+                <div className="text-[14.5px] font-bold">Müştəriyə İzləmə Linki Göndər (E-poçt)</div>
+              </div>
+              <button type="button" onClick={() => setShowEmailModal(false)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5 text-[12.5px]">
+              {/* Live Email Preview Box */}
+              <div className="rounded-[11px] bg-[#1E1E1E] text-white p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-bold uppercase text-[#DDF32C]">E-POÇT MƏZMUNU ÖNİZLƏMƏSİ</span>
+                  <span className="font-mono text-[12px] font-bold px-2 py-0.5 rounded bg-[#DDF32C] text-[#1E1E1E]">
+                    {selectedDetail.tracking_code}
+                  </span>
+                </div>
+                <div className="text-[13px] font-bold">
+                  {selectedDetail.origin_city} → {selectedDetail.destination_city} · {selectedDetail.stage_label}
+                </div>
+                <div className="text-[11.5px] font-mono text-[#38BDF8] break-all">
+                  {selectedDetail.share_url || `${trackBaseUrl}/${selectedDetail.tracking_code}`}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#444444] mb-1">
+                  Müştəri E-poçt Ünvan(lar)ı * <span className="text-[#777777] font-normal">(bir neçədirsə vergüllə ayırın)</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={emailTo}
+                  onChange={(e) => setEmailTo(e.target.value)}
+                  placeholder="client@company.az, logistics@company.az"
+                  className="uyol-input w-full px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#444444] mb-1">Mövzu (Subject)</label>
+                <input
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  className="uyol-input w-full px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#444444] mb-1">Əlavə Mesaj (İstəyə bağlı)</label>
+                <textarea
+                  rows={3}
+                  value={emailNote}
+                  onChange={(e) => setEmailNote(e.target.value)}
+                  placeholder="Məs: Salam, yükünüz artıq yola çıxıb. Aşağıdakı linkdən real vaxtda izləyə bilərsiniz."
+                  className="uyol-input w-full px-3 py-2"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#ECECF2]">
+                <button type="button" onClick={() => setShowEmailModal(false)} className="uyol-btn-secondary px-4 py-2 cursor-pointer">
+                  Ləğv et
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendingEmail || !emailTo.trim()}
+                  className="uyol-btn-primary px-5 py-2 font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {sendingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  <span>{sendingEmail ? "Göndərilir..." : "E-poçtu Göndər"}</span>
                 </button>
               </div>
             </div>
@@ -708,9 +1055,10 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
 
       {/* COMPANY SUPPORT CONTACT CARD MODAL */}
       {showProfile && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setShowProfile(false)}>
           <form
             onSubmit={handleSaveProfile}
+            onClick={(e) => e.stopPropagation()}
             className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-md overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 bg-[#1E1E1E] text-white flex items-center justify-between">
@@ -721,7 +1069,7 @@ export function TrackingAdminWorkspace({ onNotify }: { onNotify: (msg: string) =
             </div>
             <div className="p-5 space-y-3 text-[12.5px]">
               <p className="text-[11.5px] text-[#555555]">
-                Bu məlumatlar yükünüzü izləyən müştərinin səhifəsində <b>«Sualınız var?»</b> bölməsində görünür.
+                Bu məlumatlar yükünüzü izləyən müştərinin səhifəsində və göndərilən e-poçtlarda <b>«Sualınız var?»</b> bölməsində görünür.
               </p>
               <input
                 value={profName}

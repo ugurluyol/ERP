@@ -1117,6 +1117,8 @@ const TABLE_EDITOR_SPECS: Record<string, TableEditorSpec> = {
     getRowBadge: (r) => String(r.stage_label || ""),
     matchKeys: ["tracking_code", "customer_name", "id"],
     fields: [
+      { key: "customer_email", label: "Müştəri E-poçt ünvanı", kind: "text" },
+      { key: "customer_phone", label: "Müştəri Telefon / WhatsApp", kind: "text" },
       { key: "current_location", label: "Cari Məkan", kind: "text" },
       { key: "status_note", label: "Status Qeydi", kind: "text" },
       { key: "eta_date", label: "Təxmini Çatdırılma (ETA)", kind: "date" },

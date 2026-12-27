@@ -395,11 +395,17 @@ services:
       CORS_ORIGINS: '["https://${APP_HOST:?APP_HOST must be set in .env.prod}","https://${TRACK_HOST:-track.uyol.app}"]'
       ADMIN_SERVICE_URL: http://admin-service:8000
       LOGISTICS_SERVICE_URL: http://logistics-service:8001
+      EMAIL_SERVICE_URL: http://email-service:8008
       PUBLIC_BASE_URL: https://${APP_HOST:?APP_HOST must be set in .env.prod}
       PUBLIC_TRACK_BASE_URL: https://${TRACK_HOST:-track.uyol.app}
       CENTRAL_ACCOUNT_API_URL: ${CENTRAL_ACCOUNT_API_URL:-https://accounts.uyol.app}
       CENTRAL_ACCOUNT_SERVICE_KEY: ${CENTRAL_ACCOUNT_SERVICE_KEY:-}
       INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
+      SMTP_HOST: ${SMTP_HOST:-mail.uyol.app}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@uyol.app}
     volumes:
       - tracking_storage:/app/service/storage
     depends_on:

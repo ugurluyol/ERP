@@ -110,6 +110,8 @@ export interface SplitRequestedView {
 export interface PageOperationsTablesSplitProps {
   /** Unique identifier of the host page (resets mode to operations when switching pages) */
   pageKey: string;
+  /** Optional default sub-tab inside Operations (defaults to "tasks" per Variant 2) */
+  defaultOpsTab?: OperationsSubTab;
   /** Optional custom Studio Module ID (when rendered by DynamicCustomModulePage) */
   studioModuleId?: string;
   /** Optional workflow status options for custom studio modules */
@@ -156,6 +158,7 @@ export interface PageOperationsTablesSplitProps {
  */
 export function PageOperationsTablesSplit({
   pageKey,
+  defaultOpsTab = "tasks",
   studioModuleId,
   customStatusOptions = [],
   operationsContent,
@@ -189,8 +192,8 @@ export function PageOperationsTablesSplit({
 
   const [customTables, setCustomTables] = useState<CustomStudioTableSummary[]>([]);
   const [mode, setMode] = useState<PageSectionMode>(canViewOperations ? "operations" : "tables");
-  // Variant 2 (Confirmed by user): Default open tab in Operations is "İş Tapşırıqları"!
-  const [opsTab, setOpsTab] = useState<OperationsSubTab>("tasks");
+  // Variant 2 (Confirmed by user): Default open tab in Operations is "İş Tapşırıqları" (unless overridden)
+  const [opsTab, setOpsTab] = useState<OperationsSubTab>(defaultOpsTab);
   const [pendingTasksCount, setPendingTasksCount] = useState<number>(0);
   const [dataRefreshTick, setDataRefreshTick] = useState<number>(0);
 
@@ -232,7 +235,7 @@ export function PageOperationsTablesSplit({
 
   // Reset when switching pages
   useEffect(() => {
-    setOpsTab("tasks");
+    setOpsTab(defaultOpsTab);
     if (requestedView && requestedView.mode === "tables") {
       const match = requestedView.tableId
         ? allTableEntries.find((t) => t.id === requestedView.tableId)

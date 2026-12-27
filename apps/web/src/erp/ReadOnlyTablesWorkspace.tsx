@@ -961,11 +961,13 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     columns: [
       { key: "tracking_code", label: "İzləmə Kodu" },
       { key: "customer_name", label: "Müştəri" },
+      { key: "customer_email", label: "Müştəri E-poçtu" },
       { key: "origin_city", label: "Çıxış" },
       { key: "destination_city", label: "Təyinat" },
       { key: "current_location", label: "Cari Məkan" },
       { key: "stage_label", label: "Mərhələ" },
       { key: "eta_date", label: "ETA" },
+      { key: "email_sent_count", label: "Mail sayı" },
     ],
   },
 ];

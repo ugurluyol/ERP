@@ -54,6 +54,7 @@ class TrackedCargo(Base):
 
     customer_name: Mapped[str] = mapped_column(String(180), default="")
     customer_phone: Mapped[str] = mapped_column(String(48), default="")
+    customer_email: Mapped[str] = mapped_column(String(180), default="")
     cargo_name: Mapped[str] = mapped_column(String(220), default="Kommersiya yükü")
     weight_kg: Mapped[float] = mapped_column(Float, default=0.0)
     packages_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -87,6 +88,8 @@ class TrackedCargo(Base):
 
     view_count: Mapped[int] = mapped_column(Integer, default=0)
     last_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email_sent_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by_name: Mapped[str] = mapped_column(String(140), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -109,3 +112,23 @@ class CargoTrackingEvent(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
     created_by_name: Mapped[str] = mapped_column(String(140), default="")
+
+
+class CargoEmailLog(Base):
+    """History of every tracking code & link email sent to the cargo owner."""
+
+    __tablename__ = "cargo_email_logs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    cargo_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tracked_cargos.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    recipient_email: Mapped[str] = mapped_column(String(240), nullable=False)
+    subject: Mapped[str] = mapped_column(String(260), nullable=False)
+    custom_note: Mapped[str] = mapped_column(Text, default="")
+    delivery_channel: Mapped[str] = mapped_column(String(32), default="smtp")  # mailbox | smtp | outbox
+    delivery_status: Mapped[str] = mapped_column(String(32), default="sent")  # sent | failed | outbox_ready
+    delivery_error: Mapped[str] = mapped_column(Text, default="")
+    sent_by_name: Mapped[str] = mapped_column(String(140), default="")
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import asyncio
+import html as html_lib
 import re
 import secrets
+import smtplib
 import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Any, Optional
 
@@ -22,7 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import config
 from app.database import engine, get_db, init_db
-from app.models import CargoTrackingEvent, TrackedCargo, TrackingCompanyProfile
+from app.models import CargoEmailLog, CargoTrackingEvent, TrackedCargo, TrackingCompanyProfile
+from uyol_sdk.audit_middleware import attach_universal_audit_middleware
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import _verify_token_identity, attach_service_license_guard
 
@@ -135,7 +141,25 @@ def _serialize_event(ev: CargoTrackingEvent) -> dict[str, Any]:
     }
 
 
-def _serialize_cargo_internal(c: TrackedCargo, events: list[CargoTrackingEvent] | None = None) -> dict[str, Any]:
+def _serialize_email_log(lg: CargoEmailLog) -> dict[str, Any]:
+    return {
+        "id": lg.id,
+        "recipient_email": lg.recipient_email,
+        "subject": lg.subject,
+        "custom_note": lg.custom_note,
+        "delivery_channel": lg.delivery_channel,
+        "delivery_status": lg.delivery_status,
+        "delivery_error": lg.delivery_error,
+        "sent_by_name": lg.sent_by_name,
+        "sent_at": lg.sent_at.isoformat() if lg.sent_at else "",
+    }
+
+
+def _serialize_cargo_internal(
+    c: TrackedCargo,
+    events: list[CargoTrackingEvent] | None = None,
+    email_logs: list[CargoEmailLog] | None = None,
+) -> dict[str, Any]:
     st = _stage_info(c.stage_index)
     urls = _share_urls(c.tracking_code)
     return {
@@ -148,6 +172,7 @@ def _serialize_cargo_internal(c: TrackedCargo, events: list[CargoTrackingEvent] 
         "source_ref_id": c.source_ref_id,
         "customer_name": c.customer_name,
         "customer_phone": c.customer_phone,
+        "customer_email": c.customer_email or "",
         "cargo_name": c.cargo_name,
         "weight_kg": c.weight_kg,
         "packages_count": c.packages_count,
@@ -171,11 +196,264 @@ def _serialize_cargo_internal(c: TrackedCargo, events: list[CargoTrackingEvent] 
         "show_driver_to_customer": bool(c.show_driver_to_customer),
         "view_count": int(c.view_count or 0),
         "last_viewed_at": c.last_viewed_at.isoformat() if c.last_viewed_at else "",
+        "email_sent_count": int(c.email_sent_count or 0),
+        "last_emailed_at": c.last_emailed_at.isoformat() if c.last_emailed_at else "",
         "is_active": bool(c.is_active),
         "updated_at": c.updated_at.isoformat() if c.updated_at else "",
         "created_at": c.created_at.isoformat() if c.created_at else "",
         **({"events": [_serialize_event(e) for e in events]} if events is not None else {}),
+        **({"email_logs": [_serialize_email_log(lg) for lg in email_logs]} if email_logs is not None else {}),
     }
+
+
+def _build_tracking_email(
+    cargo: TrackedCargo,
+    profile: Optional[TrackingCompanyProfile],
+    *,
+    subject_override: str = "",
+    custom_note: str = "",
+    is_status_update: bool = False,
+) -> tuple[str, str, str]:
+    """Builds a clean UYOL-branded HTML + plain-text email with tracking code and live link."""
+    st = _stage_info(cargo.stage_index)
+    urls = _share_urls(cargo.tracking_code)
+    track_url = urls["short_url"]
+    fallback_url = urls["fallback_url"]
+    comp_name = (profile.company_name if profile and profile.company_name else "UYOL Logistics").strip()
+    cust_name = (cargo.customer_name or "Hörmətli müştəri").strip()
+    route_str = f"{cargo.origin_city} → {cargo.destination_city}"
+    cur_loc = cargo.current_location or cargo.origin_city or "—"
+    eta_txt = f"{cargo.eta_date} {cargo.eta_window}".strip() if cargo.eta_date else "Dəqiqləşdirilir"
+    plate_txt = cargo.vehicle_plate if cargo.show_vehicle_to_customer and cargo.vehicle_plate else ""
+
+    default_subject = (
+        f"Yük Statusu Yeniləndi: {st['label_az']} · {cargo.tracking_code} ({route_str})"
+        if is_status_update
+        else f"Yük İzləmə Kodunuz: {cargo.tracking_code} ({route_str}) — {comp_name}"
+    )
+    subject = subject_override.strip() or default_subject
+
+    greeting_line = (
+        f"Hörmətli {cust_name}, {route_str} marşrutu üzrə yükünüzün statusu yeniləndi."
+        if is_status_update
+        else f"Hörmətli {cust_name}, {route_str} marşrutu üzrə yükünüzü real vaxtda izləməyiniz üçün xüsusi izləmə kodunuz və linkiniz hazırdır."
+    )
+
+    extra_plain = f"\nƏlavə qeyd: {custom_note.strip()}\n" if custom_note.strip() else ""
+    support_parts = []
+    if profile and profile.support_phone:
+        support_parts.append(f"Telefon: {profile.support_phone}")
+    if profile and profile.whatsapp_number:
+        support_parts.append(f"WhatsApp: {profile.whatsapp_number}")
+    if profile and profile.support_email:
+        support_parts.append(f"E-poçt: {profile.support_email}")
+    support_plain = ("\nƏlaqə: " + " | ".join(support_parts)) if support_parts else ""
+
+    body_text = (
+        f"{greeting_line}\n"
+        f"{extra_plain}\n"
+        f"=== YÜK İZLƏMƏ MƏLUMATLARI ===\n"
+        f"İzləmə Kodu: {cargo.tracking_code}\n"
+        f"Canlı İzləmə Linki: {track_url}\n"
+        f"Alternativ Link: {fallback_url}\n"
+        f"Marşrut: {route_str}\n"
+        f"Yük: {cargo.cargo_name or 'Kommersiya yükü'}\n"
+        f"Cari Mərhələ: {st['label_az']} ({st['progress']}%)\n"
+        f"Cari Məkan: {cur_loc}\n"
+        f"Təxmini Çatma Tarixi (ETA): {eta_txt}\n"
+        + (f"Nəqliyyat №: {plate_txt}\n" if plate_txt else "")
+        + (f"Qeyd: {cargo.status_note}\n" if cargo.status_note else "")
+        + f"{support_plain}\n\n"
+        f"Hörmətlə,\n{comp_name}"
+    )
+
+    e = html_lib.escape
+    extra_html = (
+        f'<div style="margin:14px 0;padding:12px 14px;background:#FFFBEB;border-left:4px solid #F59E0B;border-radius:8px;font-size:13px;color:#78350F;"><b>Əlavə qeyd:</b> {e(custom_note.strip())}</div>'
+        if custom_note.strip()
+        else ""
+    )
+    delay_html = (
+        f'<div style="margin:12px 0;padding:10px 14px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;font-size:12.5px;color:#991B1B;"><b>Gecikmə xəbərdarlığı:</b> {e(cargo.delay_note or "Yolda qısamüddətli gecikmə qeydə alınıb.")}</div>'
+        if cargo.is_delayed
+        else ""
+    )
+    support_html = (
+        f'<div style="margin-top:18px;padding-top:14px;border-top:1px solid #E6E6EE;font-size:12px;color:#555555;">'
+        f'<b>Sualınız var?</b> ' + " &nbsp;·&nbsp; ".join(e(x) for x in support_parts) + "</div>"
+        if support_parts
+        else ""
+    )
+
+    body_html = f"""
+    <div style="font-family:Poppins,Inter,Arial,sans-serif;background:#F2F2F7;padding:24px;">
+      <div style="max-width:580px;margin:0 auto;background:#FCFCFC;border-radius:16px;overflow:hidden;border:1px solid #E4E6EE;">
+        <div style="background:#1E1E1E;color:#F2F2F2;padding:22px 26px;">
+          <div style="color:#DDF32C;font-weight:800;font-size:18px;letter-spacing:0.3px;">{e(comp_name)}</div>
+          <div style="font-size:12px;color:#CFCFD8;margin-top:3px;">Canlı Müştəri Yük İzləmə Bildirişi</div>
+        </div>
+        <div style="padding:24px 26px;color:#1E1E1E;font-size:14px;line-height:1.6;">
+          <p style="margin-top:0;">{e(greeting_line)}</p>
+          {extra_html}
+          {delay_html}
+          <div style="margin:18px 0;padding:16px 18px;background:#F6F7FB;border:1px solid #E2E4EC;border-radius:12px;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#64748B;letter-spacing:0.6px;">İzləmə Kodunuz</div>
+            <div style="margin-top:6px;">
+              <span style="display:inline-block;background:#1E1E1E;color:#DDF32C;font-family:monospace;font-size:20px;font-weight:800;padding:6px 16px;border-radius:9px;letter-spacing:1.2px;">{e(cargo.tracking_code)}</span>
+            </div>
+            <div style="margin-top:14px;font-size:13px;color:#1E1E1E;">
+              <div style="margin:4px 0;"><b>Marşrut:</b> {e(route_str)}</div>
+              <div style="margin:4px 0;"><b>Yük:</b> {e(cargo.cargo_name or "Kommersiya yükü")}</div>
+              <div style="margin:4px 0;"><b>Cari Mərhələ:</b> <span style="color:#0284C7;font-weight:700;">{e(st["label_az"])} ({st["progress"]}%)</span></div>
+              <div style="margin:4px 0;"><b>Cari Məkan:</b> {e(cur_loc)}</div>
+              <div style="margin:4px 0;"><b>Təxmini Çatma (ETA):</b> {e(eta_txt)}</div>
+              {f'<div style="margin:4px 0;"><b>Nəqliyyat №:</b> {e(plate_txt)}</div>' if plate_txt else ''}
+            </div>
+            <div style="margin-top:12px;background:#E2E8F0;height:8px;border-radius:999px;overflow:hidden;">
+              <div style="background:#1E1E1E;width:{st['progress']}%;height:100%;"></div>
+            </div>
+          </div>
+
+          <div style="text-align:center;margin:22px 0;">
+            <a href="{e(track_url)}" style="display:inline-block;background:#DDF32C;color:#1E1E1E;font-weight:800;font-size:14px;text-decoration:none;padding:13px 28px;border-radius:11px;">
+              Yükümü Canlı İzlə →
+            </a>
+          </div>
+
+          <p style="font-size:12px;color:#555555;margin-bottom:4px;">
+            Düymə açılmırsa, linki brauzerə kopyalayın:<br/>
+            <a href="{e(track_url)}" style="color:#0284C7;word-break:break-all;">{e(track_url)}</a>
+          </p>
+          <p style="font-size:11px;color:#777777;margin-top:4px;">
+            Alternativ ünvan: <a href="{e(fallback_url)}" style="color:#555555;">{e(fallback_url)}</a>
+          </p>
+          {support_html}
+        </div>
+      </div>
+    </div>
+    """
+    return subject, body_text, body_html
+
+
+def _send_direct_smtp(
+    recipients: list[str],
+    subject: str,
+    body_text: str,
+    body_html: str,
+) -> tuple[bool, str]:
+    if not config.smtp_host:
+        return False, "SMTP_HOST konfiqurasiya edilməyib"
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = config.smtp_from
+        msg["To"] = ", ".join(recipients)
+        msg.attach(MIMEText(body_text, "plain", "utf-8"))
+        msg.attach(MIMEText(body_html, "html", "utf-8"))
+
+        with smtplib.SMTP(config.smtp_host, config.smtp_port, timeout=12) as server:
+            if config.smtp_use_tls:
+                server.starttls()
+            if config.smtp_user:
+                server.login(config.smtp_user, config.smtp_password)
+            server.sendmail(config.smtp_from, recipients, msg.as_string())
+        return True, ""
+    except Exception as exc:
+        return False, str(exc)[:300]
+
+
+async def _deliver_tracking_email(
+    db: AsyncSession,
+    cargo: TrackedCargo,
+    actor: dict[str, Any],
+    recipient_email: str,
+    *,
+    subject_override: str = "",
+    custom_note: str = "",
+    is_status_update: bool = False,
+    save_email_to_cargo: bool = True,
+) -> dict[str, Any]:
+    raw_recipients = [x.strip() for x in re.split(r"[,;]+", (recipient_email or "").strip()) if x.strip()]
+    valid_recipients = [x for x in raw_recipients if "@" in x and "." in x.split("@")[-1]]
+    if not valid_recipients:
+        raise HTTPException(status_code=400, detail="Düzgün müştəri e-poçt ünvanı daxil edin.")
+
+    profile = (
+        await db.execute(
+            select(TrackingCompanyProfile).where(TrackingCompanyProfile.tenant_id == cargo.tenant_id)
+        )
+    ).scalar_one_or_none()
+
+    subject, body_text, body_html = _build_tracking_email(
+        cargo,
+        profile,
+        subject_override=subject_override,
+        custom_note=custom_note,
+        is_status_update=is_status_update,
+    )
+
+    channel = "outbox"
+    status = "outbox_ready"
+    err_detail = ""
+
+    # Priority 1: Send via user's corporate mailbox in 08-email (mail.uyol.app)
+    raw_token = (actor.get("raw_token") or "").strip()
+    if raw_token and config.email_service_url:
+        try:
+            async with httpx.AsyncClient(timeout=12.0) as client:
+                r = await client.post(
+                    f"{config.email_service_url.rstrip('/')}/api/v1/email/send",
+                    headers={"Authorization": f"Bearer {raw_token}"},
+                    data={
+                        "to": ", ".join(valid_recipients),
+                        "subject": subject,
+                        "body_text": body_text,
+                        "body_html": body_html,
+                    },
+                )
+            if r.status_code < 300:
+                channel = "mailbox"
+                status = "sent"
+            else:
+                try:
+                    err_detail = str(r.json().get("detail") or f"HTTP {r.status_code}")[:240]
+                except Exception:
+                    err_detail = f"08-email HTTP {r.status_code}"
+        except Exception as exc:
+            err_detail = f"08-email: {str(exc)[:180]}"
+
+    # Priority 2: Platform SMTP fallback (e.g. no-reply@uyol.app on mail.uyol.app)
+    if status != "sent" and config.smtp_host:
+        ok, smtp_err = await asyncio.to_thread(_send_direct_smtp, valid_recipients, subject, body_text, body_html)
+        if ok:
+            channel = "smtp"
+            status = "sent"
+            err_detail = ""
+        else:
+            channel = "smtp"
+            status = "failed"
+            err_detail = f"{err_detail} | SMTP: {smtp_err}".strip(" |")
+
+    if save_email_to_cargo and valid_recipients:
+        cargo.customer_email = valid_recipients[0]
+    if status == "sent":
+        cargo.email_sent_count = int(cargo.email_sent_count or 0) + 1
+        cargo.last_emailed_at = _utcnow()
+
+    log_row = CargoEmailLog(
+        tenant_id=cargo.tenant_id,
+        cargo_id=cargo.id,
+        recipient_email=", ".join(valid_recipients)[:240],
+        subject=subject[:260],
+        custom_note=custom_note.strip(),
+        delivery_channel=channel,
+        delivery_status=status,
+        delivery_error=err_detail,
+        sent_by_name=actor.get("actor_name") or "",
+    )
+    db.add(log_row)
+    await db.flush()
+    return _serialize_email_log(log_row)
 
 
 def _serialize_cargo_public(
@@ -312,6 +590,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+attach_universal_audit_middleware(app, "tracking")
 attach_service_license_guard(
     app,
     "tracking",
@@ -343,6 +622,9 @@ class CargoCreateRequest(BaseModel):
     tracking_code: str = Field(default="", max_length=44)
     customer_name: str = Field(..., min_length=2, max_length=180)
     customer_phone: str = Field(default="", max_length=48)
+    customer_email: str = Field(default="", max_length=180)
+    send_email_now: bool = False
+    email_custom_note: str = Field(default="", max_length=600)
     cargo_name: str = Field(default="Kommersiya yükü", max_length=220)
     weight_kg: float = Field(default=0.0, ge=0)
     packages_count: int = Field(default=0, ge=0)
@@ -366,6 +648,7 @@ class CargoCreateRequest(BaseModel):
 class CargoUpdateRequest(BaseModel):
     customer_name: Optional[str] = None
     customer_phone: Optional[str] = None
+    customer_email: Optional[str] = None
     cargo_name: Optional[str] = None
     weight_kg: Optional[float] = None
     packages_count: Optional[int] = None
@@ -395,6 +678,15 @@ class AddEventRequest(BaseModel):
     eta_date: Optional[str] = None
     is_delayed: Optional[bool] = None
     delay_note: Optional[str] = None
+    notify_customer_email: bool = False
+    recipient_email: str = Field(default="", max_length=240)
+
+
+class SendTrackingEmailRequest(BaseModel):
+    recipient_email: str = Field(..., min_length=5, max_length=240)
+    subject: str = Field(default="", max_length=260)
+    custom_note: str = Field(default="", max_length=800)
+    save_email_to_cargo: bool = True
 
 
 # ---------- Health ----------
@@ -583,7 +875,14 @@ async def get_tracked_cargo(
             .order_by(desc(CargoTrackingEvent.event_time))
         )
     ).scalars().all()
-    return _serialize_cargo_internal(c, evs)
+    logs = (
+        await db.execute(
+            select(CargoEmailLog)
+            .where(CargoEmailLog.cargo_id == c.id)
+            .order_by(desc(CargoEmailLog.sent_at))
+        )
+    ).scalars().all()
+    return _serialize_cargo_internal(c, evs, logs)
 
 
 @app.post("/api/v1/tracking/cargos", status_code=201, tags=["Tracking: Cargos"])
@@ -619,6 +918,7 @@ async def create_tracked_cargo(
         source_type="manual",
         customer_name=body.customer_name.strip(),
         customer_phone=body.customer_phone.strip(),
+        customer_email=body.customer_email.strip().lower(),
         cargo_name=body.cargo_name.strip() or "Kommersiya yükü",
         weight_kg=body.weight_kg,
         packages_count=body.packages_count,
@@ -652,9 +952,28 @@ async def create_tracked_cargo(
         created_by_name=actor["actor_name"],
     )
     db.add(ev)
+    email_delivery: Optional[dict[str, Any]] = None
+    if body.send_email_now and body.customer_email.strip():
+        email_delivery = await _deliver_tracking_email(
+            db,
+            cargo,
+            actor,
+            body.customer_email.strip(),
+            custom_note=body.email_custom_note,
+            is_status_update=False,
+            save_email_to_cargo=True,
+        )
     await db.commit()
     await db.refresh(cargo)
-    return _serialize_cargo_internal(cargo, [ev])
+    logs = (
+        await db.execute(
+            select(CargoEmailLog).where(CargoEmailLog.cargo_id == cargo.id).order_by(desc(CargoEmailLog.sent_at))
+        )
+    ).scalars().all()
+    payload = _serialize_cargo_internal(cargo, [ev], logs)
+    if email_delivery is not None:
+        payload["email_delivery"] = email_delivery
+    return payload
 
 
 @app.post("/api/v1/tracking/cargos/import-road", tags=["Tracking: Cargos"])
@@ -874,6 +1193,18 @@ async def add_cargo_event(
         created_by_name=actor["actor_name"],
     )
     db.add(ev)
+    email_delivery: Optional[dict[str, Any]] = None
+    target_email = body.recipient_email.strip() or (c.customer_email or "").strip()
+    if body.notify_customer_email and target_email:
+        email_delivery = await _deliver_tracking_email(
+            db,
+            c,
+            actor,
+            target_email,
+            custom_note=body.note.strip(),
+            is_status_update=True,
+            save_email_to_cargo=True,
+        )
     await db.commit()
     await db.refresh(c)
     evs = (
@@ -881,7 +1212,65 @@ async def add_cargo_event(
             select(CargoTrackingEvent).where(CargoTrackingEvent.cargo_id == c.id).order_by(desc(CargoTrackingEvent.event_time))
         )
     ).scalars().all()
-    return _serialize_cargo_internal(c, evs)
+    logs = (
+        await db.execute(
+            select(CargoEmailLog).where(CargoEmailLog.cargo_id == c.id).order_by(desc(CargoEmailLog.sent_at))
+        )
+    ).scalars().all()
+    payload = _serialize_cargo_internal(c, evs, logs)
+    if email_delivery is not None:
+        payload["email_delivery"] = email_delivery
+    return payload
+
+
+@app.post("/api/v1/tracking/cargos/{cargo_id}/send-email", tags=["Tracking: Email"])
+async def send_cargo_tracking_email(
+    cargo_id: str,
+    body: SendTrackingEmailRequest,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_internal_sync_secret: Optional[str] = Header(default=None),
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Sends the customer a branded HTML email with tracking code + direct track.uyol.app link."""
+    actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
+    _require_perm(actor, "tracking.cargos.view", "Müştəriyə izləmə linki göndərmək üçün icazəniz yoxdur.")
+    c = (
+        await db.execute(
+            select(TrackedCargo).where(TrackedCargo.id == cargo_id, TrackedCargo.tenant_id == actor["tenant_id"])
+        )
+    ).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="Yük izləmə kartı tapılmadı.")
+
+    delivery = await _deliver_tracking_email(
+        db,
+        c,
+        actor,
+        body.recipient_email,
+        subject_override=body.subject,
+        custom_note=body.custom_note,
+        is_status_update=False,
+        save_email_to_cargo=body.save_email_to_cargo,
+    )
+    await db.commit()
+    await db.refresh(c)
+    evs = (
+        await db.execute(
+            select(CargoTrackingEvent).where(CargoTrackingEvent.cargo_id == c.id).order_by(desc(CargoTrackingEvent.event_time))
+        )
+    ).scalars().all()
+    logs = (
+        await db.execute(
+            select(CargoEmailLog).where(CargoEmailLog.cargo_id == c.id).order_by(desc(CargoEmailLog.sent_at))
+        )
+    ).scalars().all()
+    return {
+        "ok": delivery["delivery_status"] == "sent",
+        "email_delivery": delivery,
+        "cargo": _serialize_cargo_internal(c, evs, logs),
+    }
 
 
 @app.delete("/api/v1/tracking/cargos/{cargo_id}", tags=["Tracking: Cargos"])

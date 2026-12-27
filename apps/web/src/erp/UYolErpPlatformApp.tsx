@@ -547,8 +547,8 @@ const TASK_PAGES: TaskPageDef[] = [
   {
     id: "customer_tracking",
     label: "Müştəri Yük İzləmə (track.uyol.app)",
-    group: "logistics",
-    groupLabel: "Logistika",
+    group: "tracking",
+    groupLabel: "Müştəri Yük İzləmə",
     service: "tracking",
     anyPermissions: [
       "tracking.cargos.view",
@@ -749,8 +749,12 @@ export default function UYolErpPlatformApp() {
       isSuperAdmin ||
       svcId === "documents" ||
       allowedServices.includes(svcId) ||
-      (svcId === "logistics" && allowedServices.includes("road")),
-    [isSuperAdmin, allowedServices]
+      (svcId === "logistics" && allowedServices.includes("road")) ||
+      (svcId === "tracking" &&
+        (allowedServices.includes("logistics") || allowedServices.includes("road")) &&
+        serviceLicenses?.tracking?.enabled !== false &&
+        !serviceLicenses?.tracking?.expired),
+    [isSuperAdmin, allowedServices, serviceLicenses]
   );
 
   const hasPerm = useCallback(
@@ -996,6 +1000,7 @@ export default function UYolErpPlatformApp() {
       crm: "#FB923C",
       webpage: "#22D3EE",
       telegram_chat: "#38BDF8",
+      tracking: "#22D3EE",
       custom: "#38BDF8",
     };
 
@@ -2427,6 +2432,7 @@ export default function UYolErpPlatformApp() {
             PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`] ? (
               <PageOperationsTablesSplit
                 pageKey={`work:${activeTaskDef.id}`}
+                defaultOpsTab={activeTaskDef.id === "customer_tracking" ? "overview" : "tasks"}
                 tableIds={PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`]}
                 interactiveTableRenderers={getInteractiveTableRenderers(`work:${activeTaskDef.id}`)}
                 canViewOperations={hasAnyPerm(activeTaskDef.anyPermissions)}
