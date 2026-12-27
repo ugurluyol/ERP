@@ -621,10 +621,11 @@ attach_service_license_guard(
 
 app.include_router(
     create_dynamic_columns_router(
-        service_id="studio",
-        entity_tables={"studio_modules": "studio_modules", "studio_tables": "studio_tables"},
+        service_name="15-studio",
         get_db=get_db,
         tenant_id=config.default_tenant_id,
+        storage_dir=Path(__file__).resolve().parent.parent / "storage" / "column_files",
+        entity_table_map={"studio_modules": "studio_modules", "studio_tables": "studio_tables"},
     )
 )
 
