@@ -129,6 +129,17 @@ export function reconcileNavLayout(
         label: node.label || "",
       });
     } else if (node.type === "group") {
+      // Automatically dissolve legacy `def_database` group now that DB tables live inside their own pages
+      // (keeping standalone Sənədlər & Fayllar directly at top level instead of trapped in an old group!)
+      if (node.id === "def_database") {
+        for (const k of Array.isArray(node.items) ? node.items : []) {
+          if (validKeys.has(k) && !seen.has(k)) {
+            seen.add(k);
+            out.push({ type: "link", key: k });
+          }
+        }
+        continue;
+      }
       const cleanItems: string[] = [];
       for (const k of Array.isArray(node.items) ? node.items : []) {
         if (validKeys.has(k) && !seen.has(k)) {

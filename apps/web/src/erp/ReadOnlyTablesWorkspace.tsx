@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Database, Download, Eye, Link2, Paperclip, RefreshCw, Search, Table2 } from "lucide-react";
-import { apiFetch, resolveDocumentMediaUrl, trackAuditEvent } from "@/lib/api";
+import { ArrowLeft, ArrowRight, Database, Download, Eye, Link2, Paperclip, RefreshCw, Search, Table2 } from "lucide-react";
+import { apiFetch, financeFetch, resolveDocumentMediaUrl, trackAuditEvent } from "@/lib/api";
 import {
   SchemaManageButton,
   type ServiceId,
@@ -15,6 +15,8 @@ export interface ReadOnlyTableDef {
   id: string;
   label: string;
   permission: string;
+  /** Optional alternative permissions that also allow viewing this embedded table */
+  anyPermissions?: string[];
   service: ServiceId;
   entityType: string;
   endpoint: string;
@@ -381,10 +383,441 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
     taskPageLabel: "Sayt Müraciətləri",
     writePermissions: ["webpage.leads.manage"],
   },
+
+  // --- Embedded Tables for 2-Part Split Pages (Operations | Tables) ---
+  // Admin
+  {
+    id: "admin_accounts",
+    label: "İstifadəçi Hesabları Cədvəli",
+    permission: "admin.users.view",
+    anyPermissions: ["admin.users.view", "admin.users.create", "admin.users.edit"],
+    service: "admin",
+    entityType: "admin_accounts",
+    endpoint: "/api/v1/auth/accounts",
+    extractRows: (d) => d?.accounts || [],
+    columns: [
+      { key: "full_name", label: "Ad Soyad" },
+      { key: "email", label: "Korporativ E-poçt" },
+      { key: "personal_email", label: "Şəxsi E-poçt" },
+      { key: "role_name", label: "Rol" },
+      { key: "position", label: "Vəzifə" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "admin_roles",
+    label: "Rollar & İcazələr Cədvəli",
+    permission: "admin.roles.view",
+    anyPermissions: ["admin.roles.view", "admin.roles.edit", "admin.users.view"],
+    service: "admin",
+    entityType: "admin_roles",
+    endpoint: "/api/v1/auth/roles",
+    extractRows: (d) => d?.roles || [],
+    columns: [
+      { key: "name", label: "Rolun Adı" },
+      { key: "code", label: "Kod" },
+      { key: "scope", label: "Səviyyə" },
+      { key: "description", label: "Təsvir" },
+    ],
+  },
+  {
+    id: "admin_balance",
+    label: "Balans Əməliyyatları Cədvəli",
+    permission: "admin.balance.view",
+    anyPermissions: ["admin.balance.view", "admin.balance.topup"],
+    service: "admin",
+    entityType: "admin_balance_tx",
+    endpoint: "/api/v1/admin/balance",
+    extractRows: (d) => d?.transactions || [],
+    columns: [
+      { key: "reference_code", label: "Referans №" },
+      { key: "tx_type", label: "Əməliyyat" },
+      { key: "direction", label: "İstiqamət" },
+      { key: "amount", label: "Məbləğ" },
+      { key: "currency", label: "Valyuta" },
+      { key: "balance_after", label: "Sonra Balans" },
+      { key: "payment_method", label: "Üsul" },
+      { key: "status", label: "Status" },
+      { key: "created_at", label: "Tarix" },
+    ],
+  },
+
+  // Finance
+  {
+    id: "fin_trips_tbl",
+    label: "Reys Rentabelliyi (P&L) Cədvəli",
+    permission: "finance.trip_pnl.view",
+    anyPermissions: ["finance.trip_pnl.view", "finance.trip_pnl.edit"],
+    service: "finance",
+    entityType: "finance_trips",
+    endpoint: "/api/v1/finance/trips",
+    extractRows: (d) => d?.trips || [],
+    columns: [
+      { key: "shipment_code", label: "Reys / Sifariş №" },
+      { key: "customer_name", label: "Müştəri" },
+      { key: "route_label", label: "Marşrut" },
+      { key: "revenue_azn", label: "Gəlir (AZN)" },
+      { key: "cost_azn", label: "Maya Dəyəri (AZN)" },
+      { key: "net_profit_azn", label: "Xalis Mənfəət" },
+      { key: "margin_pct", label: "Marja %" },
+    ],
+  },
+  {
+    id: "fin_counterparties",
+    label: "Kontragent Balansları (AR / AP)",
+    permission: "finance.arap.view",
+    anyPermissions: ["finance.arap.view", "finance.arap.reconcile"],
+    service: "finance",
+    entityType: "finance_counterparties",
+    endpoint: "/api/v1/finance/counterparties",
+    extractRows: (d) => d?.counterparties || [],
+    columns: [
+      { key: "name", label: "Kontragent" },
+      { key: "counterparty_type", label: "Növ" },
+      { key: "voen", label: "VÖEN" },
+      { key: "ar_balance_azn", label: "Debitor (AR)" },
+      { key: "ap_balance_azn", label: "Kreditor (AP)" },
+      { key: "net_balance_azn", label: "Xalis Balans" },
+    ],
+  },
+  {
+    id: "fin_notes",
+    label: "Credit / Debit Notes Cədvəli",
+    permission: "finance.arap.view",
+    anyPermissions: ["finance.arap.view", "finance.arap.reconcile"],
+    service: "finance",
+    entityType: "finance_notes",
+    endpoint: "/api/v1/finance/adjustment-notes",
+    extractRows: (d) => d?.notes || [],
+    columns: [
+      { key: "note_number", label: "Akt №" },
+      { key: "note_type", label: "Növ" },
+      { key: "counterparty_name", label: "Kontragent" },
+      { key: "reason_text", label: "Səbəb" },
+      { key: "amount_orig", label: "Məbləğ" },
+      { key: "currency", label: "Valyuta" },
+    ],
+  },
+  {
+    id: "fin_payments",
+    label: "Bank & Kassa Hərəkətləri Cədvəli",
+    permission: "finance.bank.import",
+    anyPermissions: ["finance.bank.import", "finance.cash.manage"],
+    service: "finance",
+    entityType: "finance_payments",
+    endpoint: "/api/v1/finance/payments",
+    extractRows: (d) => d?.payments || [],
+    columns: [
+      { key: "payment_date", label: "Tarix" },
+      { key: "direction", label: "İstiqamət" },
+      { key: "account_name", label: "Hesab / Kassa" },
+      { key: "counterparty_name", label: "Kontragent" },
+      { key: "amount_orig", label: "Məbləğ" },
+      { key: "currency", label: "Valyuta" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "fin_fleet_expenses",
+    label: "Avtopark Maliyyə Xərcləri Cədvəli",
+    permission: "finance.fleet_costs.manage",
+    anyPermissions: ["finance.fleet_costs.manage"],
+    service: "finance",
+    entityType: "finance_fleet_expenses",
+    endpoint: "/api/v1/finance/fleet/expenses",
+    extractRows: (d) => d?.expenses || [],
+    columns: [
+      { key: "expense_date", label: "Tarix" },
+      { key: "vehicle_plate", label: "Maşın №" },
+      { key: "category", label: "Kateqoriya" },
+      { key: "description", label: "Təsvir" },
+      { key: "amount_azn", label: "Məbləğ (AZN)" },
+    ],
+  },
+  {
+    id: "fin_ledger",
+    label: "Mühasibat Jurnalı (1C) Cədvəli",
+    permission: "finance.export_1c",
+    anyPermissions: ["finance.export_1c", "finance.fx.manage"],
+    service: "finance",
+    entityType: "finance_ledger",
+    endpoint: "/api/v1/finance/ledger?limit=100",
+    extractRows: (d) => d?.entries || d?.ledger || d?.items || [],
+    columns: [
+      { key: "entry_date", label: "Tarix" },
+      { key: "doc_ref", label: "Sənəd №" },
+      { key: "debit_account", label: "Debet" },
+      { key: "credit_account", label: "Kredit" },
+      { key: "amount_azn", label: "Məbləğ (AZN)" },
+      { key: "description", label: "Təsvir" },
+    ],
+  },
+
+  // HR
+  {
+    id: "hr_vacancies",
+    label: "Vakansiyalar Cədvəli",
+    permission: "hr.vacancy.create",
+    anyPermissions: ["hr.vacancy.create", "hr.safety.manage", "hr.dashboard.view"],
+    service: "hr",
+    entityType: "hr_vacancies",
+    endpoint: "/api/v1/hr/recruitment",
+    extractRows: (d) => d?.vacancies || [],
+    columns: [
+      { key: "title", label: "Vakansiya" },
+      { key: "department", label: "Şöbə" },
+      { key: "salary_range", label: "Maaş aralığı" },
+      { key: "candidates_count", label: "Namizəd" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "hr_attendance",
+    label: "Davamiyyət & AETR Cədvəli",
+    permission: "hr.attendance.manage",
+    anyPermissions: ["hr.attendance.manage"],
+    service: "hr",
+    entityType: "hr_attendance",
+    endpoint: "/api/v1/hr/attendance",
+    extractRows: (d) => d?.records || d?.attendance || d?.items || [],
+    columns: [
+      { key: "work_date", label: "Tarix" },
+      { key: "employee_name", label: "Əməkdaş" },
+      { key: "status", label: "Status" },
+      { key: "hours_worked", label: "İş saatı" },
+      { key: "driving_hours", label: "AETR Sürmə" },
+      { key: "notes", label: "Qeyd" },
+    ],
+  },
+  {
+    id: "hr_leaves",
+    label: "Məzuniyyət & Ezamiyyət Cədvəli",
+    permission: "hr.leaves.manage",
+    anyPermissions: ["hr.leaves.manage"],
+    service: "hr",
+    entityType: "hr_leaves",
+    endpoint: "/api/v1/hr/leaves",
+    extractRows: (d) => d?.leaves || d?.requests || d?.items || [],
+    columns: [
+      { key: "employee_name", label: "Əməkdaş" },
+      { key: "leave_type", label: "Növ" },
+      { key: "start_date", label: "Başlanğıc" },
+      { key: "end_date", label: "Bitmə" },
+      { key: "days", label: "Gün" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "hr_driver_docs",
+    label: "Sürücü Sənədləri & Viza Cədvəli",
+    permission: "hr.driver_docs.manage",
+    anyPermissions: ["hr.driver_docs.manage"],
+    service: "hr",
+    entityType: "hr_drivers",
+    endpoint: "/api/v1/hr/drivers",
+    extractRows: (d) => d?.drivers || [],
+    columns: [
+      { key: "full_name", label: "Sürücü" },
+      { key: "assigned_vehicle_plate", label: "Maşın №" },
+      { key: "license_categories", label: "Kateqoriya" },
+      { key: "license_expiry", label: "Vəsiqə bitmə" },
+      { key: "tachograph_expiry", label: "Taxoqraf bitmə" },
+      { key: "medical_expiry", label: "Tibbi arayış" },
+      { key: "compliance_status", label: "Status" },
+    ],
+  },
+  {
+    id: "hr_contracts",
+    label: "Əmək Müqavilələri Cədvəli",
+    permission: "hr.contract.create",
+    anyPermissions: ["hr.contract.create"],
+    service: "hr",
+    entityType: "hr_contracts",
+    endpoint: "/api/v1/hr/contracts",
+    extractRows: (d) => d?.contracts || [],
+    columns: [
+      { key: "contract_number", label: "Müqavilə №" },
+      { key: "employee_name", label: "Əməkdaş" },
+      { key: "contract_type", label: "Növ" },
+      { key: "start_date", label: "Başlanğıc" },
+      { key: "end_date", label: "Bitmə" },
+      { key: "status", label: "Status" },
+    ],
+  },
+
+  // Legal
+  {
+    id: "legal_permits",
+    label: "DOZVOL & Beynəlxalq İcazələr Cədvəli",
+    permission: "legal.permits.manage",
+    anyPermissions: ["legal.permits.manage", "tables.permits.view"],
+    service: "legal",
+    entityType: "legal_permits",
+    endpoint: "/api/v1/legal/permits",
+    extractRows: (d) => d?.permits || [],
+    columns: [
+      { key: "permit_number", label: "İcazə №" },
+      { key: "country", label: "Ölkə" },
+      { key: "permit_type", label: "Növ" },
+      { key: "vehicle_plate", label: "Maşın" },
+      { key: "valid_until", label: "Etibarlıdır" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "legal_claims",
+    label: "CMR İddialar Cədvəli",
+    permission: "legal.claims.manage",
+    anyPermissions: ["legal.claims.manage"],
+    service: "legal",
+    entityType: "legal_claims",
+    endpoint: "/api/v1/legal/claims",
+    extractRows: (d) => d?.claims || [],
+    columns: [
+      { key: "claim_number", label: "İddia №" },
+      { key: "shipment_code", label: "Reys №" },
+      { key: "claimant_name", label: "İddiaçı" },
+      { key: "claim_type", label: "Növ" },
+      { key: "claimed_amount_azn", label: "Məbləğ (AZN)" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "legal_damage",
+    label: "Zərər Aktları Cədvəli",
+    permission: "legal.damage_act.create",
+    anyPermissions: ["legal.damage_act.create", "legal.claims.manage"],
+    service: "legal",
+    entityType: "legal_damage_protocols",
+    endpoint: "/api/v1/legal/damage-protocols",
+    extractRows: (d) => d?.protocols || d?.items || [],
+    columns: [
+      { key: "protocol_number", label: "Akt №" },
+      { key: "shipment_code", label: "Reys №" },
+      { key: "incident_date", label: "Hadisə tarixi" },
+      { key: "damage_summary", label: "Zərər təsviri" },
+      { key: "estimated_loss_azn", label: "Zərər (AZN)" },
+      { key: "status", label: "Status" },
+    ],
+  },
+
+  // CRM
+  {
+    id: "crm_quotes",
+    label: "Qiymət Təklifləri Cədvəli",
+    permission: "crm.quote.create",
+    anyPermissions: ["crm.quote.create", "crm.deals.manage"],
+    service: "crm",
+    entityType: "crm_quotes",
+    endpoint: "/api/v1/crm/quotes",
+    extractRows: (d) => d?.quotes || [],
+    columns: [
+      { key: "quote_number", label: "Təklif №" },
+      { key: "company_name", label: "Müştəri" },
+      { key: "route", label: "Marşrut" },
+      { key: "total_amount", label: "Məbləğ" },
+      { key: "currency", label: "Valyuta" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "crm_activities",
+    label: "Satış Aktivlikləri & SLA Cədvəli",
+    permission: "crm.activities.manage",
+    anyPermissions: ["crm.activities.manage"],
+    service: "crm",
+    entityType: "crm_activities",
+    endpoint: "/api/v1/crm/activities",
+    extractRows: (d) => d?.activities || [],
+    columns: [
+      { key: "activity_type", label: "Növ" },
+      { key: "subject", label: "Mövzu" },
+      { key: "company_name", label: "Müştəri" },
+      { key: "owner_name", label: "Menecer" },
+      { key: "due_date", label: "Tarix" },
+      { key: "status", label: "Status" },
+    ],
+  },
+  {
+    id: "crm_campaigns",
+    label: "Sosial Kampaniyalar Cədvəli",
+    permission: "crm.social.campaigns",
+    anyPermissions: ["crm.social.campaigns"],
+    service: "crm",
+    entityType: "crm_campaigns",
+    endpoint: "/api/v1/crm/social/campaigns",
+    extractRows: (d) => d?.campaigns || [],
+    columns: [
+      { key: "name", label: "Kampaniya" },
+      { key: "channel", label: "Kanal" },
+      { key: "budget_azn", label: "Büdcə (AZN)" },
+      { key: "leads_generated", label: "Müraciət" },
+      { key: "status", label: "Status" },
+    ],
+  },
+
+  // Tasks, Telegram, Tracking
+  {
+    id: "tasks_items",
+    label: "Tapşırıqlar Reyestri Cədvəli",
+    permission: "tasks.kanban.manage",
+    anyPermissions: ["tasks.kanban.manage", "tasks.calendar.view", "tasks.reports.view"],
+    service: "tasks",
+    entityType: "tasks_items",
+    endpoint: "/api/v1/tasks/items",
+    extractRows: (d) => (Array.isArray(d) ? d : d?.items || d?.tasks || []),
+    columns: [
+      { key: "title", label: "Tapşırıq" },
+      { key: "category", label: "Kateqoriya" },
+      { key: "assignee_name", label: "Məsul şəxs" },
+      { key: "priority", label: "Prioritet" },
+      { key: "status", label: "Status" },
+      { key: "due_date", label: "Son tarix" },
+    ],
+  },
+  {
+    id: "telegram_drivers",
+    label: "Telegram Sürücüləri Cədvəli",
+    permission: "telegram.chat.view",
+    anyPermissions: ["telegram.chat.view", "telegram.drivers.link"],
+    service: "telegram",
+    entityType: "telegram_drivers",
+    endpoint: "/api/v1/telegram/drivers",
+    extractRows: (d) => d?.drivers || [],
+    columns: [
+      { key: "full_name", label: "Sürücü" },
+      { key: "phone_number", label: "Telefon" },
+      { key: "vehicle_plate", label: "Maşın №" },
+      { key: "telegram_username", label: "Telegram" },
+      { key: "link_status", label: "Status" },
+      { key: "unread_count", label: "Oxunmamış" },
+    ],
+  },
+  {
+    id: "tracking_cargos",
+    label: "İzlənən Yüklər Cədvəli (track.uyol.app)",
+    permission: "tracking.cargos.view",
+    anyPermissions: ["tracking.cargos.view", "tracking.cargos.manage"],
+    service: "tracking",
+    entityType: "tracked_cargos",
+    endpoint: "/api/v1/tracking/cargos",
+    extractRows: (d) => d?.cargos || d?.items || [],
+    columns: [
+      { key: "tracking_code", label: "İzləmə Kodu" },
+      { key: "customer_name", label: "Müştəri" },
+      { key: "origin_city", label: "Çıxış" },
+      { key: "destination_city", label: "Təyinat" },
+      { key: "current_location", label: "Cari Məkan" },
+      { key: "stage_label", label: "Mərhələ" },
+      { key: "eta_date", label: "ETA" },
+    ],
+  },
 ];
 
 export function ReadOnlyTablesWorkspace({
   tableId,
+  embedded = false,
+  onSwitchToOperations,
   canOpenTaskPage,
   onOpenTaskPage,
   onNotify,
@@ -392,8 +825,11 @@ export function ReadOnlyTablesWorkspace({
   canDeleteColumns = false,
   canBindColumnInputs = false,
   canEditColumnPlacement = false,
+  financeRole = "finance_admin",
 }: {
   tableId: string;
+  embedded?: boolean;
+  onSwitchToOperations?: () => void;
   canOpenTaskPage: (taskPageId: string) => boolean;
   onOpenTaskPage: (taskPageId: string) => void;
   onNotify: (msg: string) => void;
@@ -401,6 +837,7 @@ export function ReadOnlyTablesWorkspace({
   canDeleteColumns?: boolean;
   canBindColumnInputs?: boolean;
   canEditColumnPlacement?: boolean;
+  financeRole?: string;
 }) {
   const tableDef = useMemo(
     () => READ_ONLY_TABLES.find((t) => t.id === tableId) || READ_ONLY_TABLES[0],
@@ -427,7 +864,11 @@ export function ReadOnlyTablesWorkspace({
     setLoading(true);
     setErr(null);
     try {
-      const [data] = await Promise.all([apiFetch<any>(tableDef.endpoint), loadDocLinks()]);
+      const fetchPromise =
+        tableDef.service === "finance"
+          ? financeFetch<any>(tableDef.endpoint, financeRole)
+          : apiFetch<any>(tableDef.endpoint);
+      const [data] = await Promise.all([fetchPromise, loadDocLinks()]);
       setRows(tableDef.extractRows(data) || []);
     } catch (e: any) {
       setRows([]);
@@ -435,7 +876,7 @@ export function ReadOnlyTablesWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [tableDef, loadDocLinks]);
+  }, [tableDef, loadDocLinks, financeRole]);
 
   useEffect(() => {
     setSearch("");
@@ -543,15 +984,27 @@ export function ReadOnlyTablesWorkspace({
             canBindInputs={canBindColumnInputs}
             canEditPlacement={canEditColumnPlacement}
           />
-          {showEditJump && tableDef.taskPageId && (
+          {embedded && onSwitchToOperations ? (
             <button
               type="button"
-              onClick={() => onOpenTaskPage(tableDef.taskPageId!)}
+              onClick={onSwitchToOperations}
               className="uyol-btn-primary px-3.5 py-2 text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <span>{tableDef.taskPageLabel || "Tapşırıq səhifəsinə keç"}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Əməliyyat hissəsinə qayıt</span>
             </button>
+          ) : (
+            showEditJump &&
+            tableDef.taskPageId && (
+              <button
+                type="button"
+                onClick={() => onOpenTaskPage(tableDef.taskPageId!)}
+                className="uyol-btn-primary px-3.5 py-2 text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>{tableDef.taskPageLabel || "Tapşırıq səhifəsinə keç"}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )
           )}
           {(tableDef.extraLinks || []).map((lk) => (
             <ErpLinkButton

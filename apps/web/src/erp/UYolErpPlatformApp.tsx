@@ -156,6 +156,10 @@ import {
 } from "@/erp/ReadOnlyTablesWorkspace";
 import { SidebarNavEditor } from "@/erp/SidebarNavEditor";
 import {
+  PageOperationsTablesSplit,
+  type SplitRequestedView,
+} from "@/erp/PageOperationsTablesSplit";
+import {
   ErpNavigationContext,
   type ErpNavArea,
   type ErpNavHistoryEntry,
@@ -200,6 +204,52 @@ const ROAD_TAB_TO_TASK: Record<string, string> = {
   avtopark: "road_fleet",
   soraqca: "road_refs",
 };
+
+/**
+ * 2-Part Page Structure (Variant A: [Əməliyyat hissəsi] | [Cədvəl hissəsi])
+ * Maps every NON-Logistics page to its embedded DB table(s).
+ * Logistics pages (`road_*`, `log_*`) are intentionally left untouched.
+ * When a page has 2+ tables, the Cədvəl section automatically splits into sub-sections (1 table each).
+ */
+const PAGE_EMBEDDED_TABLES: Record<string, string[]> = {
+  // Admin
+  "admin:accounts": ["admin_accounts", "admin_roles"],
+  "admin:balance": ["admin_balance"],
+  // Tasks
+  "tasks:kanban": ["tasks_items"],
+  // Finance
+  "work:fin_trips": ["fin_trips_tbl"],
+  "work:fin_invoices": ["invoices"],
+  "work:fin_arap": ["fin_counterparties", "fin_notes"],
+  "work:fin_treasury": ["fin_payments", "fin_fleet_expenses", "fin_ledger"],
+  // HR
+  "work:hr_hiring": ["employees", "hr_vacancies"],
+  "work:hr_payroll": ["payroll"],
+  "work:hr_attendance": ["hr_attendance", "hr_leaves"],
+  "work:hr_docs": ["hr_driver_docs", "hr_contracts"],
+  // Legal
+  "work:legal_contracts": ["contracts"],
+  "work:legal_customs": ["customs"],
+  "work:legal_docs": ["legal_permits"],
+  "work:legal_claims": ["legal_claims", "legal_damage"],
+  // CRM
+  "work:crm_sales": ["clients", "deals", "crm_quotes"],
+  "work:crm_social": ["crm_activities", "crm_campaigns"],
+  // Web Page
+  "work:web_leads": ["leads"],
+  // Telegram & Tracking
+  "work:telegram_drivers_chat": ["telegram_drivers"],
+  "work:customer_tracking": ["tracking_cargos"],
+};
+
+/** Reverse lookup: redirects any `{ area: "tables", tab: "<id>" }` link straight to the host page's Cədvəl tab! */
+const EMBEDDED_TABLE_HOST_MAP: Record<string, { area: ErpNavArea; tab: string }> = {};
+for (const [pageKey, tblIds] of Object.entries(PAGE_EMBEDDED_TABLES)) {
+  const [area, tab] = pageKey.split(":") as [ErpNavArea, string];
+  for (const tid of tblIds) {
+    EMBEDDED_TABLE_HOST_MAP[tid] = { area, tab };
+  }
+}
 
 const TASK_PAGES: TaskPageDef[] = [
   // Vahid Logistika Sistemi (6 əsas Road ekranı + Yük Birləşdirmə, Anbar WMS, Tariflər & Əlavə Xərclər)
@@ -526,6 +576,7 @@ export default function UYolErpPlatformApp() {
   const [dragOverTableId, setDragOverTableId] = useState<string | null>(null);
   const [navHistory, setNavHistory] = useState<ErpNavHistoryEntry[]>([]);
   const [requestedSlide, setRequestedSlide] = useState<{ id: string; tick: number } | null>(null);
+  const [requestedSplitView, setRequestedSplitView] = useState<SplitRequestedView | null>(null);
 
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
   const [deadlineFeeDraft, setDeadlineFeeDraft] = useState("150");
@@ -798,21 +849,35 @@ export default function UYolErpPlatformApp() {
   }, [canAccessService, isPrivilegedOwner, hasPerm]);
 
   // 4. Task-First pages derived strictly from atomic permissions + active licenses
-  const visibleTaskPages = useMemo(
-    () =>
-      TASK_PAGES.filter(
-        (tp) => canAccessService(tp.service) && hasAnyPerm(tp.anyPermissions)
-      ),
-    [canAccessService, hasAnyPerm]
+  //    Also shows a non-Logistics page if the user has ONLY its embedded table-view permission!
+  const canViewTable = useCallback(
+    (tableId: string): boolean => {
+      const tb = READ_ONLY_TABLES.find((t) => t.id === tableId);
+      if (!tb) return false;
+      if (!canAccessService(tb.service)) return false;
+      if (isPrivilegedOwner) return true;
+      if (hasPerm(tb.permission)) return true;
+      if (tb.anyPermissions && hasAnyPerm(tb.anyPermissions)) return true;
+      return false;
+    },
+    [canAccessService, isPrivilegedOwner, hasPerm, hasAnyPerm]
   );
 
-  // 5. MƏLUMAT BAZASI (Read-Only table pages + UYOL Drive "Sənədlər & Fayllar")
-  const visibleTables = useMemo(
+  const visibleTaskPages = useMemo(
     () =>
-      READ_ONLY_TABLES.filter(
-        (tb) => canAccessService(tb.service) && hasPerm(tb.permission)
-      ),
-    [canAccessService, hasPerm]
+      TASK_PAGES.filter((tp) => {
+        if (!canAccessService(tp.service)) return false;
+        if (hasAnyPerm(tp.anyPermissions)) return true;
+        const embeddedTbls = PAGE_EMBEDDED_TABLES[`work:${tp.id}`];
+        return Boolean(embeddedTbls && embeddedTbls.some((tid) => canViewTable(tid)));
+      }),
+    [canAccessService, hasAnyPerm, canViewTable]
+  );
+
+  // 5. Accessible DB tables (for embedded Cədvəl tabs & Logistics table links)
+  const visibleTables = useMemo(
+    () => READ_ONLY_TABLES.filter((tb) => canViewTable(tb.id)),
+    [canViewTable]
   );
 
   const canAccessDrive = useMemo(
@@ -896,7 +961,7 @@ export default function UYolErpPlatformApp() {
       icon: React.ComponentType<{ className?: string }>;
       iconColorClass?: string;
       dividerBefore?: boolean;
-      defaultGroup: { id: string; name: string; color: string };
+      defaultGroup?: { id: string; name: string; color: string };
     }> = [];
 
     if (canShowAdmin) {
@@ -955,18 +1020,7 @@ export default function UYolErpPlatformApp() {
         defaultGroup: { id: "def_analytics", name: "Statistika", color: "#A78BFA" },
       });
     }
-    // Məlumat Bazası (Collapsible Sidebar Group: Blue-icon DB Tables + Divider + Sənədlər & Fayllar)
-    for (const tb of visibleTables) {
-      items.push({
-        key: `tables:${tb.id}`,
-        area: "tables",
-        tab: tb.id,
-        label: tb.label,
-        icon: Table2,
-        iconColorClass: "text-[#38BDF8]",
-        defaultGroup: { id: "def_database", name: "Məlumat Bazası", color: "#38BDF8" },
-      });
-    }
+    // Standalone Sənədlər & Fayllar (UYOL Drive) — kept as its own page; DB tables live inside their own pages!
     if (canAccessDrive) {
       items.push({
         key: "tables:documents_vault",
@@ -975,12 +1029,10 @@ export default function UYolErpPlatformApp() {
         label: "Sənədlər & Fayllar",
         icon: FolderArchive,
         iconColorClass: "text-[#34D399]",
-        dividerBefore: visibleTables.length > 0,
-        defaultGroup: { id: "def_database", name: "Məlumat Bazası", color: "#38BDF8" },
       });
     }
     return items;
-  }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, analyticsTabs, visibleTables, canAccessDrive]);
+  }, [canShowAdmin, adminTabs, emailTabs, tasksTabs, visibleTaskPages, analyticsTabs, canAccessDrive]);
 
   const orderedTables = useMemo(() => {
     if (!customTableOrder.length) return visibleTables;
@@ -1098,7 +1150,7 @@ export default function UYolErpPlatformApp() {
       return activeTaskDef ? activeTaskDef.label : "İşlərim";
     }
     if (activeArea === "tables") {
-      if (activeTab === "documents_vault") return "Məlumat Bazası · Sənədlər & Fayllar";
+      if (activeTab === "documents_vault") return "Sənədlər & Fayllar (UYOL Drive)";
       const tb = visibleTables.find((x) => x.id === activeTab);
       return tb ? `Məlumat Bazası · ${tb.label}` : "Məlumat Bazası";
     }
@@ -1127,6 +1179,21 @@ export default function UYolErpPlatformApp() {
   const navigateTo = useCallback(
     (target: ErpNavTarget) => {
       if (!canNavigateTo(target)) return;
+
+      // Smart redirect: non-Logistics table links open directly inside their host page's [Cədvəl hissəsi]!
+      let resolvedArea: ErpNavArea = target.area;
+      let resolvedTab: string = target.tab;
+      let nextSplitView: SplitRequestedView | null = null;
+
+      if (target.area === "tables" && target.tab !== "documents_vault") {
+        const host = EMBEDDED_TABLE_HOST_MAP[target.tab];
+        if (host) {
+          resolvedArea = host.area;
+          resolvedTab = host.tab;
+          nextSplitView = { mode: "tables", tableId: target.tab, tick: Date.now() };
+        }
+      }
+
       const isStandardArea =
         activeArea === "admin" ||
         activeArea === "email" ||
@@ -1134,20 +1201,21 @@ export default function UYolErpPlatformApp() {
         activeArea === "work" ||
         activeArea === "tables" ||
         activeArea === "analytics";
-      if (isStandardArea && (target.area !== activeArea || target.tab !== activeTab)) {
+      if (isStandardArea && (resolvedArea !== activeArea || resolvedTab !== activeTab)) {
         setNavHistory((prev) => [
           ...prev.slice(-19),
           { area: activeArea as ErpNavArea, tab: activeTab, title: activeTitle },
         ]);
       }
-      setActiveArea(target.area);
-      setActiveTab(target.tab);
+      setActiveArea(resolvedArea);
+      setActiveTab(resolvedTab);
+      setRequestedSplitView(nextSplitView);
       if (target.slide) {
         setRequestedSlide({ id: target.slide, tick: Date.now() });
       } else {
         setRequestedSlide(null);
       }
-      if (target.area === "admin" && target.tab === "services") {
+      if (resolvedArea === "admin" && resolvedTab === "services") {
         setSelectedMarketplaceServiceId(null);
       }
       setMobileMenu(false);
@@ -1702,6 +1770,7 @@ export default function UYolErpPlatformApp() {
               onResetExtra={resetCustomTables}
               onNotify={notify}
               onSelectItem={(item) => {
+                setRequestedSplitView(null);
                 if (item.area === "work") {
                   openTaskPage(item.tab);
                 } else {
@@ -1914,25 +1983,59 @@ export default function UYolErpPlatformApp() {
                 <NotificationsPageView currentUser={currentUser} onNotify={notify} />
               )}
               {activeTab === "accounts" && (
-                <AccountManagementView
-                  currentUser={currentUser}
-                  onUserUpdated={loadAuth}
-                  onLogout={handleLogout}
+                <PageOperationsTablesSplit
+                  pageKey="admin:accounts"
+                  tableIds={PAGE_EMBEDDED_TABLES["admin:accounts"]}
+                  canViewOperations={canManageAccounts}
+                  canViewTable={canViewTable}
+                  requestedView={requestedSplitView}
+                  canOpenTaskPage={canOpenTaskPage}
+                  onOpenTaskPage={openTaskPage}
                   onNotify={notify}
+                  canAddColumns={hasPerm("tables.columns.add")}
+                  canDeleteColumns={hasPerm("tables.columns.delete")}
+                  canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
+                  canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+                  financeRole={financeRole}
+                  operationsContent={
+                    <AccountManagementView
+                      currentUser={currentUser}
+                      onUserUpdated={loadAuth}
+                      onLogout={handleLogout}
+                      onNotify={notify}
+                    />
+                  }
                 />
               )}
               {activeTab === "balance" && canViewBalance && (
-                <BalanceWorkspaceView
-                  allowedServices={allowedServices}
-                  serviceLicenses={serviceLicenses}
-                  focusTopupTick={balanceTopupFocusTick}
-                  onBalanceUpdated={setBusinessBalance}
-                  onOpenMarketplace={() => {
-                    setActiveArea("admin");
-                    setActiveTab("services");
-                    setSelectedMarketplaceServiceId(null);
-                  }}
+                <PageOperationsTablesSplit
+                  pageKey="admin:balance"
+                  tableIds={PAGE_EMBEDDED_TABLES["admin:balance"]}
+                  canViewOperations={canViewBalance}
+                  canViewTable={canViewTable}
+                  requestedView={requestedSplitView}
+                  canOpenTaskPage={canOpenTaskPage}
+                  onOpenTaskPage={openTaskPage}
                   onNotify={notify}
+                  canAddColumns={hasPerm("tables.columns.add")}
+                  canDeleteColumns={hasPerm("tables.columns.delete")}
+                  canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
+                  canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+                  financeRole={financeRole}
+                  operationsContent={
+                    <BalanceWorkspaceView
+                      allowedServices={allowedServices}
+                      serviceLicenses={serviceLicenses}
+                      focusTopupTick={balanceTopupFocusTick}
+                      onBalanceUpdated={setBusinessBalance}
+                      onOpenMarketplace={() => {
+                        setActiveArea("admin");
+                        setActiveTab("services");
+                        setSelectedMarketplaceServiceId(null);
+                      }}
+                      onNotify={notify}
+                    />
+                  }
                 />
               )}
               {activeTab === "services" && (
@@ -1975,7 +2078,24 @@ export default function UYolErpPlatformApp() {
             <EmailWorkspaceView activeTab={activeTab} currentUser={currentUser} onNotify={notify} />
           ) : activeArea === "tasks" ? (
             <>
-              {activeTab === "kanban" && <TasksWorkspace onNotify={notify} />}
+              {activeTab === "kanban" && (
+                <PageOperationsTablesSplit
+                  pageKey="tasks:kanban"
+                  tableIds={PAGE_EMBEDDED_TABLES["tasks:kanban"]}
+                  canViewOperations={isPrivilegedOwner || hasPerm("tasks.kanban.manage")}
+                  canViewTable={canViewTable}
+                  requestedView={requestedSplitView}
+                  canOpenTaskPage={canOpenTaskPage}
+                  onOpenTaskPage={openTaskPage}
+                  onNotify={notify}
+                  canAddColumns={hasPerm("tables.columns.add")}
+                  canDeleteColumns={hasPerm("tables.columns.delete")}
+                  canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
+                  canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+                  financeRole={financeRole}
+                  operationsContent={<TasksWorkspace onNotify={notify} />}
+                />
+              )}
               {activeTab === "chat" && <TasksChatView onNotify={notify} />}
               {activeTab === "calendar" && <TasksCalendarView onNotify={notify} />}
               {activeTab === "reports" && <TasksReportsView />}
@@ -2045,7 +2165,26 @@ export default function UYolErpPlatformApp() {
               onNotify={notify}
             />
           ) : activeArea === "work" && activeTaskDef ? (
-            renderNonRoadTaskPage(activeTaskDef.id)
+            PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`] ? (
+              <PageOperationsTablesSplit
+                pageKey={`work:${activeTaskDef.id}`}
+                tableIds={PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`]}
+                canViewOperations={hasAnyPerm(activeTaskDef.anyPermissions)}
+                canViewTable={canViewTable}
+                requestedView={requestedSplitView}
+                canOpenTaskPage={canOpenTaskPage}
+                onOpenTaskPage={openTaskPage}
+                onNotify={notify}
+                canAddColumns={hasPerm("tables.columns.add")}
+                canDeleteColumns={hasPerm("tables.columns.delete")}
+                canBindColumnInputs={hasPerm("tables.columns.bind_inputs")}
+                canEditColumnPlacement={hasPerm("tables.columns.edit_placement")}
+                financeRole={financeRole}
+                operationsContent={renderNonRoadTaskPage(activeTaskDef.id)}
+              />
+            ) : (
+              renderNonRoadTaskPage(activeTaskDef.id)
+            )
           ) : (
             <div className="uyol-card p-10 max-w-xl mx-auto mt-8 text-center space-y-3">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center">
