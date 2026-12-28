@@ -67,6 +67,10 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "admin.audit_logs.view", "category": "admin", "service": "admin", "label": "Audit loglarına baxmaq", "description": "Bütün servislər üzrə silinməz əməliyyat jurnalını izləmək"},
     {"key": "admin.audit_logs.export", "category": "admin", "service": "admin", "label": "Audit loglarını ixrac etmək", "description": "Audit jurnalını Excel / CSV / JSON formatında yükləmək"},
     {"key": "admin.notifications.view", "category": "admin", "service": "admin", "label": "Admin bildiriş mərkəzini görmək", "description": "Platforma bildirişlərini və təsdiq tələblərini izləmək"},
+    {"key": "admin.companies.view", "category": "admin", "service": "admin", "label": "Şirkətlərim (MMC) siyahısına baxmaq", "description": "Holdinq daxilindəki hüquqi şəxsləri, rekvizitləri və vergi limitlərini görmək"},
+    {"key": "admin.companies.manage", "category": "admin", "service": "admin", "label": "Hüquqi şəxs (MMC) yaratmaq və redaktə etmək", "description": "Yeni MMC əlavə etmək, VÖEN, bank IBAN, möhür/imza və vergi limitini dəyişmək"},
+    {"key": "admin.companies.failover", "category": "admin", "service": "admin", "label": "Təcili şirkət keçidi (Failover) etmək", "description": "Problemli şirkəti dondurub bütün yeni əməliyyatları 1 kliklə ehtiyat şirkətə yönləndirmək"},
+    {"key": "admin.companies.user_scope", "category": "admin", "service": "admin", "label": "İstifadəçilərin şirkət icazəsini (Scope) təyin etmək", "description": "Əməkdaşları və ya auditorları konkret 1 şirkətlə məhdudlaşdırmaq (tək-şirkət izolyasiyası)"},
 
     # --- 2. LOGİSTİKA — VAHİD SİSTEM (13) ---
     {"key": "logistics.home.view", "category": "logistics", "service": "logistics", "label": "Logistika əməliyyat ana səhifəsi", "description": "Günlük prioritet reyslər, təcili bildirişlər və sürətli əməliyyatlar"},

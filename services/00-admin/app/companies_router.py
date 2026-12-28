@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth_router import get_current_auth
 from app.config import config
 from app.database import get_db
+from app.landing_router import _require_platform_admin
 from app.models import AdminAuditLog, AdminCompanyConfig, AdminLegalEntity, AdminUserAccount
 
 router = APIRouter(prefix="/api/v1/admin/companies", tags=["Multi-Company: Legal Entities & Failover"])
@@ -85,7 +86,7 @@ def _is_company_manager(user: AdminUserAccount) -> bool:
     if rc in ("super_admin", "erp_admin", "owner", "company_admin"):
         return True
     extras = set(getattr(user, "extra_permissions", None) or [])
-    return bool(extras & {"admin.companies.manage", "admin.companies.failover", "admin.users.edit"})
+    return bool(extras & {"admin.companies.manage", "admin.companies.failover", "admin.companies.user_scope", "admin.users.edit"})
 
 
 async def ensure_default_legal_entity(db: AsyncSession, tenant_id: str, fallback_name: str = "") -> list[AdminLegalEntity]:
@@ -505,3 +506,68 @@ async def update_user_company_scope(
     )
     await db.commit()
     return {"ok": True, "user_id": target.id, "allowed_company_ids": cleaned}
+
+
+@router.get("/platform/overview")
+async def platform_companies_overview(
+    tenant_id: Optional[str] = None,
+    _admin: dict[str, str] = Depends(_require_platform_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Read-only summary of all tenant legal entities (Holding / MMC structure) for the external
+    UYOL Super Admin Panel (`admin.uyol.app`). Accepts accounts.uyol.app Bearer JWT (SUPER_ADMIN/ERP_ADMIN)
+    or X-Internal-Sync-Secret.
+    """
+    stmt = select(AdminLegalEntity).order_by(
+        AdminLegalEntity.tenant_id.asc(),
+        AdminLegalEntity.is_default.desc(),
+        AdminLegalEntity.created_at.asc(),
+    )
+    if tenant_id and tenant_id.strip():
+        stmt = stmt.where(AdminLegalEntity.tenant_id == tenant_id.strip())
+    rows = (await db.execute(stmt)).scalars().all()
+
+    by_tenant: dict[str, dict[str, Any]] = {}
+    for e in rows:
+        bucket = by_tenant.setdefault(
+            e.tenant_id,
+            {
+                "tenant_id": e.tenant_id,
+                "total_entities": 0,
+                "active_count": 0,
+                "standby_count": 0,
+                "frozen_count": 0,
+                "entities": [],
+            },
+        )
+        bucket["total_entities"] += 1
+        if e.status == "active":
+            bucket["active_count"] += 1
+        elif e.status == "standby":
+            bucket["standby_count"] += 1
+        elif e.status == "frozen":
+            bucket["frozen_count"] += 1
+        bucket["entities"].append(
+            {
+                "id": e.id,
+                "code": e.code,
+                "name": e.name,
+                "short_name": e.short_name,
+                "voen": e.voen,
+                "country": e.country,
+                "tax_regime": e.tax_regime,
+                "annual_tax_limit_azn": float(e.annual_tax_limit_azn or 0),
+                "status": e.status,
+                "is_default": bool(e.is_default),
+                "color": e.color,
+                "frozen_reason": e.frozen_reason or "",
+                "created_at": e.created_at.isoformat() if e.created_at else "",
+            }
+        )
+
+    return {
+        "total_tenants": len(by_tenant),
+        "total_legal_entities": len(rows),
+        "tenants": list(by_tenant.values()),
+    }
