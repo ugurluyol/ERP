@@ -1,8 +1,28 @@
 "use client";
 
-import React, { useState } from "react";
-import { BookOpen, Globe2, Plus, Settings2, Trash2, Truck, User } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  BookOpen,
+  ExternalLink,
+  Globe2,
+  Plus,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Trash2,
+  Truck,
+  UserCheck,
+} from "lucide-react";
 import { PERMIT_STATUS_OPTIONS, TIR_STATUS_OPTIONS, useUpdateRoadState } from "./useUpdateRoadState";
+import { useHrDrivers } from "./useHrDrivers";
+
+function daysUntilDate(d?: string): number | null {
+  if (!d) return null;
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return null;
+  return Math.ceil((dt.getTime() - Date.now()) / 86400000);
+}
 
 /* ============================================================================
    4. UPDATE: TIR CARNET & DOZVOL BLANKLARI
@@ -200,10 +220,138 @@ export function UpdateTirPermitsView({ onNotify }: { onNotify: (msg: string) => 
 }
 
 /* ============================================================================
-   5. UPDATE: AVTOPARK & SÜRÜCÜLƏR (Dartıcı, Qoşqu, Sürücü CRUD)
+   5A. UPDATE: AVTOPARK & SÜRÜCÜLƏR STATİSTİKASI (Yalnız "Ümumi & Statistika")
    ============================================================================ */
-export function UpdateFleetDriversView({ onNotify }: { onNotify: (msg: string) => void }) {
+export function UpdateFleetStatsOverview({ onNotify }: { onNotify: (msg: string) => void }) {
+  const { state } = useUpdateRoadState(onNotify);
+  const { drivers: hrDrivers, loading: hrLoading } = useHrDrivers();
+
+  const stats = useMemo(() => {
+    const ownTrucks = state.trucks.filter((v) => !v.own || v.own === "oz").length;
+    const partnerTrucks = state.trucks.filter((v) => v.own === "ortaq").length;
+    const extTrucks = state.trucks.filter((v) => v.own === "kenar").length;
+    const totalTon = state.trailers.reduce((s, tr) => s + Number(tr.ton || 0), 0);
+
+    const hrAvailable = hrDrivers.filter((d) => d.can_dispatch && d.driver_status === "available").length;
+    const hrOnTrip = hrDrivers.filter((d) => d.driver_status === "on_trip").length;
+    const hrBlocked = hrDrivers.filter((d) => !d.can_dispatch || d.driver_status === "blocked_docs").length;
+    const hrAdr = hrDrivers.filter((d) => d.has_adr).length;
+
+    const expiringAlerts: Array<{ who: string; doc: string; days: number; date: string }> = [];
+    for (const v of state.trucks) {
+      for (const [k, lbl] of [
+        ["tex", "Texniki baxış"],
+        ["sig", "Sığorta"],
+        ["adr", "ADR"],
+      ] as const) {
+        const d = daysUntilDate(v.docs?.[k]);
+        if (d !== null && d <= 30) expiringAlerts.push({ who: v.plate, doc: lbl, days: d, date: v.docs[k] });
+      }
+    }
+    for (const dr of hrDrivers) {
+      for (const [val, lbl] of [
+        [dr.license_expiry, "Sürücülük vəsiqəsi"],
+        [dr.tachograph_expiry, "Taxoqraf"],
+        [dr.medical_expiry, "Tibbi arayış"],
+        [dr.visa_expiry, "Viza"],
+      ] as const) {
+        const d = daysUntilDate(val);
+        if (d !== null && d <= 30) expiringAlerts.push({ who: `${dr.full_name} (HR)`, doc: lbl, days: d, date: val });
+      }
+    }
+
+    return {
+      ownTrucks,
+      partnerTrucks,
+      extTrucks,
+      totalTon,
+      hrAvailable,
+      hrOnTrip,
+      hrBlocked,
+      hrAdr,
+      expiringAlerts,
+    };
+  }, [state.trucks, state.trailers, hrDrivers]);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="uyol-card p-4">
+          <div className="text-[11px] font-semibold text-[#64748B]">Dartıcılar</div>
+          <div className="text-[24px] font-extrabold text-[#1E1E1E]">{state.trucks.length}</div>
+          <div className="text-[11px] text-[#64748B] mt-0.5">
+            Öz: {stats.ownTrucks} · Partnyor: {stats.partnerTrucks} · Kənar: {stats.extTrucks}
+          </div>
+        </div>
+        <div className="uyol-card p-4">
+          <div className="text-[11px] font-semibold text-[#64748B]">Qoşqular</div>
+          <div className="text-[24px] font-extrabold text-[#0284C7]">{state.trailers.length}</div>
+          <div className="text-[11px] text-[#64748B] mt-0.5">Cəmi tutum: {stats.totalTon} ton</div>
+        </div>
+        <div className="uyol-card p-4">
+          <div className="text-[11px] font-semibold text-[#64748B]">Sürücülər (İnsan Resursları · HR)</div>
+          <div className="text-[24px] font-extrabold text-emerald-700">
+            {hrLoading ? "…" : hrDrivers.length}
+          </div>
+          <div className="text-[11px] text-[#64748B] mt-0.5">
+            Müsait: {stats.hrAvailable} · Reysdə: {stats.hrOnTrip} · ADR: {stats.hrAdr}
+          </div>
+        </div>
+        <div className="uyol-card p-4 bg-[#1E1E1E] text-white">
+          <div className="text-[11px] font-semibold text-[#DDF32C]">Sənəd &amp; Uyğunluq Nəzarəti</div>
+          <div className="text-[24px] font-extrabold">{stats.expiringAlerts.length + stats.hrBlocked}</div>
+          <div className="text-[11px] text-[#CFCFD8] mt-0.5">
+            {stats.hrBlocked > 0 ? `${stats.hrBlocked} HR sürücü bloklu · ` : ""}30 gün içində bitən sənədlər
+          </div>
+        </div>
+      </div>
+
+      {stats.expiringAlerts.length > 0 && (
+        <div className="uyol-card p-4 space-y-2">
+          <div className="font-bold text-[13px] text-[#1E1E1E] inline-flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600" />
+            <span>Müddəti Bitmiş / 30 Gün İçində Bitəcək Sənədlər ({stats.expiringAlerts.length})</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[12px]">
+            {stats.expiringAlerts.map((a, idx) => (
+              <div
+                key={idx}
+                className={`p-2.5 rounded-[9px] border ${
+                  a.days <= 0 ? "bg-red-50 border-red-200 text-red-900" : "bg-amber-50 border-amber-200 text-amber-950"
+                }`}
+              >
+                <div className="font-bold">{a.who} · {a.doc}</div>
+                <div className="text-[11px]">
+                  {a.days <= 0 ? `Vaxtı ${Math.abs(a.days)} gün əvvəl bitib` : `${a.days} gün qalıb`} ({a.date})
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================================
+   5B. UPDATE: AVTOPARK & SÜRÜCÜLƏR ("İş Tapşırıqları" — Dartıcı, Qoşqu, HR Sürücü)
+   ============================================================================ */
+export function UpdateFleetDriversView({
+  onOpenHr,
+  onNotify,
+}: {
+  onOpenHr?: () => void;
+  onNotify: (msg: string) => void;
+}) {
   const { state, saving, persist } = useUpdateRoadState(onNotify);
+  const {
+    drivers: hrDrivers,
+    loading: hrLoading,
+    saving: hrSaving,
+    error: hrError,
+    reload: reloadHr,
+    createHrDriver,
+  } = useHrDrivers(onNotify);
 
   const [vPlate, setVPlate] = useState("");
   const [vBrand, setVBrand] = useState("Mercedes-Benz Actros");
@@ -214,9 +362,13 @@ export function UpdateFleetDriversView({ onNotify }: { onNotify: (msg: string) =
   const [tType, setTType] = useState("Tent 92m³");
   const [tTon, setTTon] = useState("22");
 
-  const [dName, setDName] = useState("");
+  // HR Driver quick-create inputs
+  const [dFirst, setDFirst] = useState("");
+  const [dLast, setDLast] = useState("");
   const [dPhone, setDPhone] = useState("");
+  const [dLicNo, setDLicNo] = useState("");
   const [dVes, setDVes] = useState("");
+  const [dAdr, setDAdr] = useState(false);
 
   const addTruck = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,27 +396,28 @@ export function UpdateFleetDriversView({ onNotify }: { onNotify: (msg: string) =
     setTPlate("");
   };
 
-  const addDriver = async (e: React.FormEvent) => {
+  const addHrDriver = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dName.trim()) return;
-    await persist((prev) => ({
-      ...prev,
-      drivers: [
-        {
-          id: `drv-${Date.now()}`,
-          name: dName.trim(),
-          pos: "Beynəlxalq Sürücü",
-          emp: "Öz əməkdaşımız",
-          phone: dPhone.trim(),
-          cat: "CE",
-          active: true,
-          docs: { ves: dVes },
-        },
-        ...prev.drivers,
-      ],
-    }), `${dName.trim()} sürücü siyahısına əlavə edildi ✓`);
-    setDName("");
-    setDPhone("");
+    if (!dFirst.trim() || !dLast.trim() || !dPhone.trim()) {
+      onNotify("Sürücünün Ad, Soyad və Telefon məlumatlarını daxil edin.");
+      return;
+    }
+    const created = await createHrDriver({
+      first_name: dFirst,
+      last_name: dLast,
+      phone: dPhone,
+      license_number: dLicNo,
+      license_expiry: dVes,
+      has_adr: dAdr,
+    });
+    if (created) {
+      setDFirst("");
+      setDLast("");
+      setDPhone("");
+      setDLicNo("");
+      setDVes("");
+      setDAdr(false);
+    }
   };
 
   return (
@@ -289,7 +442,7 @@ export function UpdateFleetDriversView({ onNotify }: { onNotify: (msg: string) =
             + Dartıcı Əlavə Et
           </button>
         </form>
-        <div className="space-y-1.5 max-h-[300px] overflow-y-auto">
+        <div className="space-y-1.5 max-h-[340px] overflow-y-auto">
           {state.trucks.map((v) => (
             <div key={v.plate} className="p-2.5 rounded-[9px] border border-[#ECECF2] flex items-center justify-between gap-2">
               <div>
@@ -328,7 +481,7 @@ export function UpdateFleetDriversView({ onNotify }: { onNotify: (msg: string) =
             + Qoşqu Əlavə Et
           </button>
         </form>
-        <div className="space-y-1.5 max-h-[300px] overflow-y-auto">
+        <div className="space-y-1.5 max-h-[340px] overflow-y-auto">
           {state.trailers.map((tr) => (
             <div key={tr.plate} className="p-2.5 rounded-[9px] border border-[#ECECF2] flex items-center justify-between gap-2">
               <div>
@@ -347,37 +500,114 @@ export function UpdateFleetDriversView({ onNotify }: { onNotify: (msg: string) =
         </div>
       </div>
 
-      {/* Sürücülər */}
-      <div className="uyol-card p-4 space-y-3">
-        <div className="font-bold text-[14px] text-[#1E1E1E] inline-flex items-center gap-1.5">
-          <User className="w-4 h-4 text-emerald-600" /> Sürücülər ({state.drivers.length})
-        </div>
-        <form onSubmit={addDriver} className="space-y-2 p-3 rounded-[10px] bg-[#F6F7FB]">
-          <input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="Ad Soyad *" required className="uyol-input w-full px-2.5 py-1.5 bg-white" />
-          <div className="grid grid-cols-2 gap-2">
-            <input value={dPhone} onChange={(e) => setDPhone(e.target.value)} placeholder="Telefon" className="uyol-input px-2 py-1.5 bg-white" />
-            <input type="date" value={dVes} onChange={(e) => setDVes(e.target.value)} title="Vəsiqə bitmə" className="uyol-input px-2 py-1.5 bg-white" />
+      {/* Sürücülər — CANLI İNSAN RESURSLARI (04-HR) SİNXRONU */}
+      <div className="uyol-card p-4 space-y-3 border-emerald-200">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-bold text-[14px] text-[#1E1E1E] inline-flex items-center gap-1.5">
+            <UserCheck className="w-4 h-4 text-emerald-600" />
+            <span>Sürücülər ({hrDrivers.length})</span>
+            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-extrabold">
+              HR Canlı
+            </span>
           </div>
-          <button type="submit" disabled={saving} className="uyol-btn-primary w-full py-1.5 font-bold cursor-pointer">
-            + Sürücü Əlavə Et
-          </button>
-        </form>
-        <div className="space-y-1.5 max-h-[300px] overflow-y-auto">
-          {state.drivers.map((d) => (
-            <div key={d.id || d.name} className="p-2.5 rounded-[9px] border border-[#ECECF2] flex items-center justify-between gap-2">
-              <div>
-                <div className="font-bold text-[#1E1E1E]">{d.name}</div>
-                <div className="text-[11px] text-[#64748B]">{d.phone || "—"} · Vəsiqə: {d.docs?.ves || "—"}</div>
-              </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={reloadHr}
+              title="HR servisindən yenilə"
+              className="p-1.5 rounded-lg bg-[#F2F2F7] hover:bg-[#1E1E1E] hover:text-[#DDF32C] cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${hrLoading ? "animate-spin" : ""}`} />
+            </button>
+            {onOpenHr && (
               <button
                 type="button"
-                onClick={() => persist((p) => ({ ...p, drivers: p.drivers.filter((x) => (x.id || x.name) !== (d.id || d.name)) }), `${d.name} silindi.`)}
-                className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                onClick={onOpenHr}
+                title="İnsan Resursları servisində aç"
+                className="px-2 py-1 rounded-lg bg-[#F2F2F7] hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <span>HR</span>
+                <ExternalLink className="w-3 h-3" />
               </button>
+            )}
+          </div>
+        </div>
+
+        {/* Add Driver directly into HR (04-hr) */}
+        <form onSubmit={addHrDriver} className="space-y-2 p-3 rounded-[10px] bg-emerald-50/60 border border-emerald-200/70">
+          <div className="text-[10.5px] font-bold text-emerald-900">
+            Yeni sürücü birbaşa İnsan Resursları (HR) bazasına əlavə olunur
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input value={dFirst} onChange={(e) => setDFirst(e.target.value)} placeholder="Ad *" required className="uyol-input px-2.5 py-1.5 bg-white" />
+            <input value={dLast} onChange={(e) => setDLast(e.target.value)} placeholder="Soyad *" required className="uyol-input px-2.5 py-1.5 bg-white" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input value={dPhone} onChange={(e) => setDPhone(e.target.value)} placeholder="Telefon (+994...) *" required className="uyol-input px-2.5 py-1.5 bg-white" />
+            <input value={dLicNo} onChange={(e) => setDLicNo(e.target.value)} placeholder="Vəsiqə №" className="uyol-input px-2.5 py-1.5 bg-white font-mono" />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <input type="date" value={dVes} onChange={(e) => setDVes(e.target.value)} title="Vəsiqə bitmə tarixi" className="uyol-input flex-1 px-2 py-1.5 bg-white" />
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer">
+              <input type="checkbox" checked={dAdr} onChange={(e) => setDAdr(e.target.checked)} className="accent-[#1E1E1E]" />
+              <span>ADR</span>
+            </label>
+          </div>
+          <button type="submit" disabled={hrSaving} className="uyol-btn-primary w-full py-1.5 font-bold cursor-pointer">
+            + HR-a Sürücü Əlavə Et
+          </button>
+        </form>
+
+        {hrError && (
+          <div className="p-2.5 rounded-[9px] bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
+            ⚠ {hrError}
+          </div>
+        )}
+
+        <div className="space-y-1.5 max-h-[340px] overflow-y-auto">
+          {hrLoading && hrDrivers.length === 0 ? (
+            <div className="py-6 text-center text-[#64748B]">İnsan Resurslarından sürücülər yüklənir...</div>
+          ) : hrDrivers.length === 0 ? (
+            <div className="py-6 text-center text-[#64748B]">
+              İnsan Resursları (HR) bazasında hələ sürücü yoxdur. Yuxarıdakı formadan əlavə edin.
             </div>
-          ))}
+          ) : (
+            hrDrivers.map((d) => (
+              <div key={d.id} className="p-2.5 rounded-[9px] border border-[#ECECF2] bg-white space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-[#1E1E1E] truncate">
+                    {d.full_name}
+                    <span className="ml-1.5 font-mono text-[10px] text-[#64748B]">{d.employee_code}</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                      !d.can_dispatch
+                        ? "bg-red-100 text-red-800"
+                        : d.driver_status === "on_trip"
+                          ? "bg-sky-100 text-sky-900"
+                          : "bg-emerald-100 text-emerald-900"
+                    }`}
+                  >
+                    {!d.can_dispatch ? "Bloklu" : d.driver_status === "on_trip" ? "Reysdə" : "Müsait"}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#64748B] flex flex-wrap gap-x-2 gap-y-0.5">
+                  <span>{d.phone || "—"}</span>
+                  <span>· {d.license_categories}</span>
+                  {d.license_expiry && <span>· Vəsiqə: {d.license_expiry}</span>}
+                  {d.has_adr && <span className="text-amber-700 font-bold">· ADR ✓</span>}
+                  {d.assigned_vehicle_plate && (
+                    <span className="font-mono text-[#1E1E1E] font-semibold">· {d.assigned_vehicle_plate}</span>
+                  )}
+                </div>
+                {d.compliance_issues.length > 0 && (
+                  <div className="text-[10.5px] text-red-700 font-semibold inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3 h-3" /> {d.compliance_issues[0]}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>
@@ -385,7 +615,7 @@ export function UpdateFleetDriversView({ onNotify }: { onNotify: (msg: string) =
 }
 
 /* ============================================================================
-   6. UPDATE: LOGİSTİKA SORAQÇALARI (Marşrutlar, Müştərilər, Daşıyıcılar)
+   6. UPDATE: MARŞRUTLAR & MÜŞTƏRİLƏR (Soraqçalar & Kataloq)
    ============================================================================ */
 export function UpdateRefsView({ onNotify }: { onNotify: (msg: string) => void }) {
   const { state, saving, persist } = useUpdateRoadState(onNotify);

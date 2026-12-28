@@ -156,9 +156,11 @@ import {
   UpdateHomeView,
   UpdateNewTripWizardView,
   UpdateTripsManagerView,
+  UpdateTripsStatsOverview,
 } from "@/update/UpdateHomeAndTripsViews";
 import {
   UpdateFleetDriversView,
+  UpdateFleetStatsOverview,
   UpdateRefsView,
   UpdateTirPermitsView,
 } from "@/update/UpdateFleetTirRefsViews";
@@ -649,7 +651,7 @@ const TASK_PAGES: TaskPageDef[] = [
   },
   {
     id: "upd_refs",
-    label: "Logistika Soraqçaları",
+    label: "Marşrutlar & Müştərilər",
     group: "update",
     groupLabel: "Update",
     service: "update",
@@ -1931,23 +1933,13 @@ export default function UYolErpPlatformApp() {
           />
         );
       case "upd_new":
-        return (
-          <UpdateNewTripWizardView
-            onCreatedGoTrips={() => openTaskPage("upd_trips")}
-            onNotify={notify}
-          />
-        );
+        return <UpdateTripsStatsOverview onNotify={notify} />;
       case "upd_trips":
-        return (
-          <UpdateTripsManagerView
-            onOpenNewTrip={() => openTaskPage("upd_new")}
-            onNotify={notify}
-          />
-        );
+        return <UpdateTripsStatsOverview onNotify={notify} />;
       case "upd_tir":
         return <UpdateTirPermitsView onNotify={notify} />;
       case "upd_fleet":
-        return <UpdateFleetDriversView onNotify={notify} />;
+        return <UpdateFleetStatsOverview onNotify={notify} />;
       case "upd_refs":
         return <UpdateRefsView onNotify={notify} />;
       case "upd_consolidation":
@@ -2622,15 +2614,35 @@ export default function UYolErpPlatformApp() {
                 defaultOpsTab={
                   activeTaskDef.id === "customer_tracking" ||
                   activeTaskDef.id === "upd_home" ||
-                  activeTaskDef.id === "upd_new" ||
-                  activeTaskDef.id === "upd_trips" ||
-                  activeTaskDef.id === "upd_fleet" ||
                   activeTaskDef.id === "upd_refs" ||
                   activeTaskDef.id === "upd_consolidation" ||
                   activeTaskDef.id === "upd_wms" ||
                   activeTaskDef.id === "upd_expenses"
                     ? "overview"
                     : "tasks"
+                }
+                tasksContent={
+                  activeTaskDef.id === "upd_trips" ? (
+                    <UpdateTripsManagerView
+                      onOpenNewTrip={() => openTaskPage("upd_new")}
+                      onNotify={notify}
+                    />
+                  ) : activeTaskDef.id === "upd_new" ? (
+                    <UpdateNewTripWizardView
+                      onCreatedGoTrips={() => openTaskPage("upd_trips")}
+                      onNotify={notify}
+                    />
+                  ) : activeTaskDef.id === "upd_fleet" ? (
+                    <UpdateFleetDriversView
+                      onOpenHr={() => openTaskPage("hr_docs")}
+                      onNotify={notify}
+                    />
+                  ) : undefined
+                }
+                hideDefaultTaskBoard={
+                  activeTaskDef.id === "upd_trips" ||
+                  activeTaskDef.id === "upd_new" ||
+                  activeTaskDef.id === "upd_fleet"
                 }
                 tableIds={PAGE_EMBEDDED_TABLES[`work:${activeTaskDef.id}`]}
                 interactiveTableRenderers={getInteractiveTableRenderers(`work:${activeTaskDef.id}`)}

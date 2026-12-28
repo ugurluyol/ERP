@@ -17,6 +17,7 @@ import {
   getTripLegs,
   type UpdateRoadState,
 } from "./useUpdateRoadState";
+import { useHrDrivers } from "./useHrDrivers";
 
 export interface StageWorkbenchProps {
   trip: any;
@@ -312,6 +313,7 @@ function StageOrderWorkbench({ trip, state, saving, updateTrip, onCompleteAndNex
    STAGE 1 (2. MAŞIN): Nəqliyyat & Sürücü, Daşıyıcıya Sifariş, Sürücü & Maşın Sənədləri
    ============================================================================ */
 function StageVehiclePrepWorkbench({ trip, state, saving, updateTrip, onCompleteAndNext, onOpenNewVehicle }: StageWorkbenchProps) {
+  const { drivers: hrDrivers } = useHrDrivers();
   const [sub, setSub] = useState(0);
   const legs = getTripLegs(trip);
   const docs = trip.docs || {};
@@ -388,8 +390,9 @@ function StageVehiclePrepWorkbench({ trip, state, saving, updateTrip, onComplete
     }, "Nəqliyyat və sürücü məlumatları yadda saxlanıldı ✓");
   };
 
-  // Document expiry check for selected truck/driver
+  // Document expiry check for selected truck/driver (HR first, fallback local)
   const selectedTruckObj = state.trucks.find((x) => x.plate === truck);
+  const selectedHrDriver = hrDrivers.find((x) => x.full_name === driver);
   const selectedDriverObj = state.drivers.find((x) => x.name === driver);
   const isDone = Boolean(trip.tl?.[1]?.done);
 
@@ -419,9 +422,12 @@ function StageVehiclePrepWorkbench({ trip, state, saving, updateTrip, onComplete
               </datalist>
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-[#555555] mb-1">Sürücü *</label>
+              <label className="block text-[11px] font-bold text-[#555555] mb-1">Sürücü (HR Bazası) *</label>
               <input value={driver} list="prep-drivers" onChange={(e) => setDriver(e.target.value)} className="uyol-input w-full px-3 py-2" />
               <datalist id="prep-drivers">
+                {hrDrivers.map((d) => (
+                  <option key={`hr-${d.id}`} value={d.full_name}>HR · {d.phone} ({d.license_categories})</option>
+                ))}
                 {state.drivers.map((d) => (
                   <option key={d.id || d.name} value={d.name}>{d.phone}</option>
                 ))}
@@ -457,7 +463,7 @@ function StageVehiclePrepWorkbench({ trip, state, saving, updateTrip, onComplete
             )}
           </div>
 
-          {(selectedTruckObj || selectedDriverObj) && (
+          {(selectedTruckObj || selectedHrDriver || selectedDriverObj) && (
             <div className="p-3 rounded-[10px] bg-emerald-50 border border-emerald-200 text-[11.5px] flex flex-wrap items-center gap-3 text-emerald-950">
               <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
               {selectedTruckObj && (
@@ -465,11 +471,15 @@ function StageVehiclePrepWorkbench({ trip, state, saving, updateTrip, onComplete
                   <b>{selectedTruckObj.plate}</b>: Tex.baxış {selectedTruckObj.docs?.tex || "—"} · Sığorta {selectedTruckObj.docs?.sig || "—"}
                 </span>
               )}
-              {selectedDriverObj && (
+              {selectedHrDriver ? (
+                <span>
+                  <b>{selectedHrDriver.full_name} (HR)</b>: Vəsiqə {selectedHrDriver.license_expiry || "—"} · Viza {selectedHrDriver.visa_expiry || "—"}{selectedHrDriver.has_adr ? " · ADR ✓" : ""}
+                </span>
+              ) : selectedDriverObj ? (
                 <span>
                   <b>{selectedDriverObj.name}</b>: Vəsiqə {selectedDriverObj.docs?.ves || "—"} · Viza {selectedDriverObj.docs?.viz || "—"}
                 </span>
-              )}
+              ) : null}
             </div>
           )}
 

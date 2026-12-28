@@ -323,7 +323,7 @@ export const READ_ONLY_TABLES: ReadOnlyTableDef[] = [
       { key: "carrier_rate", label: "Daşıyıcı tarifi" },
     ],
     taskPageId: "upd_refs",
-    taskPageLabel: "Logistika Soraqçaları (Update)",
+    taskPageLabel: "Marşrutlar & Müştərilər (Update)",
     writePermissions: ["logistics.refs.manage", "logistics.rates.manage"],
   },
   {

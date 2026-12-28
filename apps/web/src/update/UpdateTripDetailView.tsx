@@ -42,6 +42,7 @@ import {
 } from "./UpdateTrackComponents";
 import { UpdateCloseStageWorkbench, UpdatePrepStageWorkbench } from "./UpdateStageFormsPrep";
 import { UpdateTransitLegWorkbench } from "./UpdateStageFormsTransit";
+import { useHrDrivers } from "./useHrDrivers";
 
 const QUICK_CUSTOM_STAGE_PRESETS = [
   { name: "Gömrük yoxlaması", short: "Gömrük" },
@@ -72,6 +73,7 @@ export function UpdateTripDetailView({
   onNotify: (msg: string) => void;
 }) {
   const legs = useMemo(() => getTripLegs(trip), [trip]);
+  const { drivers: hrDrivers } = useHrDrivers();
   const customStages = useMemo(() => getTripCustomStages(trip), [trip]);
   const nodes = useMemo(() => buildSingleRowNodes(trip, legs), [trip, legs]);
   const fin = useMemo(() => getTripFinancials(trip), [trip]);
@@ -856,8 +858,13 @@ export function UpdateTripDetailView({
               </datalist>
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-[#555555] mb-1">Sürücü / Ekipaj</label>
-              <input value={nvDriver} onChange={(e) => setNvDriver(e.target.value)} placeholder="Ad Soyad / Operator" className="uyol-input w-full px-3 py-2 bg-white" />
+              <label className="block text-[11px] font-bold text-[#555555] mb-1">Sürücü / Ekipaj (HR Bazası)</label>
+              <input value={nvDriver} list="det-hr-drivers" onChange={(e) => setNvDriver(e.target.value)} placeholder="Ad Soyad / Operator" className="uyol-input w-full px-3 py-2 bg-white" />
+              <datalist id="det-hr-drivers">
+                {hrDrivers.map((d) => (
+                  <option key={d.id} value={d.full_name}>HR · {d.phone}</option>
+                ))}
+              </datalist>
             </div>
             <div>
               <label className="block text-[11px] font-bold text-[#555555] mb-1">Daşıyıcı Şirkət</label>

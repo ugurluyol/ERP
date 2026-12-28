@@ -121,6 +121,10 @@ export interface PageOperationsTablesSplitProps {
   studioModuleId?: string;
   /** Optional workflow status options for custom studio modules */
   customStatusOptions?: StudioStatusOption[];
+  /** Optional custom workbench rendered inside Tab 1 (İş Tapşırıqları) */
+  tasksContent?: React.ReactNode;
+  /** When true, hides the default generic OperationsTaskBoard inside Tab 1 (when tasksContent replaces it) */
+  hideDefaultTaskBoard?: boolean;
   /** Main Operations UI (forms, KPIs, Kanban, actions — rendered inside Tab 2: Ümumi & Statistika) */
   operationsContent: React.ReactNode;
   /** Kept optional for backward compatibility — unified table now supersedes separate interactive views */
@@ -170,6 +174,8 @@ export function PageOperationsTablesSplit({
   defaultOpsTab = "tasks",
   studioModuleId,
   customStatusOptions = [],
+  tasksContent,
+  hideDefaultTaskBoard = false,
   operationsContent,
   canViewOperations = true,
   tableIds,
@@ -578,16 +584,21 @@ export function PageOperationsTablesSplit({
 
             {/* TAB 1: İŞ TAPŞIRIQLARI (DEFAULT OPEN) */}
             {opsTab === "tasks" && (
-              <OperationsTaskBoard
-                tableIds={allowedBuiltInTables.map((t) => t.id)}
-                customTables={customTables}
-                customStatusOptions={customStatusOptions}
-                financeRole={financeRole}
-                onOpenTable={(tid) => openTables(tid)}
-                onNotify={onNotify}
-                onCountChange={setPendingTasksCount}
-                onDataMutated={() => setDataRefreshTick((t) => t + 1)}
-              />
+              <div className="space-y-4">
+                {tasksContent}
+                {!hideDefaultTaskBoard && (
+                  <OperationsTaskBoard
+                    tableIds={allowedBuiltInTables.map((t) => t.id)}
+                    customTables={customTables}
+                    customStatusOptions={customStatusOptions}
+                    financeRole={financeRole}
+                    onOpenTable={(tid) => openTables(tid)}
+                    onNotify={onNotify}
+                    onCountChange={setPendingTasksCount}
+                    onDataMutated={() => setDataRefreshTick((t) => t + 1)}
+                  />
+                )}
+              </div>
             )}
 
             {/* TAB 2: ÜMUMİ & STATİSTİKA (KPIs + FORMS + LIVE RECHARTS) */}

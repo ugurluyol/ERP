@@ -1,13 +1,11 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   BookOpen,
   Check,
-  CheckCircle2,
   Copy,
   Loader2,
   Plus,
@@ -16,23 +14,21 @@ import {
   Repeat,
   Route,
   Sparkles,
-  Trash2,
   Truck,
 } from "lucide-react";
 import {
-  LEG_COLOR_PALETTE,
   TRANSPORT_MODE_META,
   UPDATE_STAGES,
-  getContrastText,
   getTripDoneCount,
   getTripFinancials,
   getTripLegs,
   getTripStageLabel,
-  pickNextLegColor,
   type TransportMode,
   useUpdateRoadState,
 } from "./useUpdateRoadState";
 import { UpdateMultimodalTripsView } from "./UpdateMultimodalTripsView";
+import { useHrDrivers } from "./useHrDrivers";
+export { UpdateNewTripWizardView } from "./UpdateNewTripWizardView";
 
 function daysUntil(dateStr?: string): number | null {
   if (!dateStr) return null;
@@ -53,6 +49,7 @@ export function UpdateHomeView({
 }) {
   const { state, existsInDb, loading, saving, reload, persist, copyFromLiveLogistics, loadDemoTestData } =
     useUpdateRoadState(onNotify);
+  const { drivers: hrDrivers } = useHrDrivers();
 
   const metrics = useMemo(() => {
     const activeTrips = state.trips.filter((t) => getTripDoneCount(t) < 9);
@@ -85,18 +82,18 @@ export function UpdateHomeView({
         }
       }
     }
-    for (const dr of state.drivers) {
-      for (const [k, lbl] of [
-        ["ves", "Sürücülük vəsiqəsi"],
-        ["tax", "Taxoqraf"],
-        ["viz", "Viza"],
+    for (const dr of hrDrivers) {
+      for (const [val, lbl] of [
+        [dr.license_expiry, "Sürücülük vəsiqəsi (HR)"],
+        [dr.tachograph_expiry, "Taxoqraf (HR)"],
+        [dr.visa_expiry, "Viza (HR)"],
       ] as const) {
-        const d = daysUntil(dr.docs?.[k]);
+        const d = daysUntil(val);
         if (d !== null && d <= 30) {
           alerts.push({
             level: d <= 7 ? "red" : "amber",
-            title: `${dr.name} — ${lbl}`,
-            detail: d <= 0 ? `Vaxtı bitib!` : `${d} gün qalıb (${dr.docs[k]})`,
+            title: `${dr.full_name} — ${lbl}`,
+            detail: d <= 0 ? `Vaxtı bitib!` : `${d} gün qalıb (${val})`,
             target: "upd_fleet",
           });
         }
@@ -123,7 +120,7 @@ export function UpdateHomeView({
       totalDebt,
       alerts,
     };
-  }, [state]);
+  }, [state, hrDrivers]);
 
   const advanceTripOneStage = async (tripId: string) => {
     await persist((prev) => {
@@ -220,7 +217,7 @@ export function UpdateHomeView({
           <div className="text-[11px] font-semibold text-[#64748B]">Avtopark &amp; Sürücülər</div>
           <div className="text-[24px] font-extrabold text-[#0284C7] mt-0.5">{state.trucks.length}</div>
           <div className="text-[11px] text-[#555555] mt-1">
-            {state.trailers.length} qoşqu · {state.drivers.length} sürücü
+            {state.trailers.length} qoşqu · {hrDrivers.length} HR sürücü
           </div>
         </div>
         <div className="uyol-card p-4">
@@ -389,551 +386,147 @@ export function UpdateHomeView({
 }
 
 /* ============================================================================
-   2. UPDATE: YENİ REYS AÇMAQ (6-Addımlı Native UYOL Sihirbazı)
+   2. UPDATE: REYSLƏR STATİSTİKA XÜLASƏSİ (Yalnız "Ümumi & Statistika" üçün)
    ============================================================================ */
-export function UpdateNewTripWizardView({
-  onCreatedGoTrips,
+export function UpdateTripsStatsOverview({
   onNotify,
 }: {
-  onCreatedGoTrips: () => void;
   onNotify: (msg: string) => void;
 }) {
-  const { state, saving, persist } = useUpdateRoadState(onNotify);
-  const [step, setStep] = useState(1);
+  const { state, loading } = useUpdateRoadState(onNotify);
 
-  const [client, setClient] = useState("");
-  const [mode, setMode] = useState<TransportMode>("avto");
-  const [from, setFrom] = useState("Bakı");
-  const [to, setTo] = useState("İstanbul");
-  const [via, setVia] = useState("Tbilisi · Sarp");
-  const [loadDate, setLoadDate] = useState(new Date().toISOString().slice(0, 10));
+  const stats = useMemo(() => {
+    const total = state.trips.length;
+    let active = 0;
+    let inTransit = 0;
+    let closed = 0;
+    let multi = 0;
+    let rev = 0;
+    let costs = 0;
+    let debt = 0;
 
-  const [cargoName, setCargoName] = useState("Kommersiya yükü");
-  const [cargoKg, setCargoKg] = useState("20000");
-  const [cargoM3, setCargoM3] = useState("82");
-  const [cargoPcs, setCargoPcs] = useState("33");
-  const [cargoType, setCargoType] = useState("FTL");
-
-  const [price, setPrice] = useState("3200");
-  const [cur, setCur] = useState("USD");
-
-  const [planLegs, setPlanLegs] = useState<
-    Array<{
-      mode: TransportMode;
-      color: string;
-      from: string;
-      to: string;
-      vehicle: string;
-      driver: string;
-      carrier: string;
-      transferHub: string;
-      transferReason: string;
-    }>
-  >([
-    {
-      mode: "avto",
-      color: LEG_COLOR_PALETTE[0].hex,
-      from: "",
-      to: "",
-      vehicle: "",
-      driver: "",
-      carrier: "UYOL Parkı",
-      transferHub: "",
-      transferReason: "",
-    },
-  ]);
-  const [tirNo, setTirNo] = useState("");
-  const [notes, setNotes] = useState("");
-
-  const applyPresetRoute = (rt: any) => {
-    setFrom(rt.from || "");
-    setTo(rt.to || "");
-    setVia(rt.via || "");
-  };
-
-  const handleSubmit = async () => {
-    if (!client.trim() || !from.trim() || !to.trim()) {
-      onNotify("Müştəri, Çıxış və Təyinat şəhərlərini daxil edin.");
-      setStep(1);
-      return;
-    }
-
-    const baseNum = state.trips.length + 501;
-    const code = `U-${baseNum}`;
-    const nowDate = new Date().toISOString().slice(0, 10);
-    const nowStr = `${nowDate} ${new Date().toTimeString().slice(0, 5)}`;
-
-    const normalizedLegs = planLegs.map((lg, idx) => {
-      const segFrom = lg.from.trim() || (idx === 0 ? from.trim() : planLegs[idx - 1]?.transferHub?.trim() || "Ötürmə məntəqəsi");
-      const segTo =
-        lg.to.trim() ||
-        (idx === planLegs.length - 1 ? to.trim() : lg.transferHub.trim() || "Ötürmə məntəqəsi");
-      return {
-        id: `leg-${code}-${idx + 1}`,
-        seq: idx + 1,
-        mode: idx === 0 ? lg.mode || mode : lg.mode,
-        color: lg.color || LEG_COLOR_PALETTE[idx % LEG_COLOR_PALETTE.length].hex,
-        from: segFrom,
-        to: segTo,
-        vehicle: lg.vehicle.trim() || "Təyin edilməyib",
-        driver: lg.driver.trim(),
-        carrier: lg.carrier.trim() || "UYOL Parkı",
-        status: "planned" as const,
-        startDate: idx === 0 ? loadDate : "",
-        endDate: "",
-        transferHub: idx < planLegs.length - 1 ? lg.transferHub.trim() || segTo : "",
-        transferReason: idx < planLegs.length - 1 ? lg.transferReason.trim() || "Nəqliyyat dəyişimi" : "",
-        note: "",
-      };
-    });
-
-    const hasVehicle = normalizedLegs.some((x) => x.vehicle && x.vehicle !== "Təyin edilməyib");
-    const hasPrice = Number(price || 0) > 0;
-    const tl = UPDATE_STAGES.map((s) => ({
-      name: s.name,
-      done: s.idx === 0 || (s.idx === 1 && hasVehicle) || (s.idx === 2 && hasPrice),
-      date: s.idx === 0 ? nowDate : "",
-      at: s.idx === 0 ? nowStr : "",
-    }));
-
-    const newTrip = {
-      id: code,
-      co: "E",
-      client: client.trim(),
-      from: from.trim(),
-      to: to.trim(),
-      via: via.trim(),
-      load: loadDate,
-      mode: normalizedLegs[0]?.mode || mode,
-      cargo: {
-        name: cargoName.trim() || "Kommersiya yükü",
-        kg: Number(cargoKg || 0),
-        m3: Number(cargoM3 || 0),
-        pcs: Number(cargoPcs || 1),
-        type: cargoType,
-      },
-      price: Number(price || 0),
-      cur,
-      veh: normalizedLegs.map((lg) => ({
-        truck: lg.vehicle,
-        trailer: "",
-        driver: lg.driver,
-        carrier: lg.carrier,
-      })),
-      legs: normalizedLegs,
-      tirNo: tirNo.trim(),
-      exp: [],
-      pay: [],
-      ev: [],
-      tl,
-      note: notes.trim(),
+    const stageCounts = UPDATE_STAGES.map((s) => ({ idx: s.idx, label: s.name, count: 0 }));
+    const modeCounts: Record<TransportMode, number> = {
+      avto: 0,
+      demiryol: 0,
+      deniz: 0,
+      bere: 0,
+      hava: 0,
     };
 
-    const ok = await persist((prev) => {
-      const nextTirs = prev.tirs.map((t) =>
-        tirNo.trim() && t.no === tirNo.trim()
-          ? {
-              ...t,
-              status: "reys",
-              trip: code,
-              truck: normalizedLegs[0]?.vehicle || "",
-              driver: normalizedLegs[0]?.driver || "",
-            }
-          : t
-      );
-      return {
-        ...prev,
-        trips: [newTrip, ...prev.trips],
-        tirs: nextTirs,
-      };
-    }, `Yeni reys ${code} (${normalizedLegs.length > 1 ? `${normalizedLegs.length} etaplı multimodal` : "birbaşa"}) yaradıldı ✓`);
+    for (const t of state.trips) {
+      const done = getTripDoneCount(t);
+      const legs = getTripLegs(t);
+      const fin = getTripFinancials(t);
+      rev += fin.price;
+      costs += fin.costs;
+      debt += fin.debt;
+      if (legs.length > 1) multi += 1;
+      for (const lg of legs) {
+        modeCounts[lg.mode] = (modeCounts[lg.mode] || 0) + 1;
+      }
+      if (done >= 9) {
+        closed += 1;
+        stageCounts[8].count += 1;
+      } else {
+        active += 1;
+        if (done >= 4 && done < 7) inTransit += 1;
+        const curIdx = Math.min(8, Math.max(0, done));
+        stageCounts[curIdx].count += 1;
+      }
+    }
 
-    if (ok) onCreatedGoTrips();
-  };
+    const net = rev - costs;
+    const margin = rev > 0 ? (net / rev) * 100 : 0;
+    return { total, active, inTransit, closed, multi, rev, costs, net, debt, margin, stageCounts, modeCounts };
+  }, [state.trips]);
 
-  const STEPS = [
-    { n: 1, t: "Müştəri & Marşrut" },
-    { n: 2, t: "Yük Parametrləri" },
-    { n: 3, t: "Nəqliyyat & Sürücü" },
-    { n: 4, t: "Qiymət & Təsdiq" },
-  ];
+  if (loading && state.trips.length === 0) {
+    return (
+      <div className="uyol-card p-6 text-center text-[12.5px] text-[#64748B]">
+        Reyslər statistikası hesablanır...
+      </div>
+    );
+  }
 
   return (
-    <div className="uyol-card p-5 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECECF2] pb-3.5">
-        <div>
-          <div className="text-[11px] font-bold uppercase text-[#0284C7]">UPDATE · YENİ REYS USTASI</div>
-          <h3 className="text-[17px] font-extrabold text-[#1E1E1E]">2 Dəqiqəlik Reys Yaratma Sihirbazı</h3>
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="uyol-card p-3.5">
+          <div className="text-[11px] font-semibold text-[#64748B]">Cəmi Reys</div>
+          <div className="text-[22px] font-extrabold text-[#1E1E1E]">{stats.total}</div>
+          <div className="text-[10.5px] text-[#64748B]">Multimodal: {stats.multi}</div>
         </div>
-        <div className="flex items-center gap-1.5">
-          {STEPS.map((s) => (
-            <button
-              key={s.n}
-              type="button"
-              onClick={() => setStep(s.n)}
-              className={`px-3 py-1.5 rounded-[9px] text-[11.5px] font-bold cursor-pointer ${
-                step === s.n
-                  ? "bg-[#1E1E1E] text-[#DDF32C]"
-                  : s.n < step
-                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    : "bg-[#F2F2F7] text-[#555555]"
-              }`}
-            >
-              {s.n}. {s.t}
-            </button>
-          ))}
+        <div className="uyol-card p-3.5">
+          <div className="text-[11px] font-semibold text-[#64748B]">Aktiv / Yolda</div>
+          <div className="text-[22px] font-extrabold text-[#0284C7]">{stats.active}</div>
+          <div className="text-[10.5px] text-[#64748B]">Hazırda yolda: {stats.inTransit}</div>
+        </div>
+        <div className="uyol-card p-3.5">
+          <div className="text-[11px] font-semibold text-[#64748B]">Bağlanmış</div>
+          <div className="text-[22px] font-extrabold text-emerald-700">{stats.closed}</div>
+          <div className="text-[10.5px] text-[#64748B]">
+            {stats.total > 0 ? `${Math.round((stats.closed / stats.total) * 100)}% tamamlanma` : "—"}
+          </div>
+        </div>
+        <div className="uyol-card p-3.5">
+          <div className="text-[11px] font-semibold text-[#64748B]">Ümumi Gəlir</div>
+          <div className="text-[20px] font-extrabold text-[#1E1E1E]">{stats.rev.toLocaleString("az-AZ", { maximumFractionDigits: 0 })} $</div>
+          <div className="text-[10.5px] text-amber-800">Xərc: {stats.costs.toLocaleString("az-AZ", { maximumFractionDigits: 0 })} $</div>
+        </div>
+        <div className="uyol-card p-3.5 bg-[#1E1E1E] text-white">
+          <div className="text-[11px] font-semibold text-[#DDF32C]">Xalis Mənfəət</div>
+          <div className="text-[20px] font-extrabold">{stats.net.toLocaleString("az-AZ", { maximumFractionDigits: 0 })} $</div>
+          <div className="text-[10.5px] text-[#CFCFD8]">Orta marja: {stats.margin.toFixed(1)}%</div>
+        </div>
+        <div className="uyol-card p-3.5">
+          <div className="text-[11px] font-semibold text-[#64748B]">Müştəri Borcu</div>
+          <div className={`text-[20px] font-extrabold ${stats.debt > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+            {stats.debt.toLocaleString("az-AZ", { maximumFractionDigits: 0 })} $
+          </div>
+          <div className="text-[10.5px] text-[#64748B]">{stats.debt > 0 ? "Gözlənilən ödəniş" : "Borc yoxdur ✓"}</div>
         </div>
       </div>
 
-      {step === 1 && (
-        <div className="space-y-4 text-[12.5px]">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Müştəri (Sifarişçi) *</label>
-              <input
-                list="upd-clients-dl"
-                value={client}
-                onChange={(e) => setClient(e.target.value)}
-                placeholder="Müştəri adını yazın və ya seçin"
-                className="uyol-input w-full px-3 py-2"
-              />
-              <datalist id="upd-clients-dl">
-                {state.clients.map((c, i) => (
-                  <option key={i} value={c.name} />
-                ))}
-              </datalist>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Daşıma Növü</label>
-              <select
-                value={mode}
-                onChange={(e) => setMode(e.target.value as any)}
-                className="uyol-input w-full px-3 py-2 bg-white"
-              >
-                <option value="avto">Avtomobil (TIR)</option>
-                <option value="demiryol">Qatar (Dəmiryolu)</option>
-                <option value="deniz">Gəmi (Dəniz / Konteyner)</option>
-                <option value="bere">Bərə (Ro-Ro)</option>
-                <option value="hava">Hava Kargo</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Çıxış Şəhəri *</label>
-              <input value={from} onChange={(e) => setFrom(e.target.value)} className="uyol-input w-full px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Təyinat Şəhəri *</label>
-              <input value={to} onChange={(e) => setTo(e.target.value)} className="uyol-input w-full px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Tranzit / Sərhəd Keçidi</label>
-              <input value={via} onChange={(e) => setVia(e.target.value)} className="uyol-input w-full px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Yükləmə Tarixi</label>
-              <input type="date" value={loadDate} onChange={(e) => setLoadDate(e.target.value)} className="uyol-input w-full px-3 py-2" />
-            </div>
-          </div>
-
-          {state.routes.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-bold text-[#64748B]">Hazır Marşrut Şablonları (1 kliklə seç):</div>
-              <div className="flex flex-wrap gap-1.5">
-                {state.routes.map((rt) => (
-                  <button
-                    key={rt.id}
-                    type="button"
-                    onClick={() => applyPresetRoute(rt)}
-                    className="px-2.5 py-1 rounded-full bg-[#F2F2F7] hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[11.5px] font-semibold cursor-pointer transition-colors"
-                  >
-                    {rt.from} → {rt.to} ({rt.km} km · {rt.days}g)
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {step === 2 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-[12.5px]">
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold text-[#555555] mb-1">Yükün Təsviri</label>
-            <input value={cargoName} onChange={(e) => setCargoName(e.target.value)} className="uyol-input w-full px-3 py-2" />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-[#555555] mb-1">Yükləmə Tipi</label>
-            <select value={cargoType} onChange={(e) => setCargoType(e.target.value)} className="uyol-input w-full px-3 py-2 bg-white">
-              <option value="FTL">FTL (Tam Maşın)</option>
-              <option value="LTL">LTL (Qrupaj)</option>
-              <option value="ADR">ADR (Təhlükəli)</option>
-              <option value="REF">Refrijerator</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-[#555555] mb-1">Çəki (kq)</label>
-            <input type="number" value={cargoKg} onChange={(e) => setCargoKg(e.target.value)} className="uyol-input w-full px-3 py-2" />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-[#555555] mb-1">Həcm (m³)</label>
-            <input type="number" value={cargoM3} onChange={(e) => setCargoM3(e.target.value)} className="uyol-input w-full px-3 py-2" />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-[#555555] mb-1">Palet / Yer Sayı</label>
-            <input type="number" value={cargoPcs} onChange={(e) => setCargoPcs(e.target.value)} className="uyol-input w-full px-3 py-2" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Stage Breakdown */}
+        <div className="uyol-card p-4 space-y-2.5">
+          <div className="text-[13.5px] font-extrabold text-[#1E1E1E]">Mərhələlər üzrə Reys Paylanması</div>
+          <div className="space-y-2 text-[12px]">
+            {stats.stageCounts.map((s) => {
+              const pct = stats.total > 0 ? Math.round((s.count / stats.total) * 100) : 0;
+              return (
+                <div key={s.idx} className="space-y-1">
+                  <div className="flex justify-between">
+                    <span className="font-semibold text-[#334155]">{s.label}</span>
+                    <span className="font-bold text-[#1E1E1E]">{s.count} ({pct}%)</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#ECEEF4] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${s.idx === 8 ? "bg-emerald-600" : "bg-[#1E1E1E]"}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
-      )}
 
-      {step === 3 && (
-        <div className="space-y-3 text-[12.5px]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="font-bold text-[#1E1E1E]">
-                Nəqliyyat Zənciri ({planLegs.length} etap{planLegs.length > 1 ? ` · ${planLegs.length - 1} nəqliyyat dəyişimi` : " · Birbaşa"})
-              </span>
-              <p className="text-[11px] text-[#64748B]">
-                Yük yolda TIR dəyişəcəksə və ya qatara, gəmiyə, bərəyə, təyyarəyə ötürüləcəksə ardıcıl etap əlavə edin.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                setPlanLegs((p) => [
-                  ...p,
-                  {
-                    mode: "avto",
-                    color: pickNextLegColor(p.map((x) => x.color)),
-                    from: p[p.length - 1]?.transferHub || "",
-                    to: to,
-                    vehicle: "",
-                    driver: "",
-                    carrier: "",
-                    transferHub: "",
-                    transferReason: "",
-                  },
-                ])
-              }
-              className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Repeat className="w-3.5 h-3.5" /> + Nəqliyyat Dəyişimi / Etap Əlavə Et
-            </button>
-          </div>
-
-          {planLegs.map((lg, idx) => (
-            <div
-              key={idx}
-              className="p-3.5 rounded-[11px] bg-[#F6F7FB] border border-[#E4E6EE] space-y-2.5"
-              style={{ borderLeftWidth: 5, borderLeftColor: lg.color }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span
-                  className="px-2 py-0.5 rounded text-[11px] font-extrabold"
-                  style={{ backgroundColor: lg.color, color: getContrastText(lg.color) }}
-                >
-                  Etap {idx + 1} · {TRANSPORT_MODE_META[lg.mode].label}
+        {/* Transport Mode Breakdown */}
+        <div className="uyol-card p-4 space-y-3">
+          <div className="text-[13.5px] font-extrabold text-[#1E1E1E]">Nəqliyyat Növləri üzrə Etap Statistikası</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
+            {(Object.keys(TRANSPORT_MODE_META) as TransportMode[]).map((mk) => (
+              <div key={mk} className="p-3 rounded-[10px] bg-[#F6F7FB] border border-[#E4E7F0] flex items-center justify-between">
+                <span className="font-bold text-[#1E1E1E]">{TRANSPORT_MODE_META[mk].label}</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#1E1E1E] text-[#DDF32C] font-extrabold text-[11.5px]">
+                  {stats.modeCounts[mk] || 0} etap
                 </span>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {LEG_COLOR_PALETTE.map((c) => {
-                    const active = lg.color.toUpperCase() === c.hex.toUpperCase();
-                    return (
-                      <button
-                        key={c.hex}
-                        type="button"
-                        title={c.name}
-                        onClick={() =>
-                          setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, color: c.hex } : x)))
-                        }
-                        className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
-                          active ? "scale-110 border-[#1E1E1E]" : "border-white shadow-xs hover:scale-110"
-                        }`}
-                        style={{ backgroundColor: c.hex }}
-                      />
-                    );
-                  })}
-                  <input
-                    type="color"
-                    value={lg.color}
-                    title="Xüsusi rəng seç"
-                    onChange={(e) =>
-                      setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, color: e.target.value } : x)))
-                    }
-                    className="w-6 h-6 rounded cursor-pointer border border-[#CBD5E1] bg-white p-0.5"
-                  />
-                  {planLegs.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setPlanLegs((p) => p.filter((_, i) => i !== idx))}
-                      className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer ml-1"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-                <select
-                  value={lg.mode}
-                  onChange={(e) =>
-                    setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, mode: e.target.value as TransportMode } : x)))
-                  }
-                  className="uyol-input px-2.5 py-2 bg-white"
-                >
-                  <option value="avto">🚛 Avtomobil (TIR)</option>
-                  <option value="demiryol">🚆 Qatar (Dəmiryolu)</option>
-                  <option value="deniz">🚢 Gəmi (Dəniz)</option>
-                  <option value="bere">⛴️ Bərə (Ro-Ro)</option>
-                  <option value="hava">✈️ Hava Kargo</option>
-                </select>
-
-                <input
-                  value={lg.from}
-                  onChange={(e) => setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, from: e.target.value } : x)))}
-                  placeholder={idx === 0 ? `Çıxış (${from || "Bakı"})` : "Ötürmə məntəqəsi"}
-                  className="uyol-input px-2.5 py-2 bg-white"
-                />
-
-                <input
-                  value={lg.to}
-                  onChange={(e) => setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, to: e.target.value } : x)))}
-                  placeholder={idx === planLegs.length - 1 ? `Təyinat (${to || "İstanbul"})` : "Növbəti ötürmə limanı"}
-                  className="uyol-input px-2.5 py-2 bg-white"
-                />
-
-                <input
-                  value={lg.vehicle}
-                  list="upd-wiz-trucks"
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const found = state.trucks.find((v) => v.plate === val || `${v.plate} / ${v.trailer}` === val);
-                    setPlanLegs((p) =>
-                      p.map((x, i) =>
-                        i === idx
-                          ? { ...x, vehicle: val, driver: found?.driver || x.driver }
-                          : x
-                      )
-                    );
-                  }}
-                  placeholder={TRANSPORT_MODE_META[lg.mode].vehiclePlaceholder}
-                  className="uyol-input px-2.5 py-2 bg-white font-mono"
-                />
-
-                <input
-                  value={lg.driver}
-                  onChange={(e) => setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, driver: e.target.value } : x)))}
-                  placeholder="Sürücü / Daşıyıcı"
-                  className="uyol-input px-2.5 py-2 bg-white"
-                />
-              </div>
-
-              {idx < planLegs.length - 1 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[#E4E6EE]">
-                  <input
-                    value={lg.transferHub}
-                    onChange={(e) =>
-                      setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, transferHub: e.target.value } : x)))
-                    }
-                    placeholder={`Yükötürmə #${idx + 1} məntəqəsi (məs: Poti Limanı, Sarp)`}
-                    className="uyol-input px-2.5 py-1.5 bg-amber-50/70 border-amber-300"
-                  />
-                  <input
-                    value={lg.transferReason}
-                    onChange={(e) =>
-                      setPlanLegs((p) => p.map((x, i) => (i === idx ? { ...x, transferReason: e.target.value } : x)))
-                    }
-                    placeholder="Ötürmə səbəbi (məs: Gəmidən qatara konteyner yüklənməsi)"
-                    className="uyol-input px-2.5 py-1.5 bg-amber-50/70 border-amber-300"
-                  />
-                </div>
-              )}
-            </div>
-          ))}
-
-          <datalist id="upd-wiz-trucks">
-            {state.trucks.map((v) => (
-              <option key={v.plate} value={`${v.plate}${v.trailer ? ` / ${v.trailer}` : ""}`} />
             ))}
-          </datalist>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-[#555555] mb-1">TIR Carnet (Opsional — anbarda olanlar)</label>
-            <select value={tirNo} onChange={(e) => setTirNo(e.target.value)} className="uyol-input w-full max-w-sm px-3 py-2 bg-white">
-              <option value="">TIR seçilməyib</option>
-              {state.tirs
-                .filter((x) => x.status === "anbar" || x.status === "sur")
-                .map((x) => (
-                  <option key={x.no} value={x.no}>
-                    {x.no} ({x.sheets} vərəq · {x.valid})
-                  </option>
-                ))}
-            </select>
           </div>
         </div>
-      )}
-
-      {step === 4 && (
-        <div className="space-y-4 text-[12.5px]">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Müştəri Qiyməti (Hər Maşın)</label>
-              <input type="number" step="any" value={price} onChange={(e) => setPrice(e.target.value)} className="uyol-input w-full px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Valyuta</label>
-              <select value={cur} onChange={(e) => setCur(e.target.value)} className="uyol-input w-full px-3 py-2 bg-white">
-                <option value="USD">USD ($)</option>
-                <option value="EUR">EUR (€)</option>
-                <option value="AZN">AZN (₼)</option>
-                <option value="TRY">TRY (₺)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#555555] mb-1">Qeyd</label>
-              <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Əlavə qeyd..." className="uyol-input w-full px-3 py-2" />
-            </div>
-          </div>
-
-          <div className="rounded-[12px] bg-[#1E1E1E] text-white p-4 space-y-1.5">
-            <div className="text-[11px] font-bold text-[#DDF32C] uppercase">REYS XÜLASƏSİ</div>
-            <div className="text-[15px] font-bold">
-              {client || "—"} · {from} → {to} ({planLegs.length} etap · {planLegs.map((l) => TRANSPORT_MODE_META[l.mode].short).join(" → ")})
-            </div>
-            <div className="text-[12px] text-[#CFCFD8]">
-              Yük: {cargoName} ({cargoKg} kq · {cargoM3} m³) · Qiymət: <b>{price} {cur}</b> · Tarix: {loadDate}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="pt-3 border-t border-[#ECECF2] flex items-center justify-between">
-        <button
-          type="button"
-          disabled={step === 1}
-          onClick={() => setStep((s) => Math.max(1, s - 1))}
-          className="uyol-btn-secondary px-4 py-2 text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-        >
-          <ArrowLeft className="w-4 h-4" /> Geri
-        </button>
-        {step < 4 ? (
-          <button
-            type="button"
-            onClick={() => setStep((s) => Math.min(4, s + 1))}
-            className="uyol-btn-primary px-5 py-2 text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
-          >
-            Növbəti <ArrowRight className="w-4 h-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSubmit}
-            className="uyol-btn-primary px-6 py-2.5 text-[12.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-            <span>Reys(lər)i Yarat &amp; Bazaya Yaz</span>
-          </button>
-        )}
       </div>
     </div>
   );
