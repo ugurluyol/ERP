@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Building2,
   Calendar,
   Check,
   CheckSquare,
@@ -25,6 +26,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { DynamicDataTable } from "@/components/data-grid/DynamicDataTable";
 import { usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
+import { useCompanyContext } from "@/erp/CompanyContext";
 
 const PRIORITY_STYLES: Record<string, { label: string; bg: string; color: string }> = {
   urgent: { label: "Təcili", bg: "#9B1C1C", color: "#FFFFFF" },
@@ -49,6 +51,7 @@ export function TasksWorkspace({
   sectionMode?: "operations" | "table";
 }) {
   const split = usePageSplitMode();
+  const { companies, activeCompany } = useCompanyContext();
   const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
   const [viewMode, setViewMode] = useState<"kanban" | "table">(effectiveSection === "table" ? "table" : "kanban");
   const activeViewMode: "kanban" | "table" =
@@ -211,6 +214,19 @@ export function TasksWorkspace({
 
   return (
     <div className="space-y-4">
+      {companies.length > 0 && (
+        <div className="uyol-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] bg-[#1E1E1E] text-white">
+          <span className="inline-flex items-center gap-2 font-semibold">
+            <Building2 className="w-4 h-4 text-[#DDF32C]" />
+            {activeCompany
+              ? `Tapşırıqlar Filtri · ${activeCompany.name} (${activeCompany.code})`
+              : `Holdinq Tapşırıqları · Bütün Şirkətlər (${companies.length})`}
+          </span>
+          {activeCompany && (
+            <span className="text-[11px] text-[#CFCFD8]">Yeni yaradılan tapşırıqlar avtomatik bu şirkətə bağlanır</span>
+          )}
+        </div>
+      )}
       {/* KPI Header Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="uyol-card p-4">

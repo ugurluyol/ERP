@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -24,6 +24,7 @@ from app.models import (
     TaskTeamMember,
     TaskWorkspaceSettings,
 )
+from uyol_sdk.company_context import get_requested_company_id
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["Tasks: Təqvim, Hesabatlar & Parametrlər"])
@@ -45,6 +46,7 @@ def _is_overdue(due_date: str, status: str) -> bool:
 
 @router.get("/calendar")
 async def get_calendar_view(
+    request: Request,
     year: Optional[int] = None,
     month: Optional[int] = None,
     assignee: Optional[str] = None,
@@ -54,8 +56,11 @@ async def get_calendar_view(
     y = year or now.year
     m = month or now.month
     prefix = f"{y:04d}-{m:02d}"
+    req_cid = get_requested_company_id(request)
 
     stmt = select(TaskItem).where(TaskItem.tenant_id == config.default_tenant_id)
+    if req_cid:
+        stmt = stmt.where(TaskItem.company_id == req_cid)
     if assignee:
         stmt = stmt.where(TaskItem.assignee_name == assignee)
     rows = (await db.execute(stmt)).scalars().all()
@@ -137,8 +142,11 @@ async def export_calendar_ics(db: AsyncSession = Depends(get_db)):
 # 2. HESABATLAR (Team Performance, Category/Priority Breakdown & Multi-Export)
 # ============================================================================
 
-async def _compute_reports(db: AsyncSession) -> dict[str, Any]:
-    rows = (await db.execute(select(TaskItem).where(TaskItem.tenant_id == config.default_tenant_id))).scalars().all()
+async def _compute_reports(db: AsyncSession, company_id: Optional[str] = None) -> dict[str, Any]:
+    stmt = select(TaskItem).where(TaskItem.tenant_id == config.default_tenant_id)
+    if company_id:
+        stmt = stmt.where(TaskItem.company_id == company_id)
+    rows = (await db.execute(stmt)).scalars().all()
     members = (await db.execute(select(TaskTeamMember).where(TaskTeamMember.tenant_id == config.default_tenant_id))).scalars().all()
 
     total = len(rows)
@@ -234,8 +242,8 @@ async def _compute_reports(db: AsyncSession) -> dict[str, Any]:
 
 
 @router.get("/reports")
-async def get_tasks_reports(db: AsyncSession = Depends(get_db)):
-    return await _compute_reports(db)
+async def get_tasks_reports(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _compute_reports(db, company_id=get_requested_company_id(request))
 
 
 def _add_sheet(wb: Workbook, title: str, headers: list[str], rows: list[list[Any]]) -> None:

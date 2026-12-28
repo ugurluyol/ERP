@@ -33,9 +33,9 @@ def _as_list(val: Any, *keys: str) -> list[dict[str, Any]]:
     return []
 
 
-async def _safe_get(client: httpx.AsyncClient, url: str) -> tuple[bool, Any]:
+async def _safe_get(client: httpx.AsyncClient, url: str, headers: dict[str, str] | None = None) -> tuple[bool, Any]:
     try:
-        resp = await client.get(url)
+        resp = await client.get(url, headers=headers or {})
         if resp.status_code == 200:
             return True, resp.json()
         return False, {}
@@ -43,11 +43,13 @@ async def _safe_get(client: httpx.AsyncClient, url: str) -> tuple[bool, Any]:
         return False, {}
 
 
-async def fetch_live_analytics_snapshot() -> dict[str, Any]:
+async def fetch_live_analytics_snapshot(company_id: str | None = None) -> dict[str, Any]:
     """
     Concurrently fetches live operational, financial, CRM, HR, Legal, and Task data
     across all 6 domain microservices over HTTP (strict microservice isolation).
+    Forwards `X-Company-Id` when a specific legal entity is selected (Variant 3 Multi-Company).
     """
+    fwd_headers = {"X-Company-Id": company_id} if company_id else {}
     async with httpx.AsyncClient(timeout=4.0) as client:
         endpoints = {
             # 01-logistics
@@ -79,7 +81,7 @@ async def fetch_live_analytics_snapshot() -> dict[str, Any]:
             "legal_permits": f"{config.legal_service_url}/api/v1/legal/permits",
         }
         keys = list(endpoints.keys())
-        results = await asyncio.gather(*(_safe_get(client, endpoints[k]) for k in keys))
+        results = await asyncio.gather(*(_safe_get(client, endpoints[k], fwd_headers) for k in keys))
         ok_map = {k: results[i][0] for i, k in enumerate(keys)}
         raw = {k: results[i][1] if results[i][0] else {} for i, k in enumerate(keys)}
 

@@ -30,6 +30,7 @@ from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.extended_router import router as extended_router
 from app.models import TaskComment, TaskCustomColumn, TaskItem, TaskTablePref, TaskTeamMember, TaskWorkspaceSettings
 from app.seed import seed_tasks_data
+from uyol_sdk.company_context import ensure_columns_exist, get_requested_company_id
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.excel import export_rows_to_xlsx, parse_spreadsheet_bytes, xlsx_response
 from uyol_sdk.service_licenses import attach_service_license_guard
@@ -209,6 +210,7 @@ class TasksAuditPushMiddleware(BaseHTTPMiddleware):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await ensure_columns_exist(engine, {"tasks_items": [("company_id", "VARCHAR(64) DEFAULT ''")]})
     await init_dynamic_columns_schema(engine)
     async with AsyncSessionLocal() as db:
         await seed_tasks_data(db)
@@ -331,6 +333,7 @@ def _serialize_task(t: TaskItem, comments: list[TaskComment]) -> dict:
     done_cnt = sum(1 for c in chk if c.get("done"))
     return {
         "id": t.id,
+        "company_id": getattr(t, "company_id", "") or "",
         "task_code": t.task_code,
         "title": t.title,
         "description": t.description,
@@ -472,7 +475,8 @@ async def template_tasks(db: AsyncSession = Depends(get_db)):
 
 
 @app.post("/api/v1/tasks/items/import", tags=["Tasks: Excel"])
-async def import_tasks(file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
+async def import_tasks(request: Request, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     raw = await file.read()
     cols = await _merged_cols(db, "tasks_items")
     records, errors = parse_spreadsheet_bytes(raw, file.filename or "tasks.xlsx", cols)
@@ -486,6 +490,7 @@ async def import_tasks(file: UploadFile = File(...), db: AsyncSession = Depends(
         db.add(
             TaskItem(
                 tenant_id=config.default_tenant_id,
+                company_id=resolved_cid,
                 task_code=str(rec.get("task_code") or f"TSK-{cnt + imported + 101}"),
                 title=title,
                 status=str(rec.get("status") or "todo"),
@@ -508,12 +513,16 @@ async def import_tasks(file: UploadFile = File(...), db: AsyncSession = Depends(
 
 @app.get("/api/v1/tasks/items", tags=["Tasks: Kanban & List"])
 async def list_tasks(
+    request: Request,
     status: Optional[str] = None,
     priority: Optional[str] = None,
     assignee: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
+    req_cid = get_requested_company_id(request)
     stmt = select(TaskItem).where(TaskItem.tenant_id == config.default_tenant_id)
+    if req_cid:
+        stmt = stmt.where(TaskItem.company_id == req_cid)
     if status:
         stmt = stmt.where(TaskItem.status == status)
     if priority:
@@ -526,12 +535,13 @@ async def list_tasks(
 
 
 @app.post("/api/v1/tasks/items", tags=["Tasks: Kanban & List"])
-async def create_task(body: TaskCreate, db: AsyncSession = Depends(get_db)):
+async def create_task(body: TaskCreate, request: Request, db: AsyncSession = Depends(get_db)):
     cnt = len((await db.execute(select(TaskItem.id).where(TaskItem.tenant_id == config.default_tenant_id))).all())
     data = body.model_dump()
     data["checklist"] = [c.model_dump() for c in body.checklist]
     t = TaskItem(
         tenant_id=config.default_tenant_id,
+        company_id=(get_requested_company_id(request) or "").strip(),
         task_code=f"TSK-{cnt + 101}",
         **data,
     )
@@ -682,8 +692,12 @@ async def save_task_prefs(entity_type: str, body: TablePrefUpdate, db: AsyncSess
 # ---------- Task Statistics (Aggregated by 00-admin!) ----------
 
 @app.get("/api/v1/tasks/statistics", tags=["Tasks: Statistics"])
-async def tasks_statistics(db: AsyncSession = Depends(get_db)):
-    rows = (await db.execute(select(TaskItem).where(TaskItem.tenant_id == config.default_tenant_id))).scalars().all()
+async def tasks_statistics(request: Request, db: AsyncSession = Depends(get_db)):
+    req_cid = get_requested_company_id(request)
+    stmt = select(TaskItem).where(TaskItem.tenant_id == config.default_tenant_id)
+    if req_cid:
+        stmt = stmt.where(TaskItem.company_id == req_cid)
+    rows = (await db.execute(stmt)).scalars().all()
     by_status = defaultdict(int)
     by_priority = defaultdict(int)
     by_assignee = defaultdict(int)

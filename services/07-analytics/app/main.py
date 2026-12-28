@@ -14,7 +14,7 @@ SHARED_DIR = REPO_ROOT / "shared"
 if str(SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(SHARED_DIR))
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -40,6 +40,7 @@ from app.models import (
     AnalyticsExportPreset,
 )
 from app.seed import seed_analytics_data
+from uyol_sdk.company_context import get_requested_company_id
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import attach_service_license_guard
 
@@ -196,10 +197,12 @@ async def get_catalog():
 # Live Cross-Service Snapshot & Admin Statistics Hook
 # ============================================================================
 @app.get("/api/v1/analytics/snapshot")
-async def get_live_snapshot():
-    snapshot = await fetch_live_analytics_snapshot()
+async def get_live_snapshot(request: Request):
+    req_cid = get_requested_company_id(request)
+    snapshot = await fetch_live_analytics_snapshot(company_id=req_cid)
     return {
         **snapshot,
+        "company_id": req_cid or "ALL",
         "widget_catalog": WIDGET_CATALOG,
         "export_catalog": EXPORT_DATASET_CATALOG,
     }
@@ -427,12 +430,12 @@ async def delete_layout(layout_id: str, db: AsyncSession = Depends(get_db)):
 # Selective Multi-Dataset Excel & PDF Export Engine
 # ============================================================================
 @app.post("/api/v1/analytics/export")
-async def export_selected_data(payload: SelectiveExportRequest, db: AsyncSession = Depends(get_db)):
+async def export_selected_data(payload: SelectiveExportRequest, request: Request, db: AsyncSession = Depends(get_db)):
     fmt = payload.export_format.lower().strip()
     if fmt not in ("xlsx", "pdf"):
         raise HTTPException(status_code=400, detail="Format yalnız 'xlsx' (Excel) və ya 'pdf' ola bilər.")
 
-    snapshot = await fetch_live_analytics_snapshot()
+    snapshot = await fetch_live_analytics_snapshot(company_id=get_requested_company_id(request))
     datasets_map: dict[str, list[dict]] = snapshot["datasets"]
 
     sections: list[dict[str, Any]] = []

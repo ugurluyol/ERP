@@ -27,6 +27,7 @@ class CrmAccount(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     account_code: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
     company_name: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
     voen: Mapped[str] = mapped_column(String(20), default="")
@@ -63,6 +64,7 @@ class CrmDeal(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     deal_code: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(220), nullable=False)
     account_id: Mapped[str] = mapped_column(String(64), index=True, default="")
@@ -103,6 +105,7 @@ class CrmQuote(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     quote_number: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
     deal_id: Mapped[str] = mapped_column(String(64), default="")
     account_id: Mapped[str] = mapped_column(String(64), default="")
@@ -134,6 +137,7 @@ class CrmSocialThread(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     channel: Mapped[str] = mapped_column(String(24), index=True, default="whatsapp")  # whatsapp|instagram|facebook|telegram|linkedin|web
     sender_name: Mapped[str] = mapped_column(String(160), nullable=False)
     sender_handle: Mapped[str] = mapped_column(String(120), default="")
@@ -156,6 +160,7 @@ class CrmSocialCampaign(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     platform: Mapped[str] = mapped_column(String(32), default="instagram")  # instagram|facebook|linkedin|whatsapp|google_ads|tiktok
     target_corridor: Mapped[str] = mapped_column(String(140), default="Türkiyə → Bakı")
@@ -179,6 +184,7 @@ class CrmActivity(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     record_kind: Mapped[str] = mapped_column(String(24), default="activity")  # activity | ticket
     activity_type: Mapped[str] = mapped_column(String(32), default="call")  # call|meeting|whatsapp|email|complaint|rate_inquiry
     subject: Mapped[str] = mapped_column(String(220), nullable=False)

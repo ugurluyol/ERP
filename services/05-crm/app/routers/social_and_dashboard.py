@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +25,7 @@ from app.models import (
     CrmSocialThread,
 )
 from app.routers.sales import DEAL_STAGES
+from uyol_sdk.company_context import get_requested_company_id
 
 router = APIRouter(prefix="/api/v1/crm", tags=["CRM: İcmal, Sosial Media Inbox, Kampaniyalar & Aktivliklər"])
 
@@ -78,14 +79,28 @@ class ActivityStatusPatch(BaseModel):
 # ---------- 1. CRM Dashboard & Admin Statistics ----------
 
 @router.get("/dashboard")
-async def get_crm_dashboard(db: AsyncSession = Depends(get_db)):
+async def get_crm_dashboard(request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
-    accounts = (await db.execute(select(CrmAccount).where(CrmAccount.tenant_id == tid))).scalars().all()
-    deals = (await db.execute(select(CrmDeal).where(CrmDeal.tenant_id == tid))).scalars().all()
-    quotes = (await db.execute(select(CrmQuote).where(CrmQuote.tenant_id == tid))).scalars().all()
-    threads = (await db.execute(select(CrmSocialThread).where(CrmSocialThread.tenant_id == tid))).scalars().all()
-    campaigns = (await db.execute(select(CrmSocialCampaign).where(CrmSocialCampaign.tenant_id == tid))).scalars().all()
-    activities = (await db.execute(select(CrmActivity).where(CrmActivity.tenant_id == tid))).scalars().all()
+    req_cid = get_requested_company_id(request)
+    acc_stmt = select(CrmAccount).where(CrmAccount.tenant_id == tid)
+    deal_stmt = select(CrmDeal).where(CrmDeal.tenant_id == tid)
+    quote_stmt = select(CrmQuote).where(CrmQuote.tenant_id == tid)
+    thread_stmt = select(CrmSocialThread).where(CrmSocialThread.tenant_id == tid)
+    camp_stmt = select(CrmSocialCampaign).where(CrmSocialCampaign.tenant_id == tid)
+    act_stmt = select(CrmActivity).where(CrmActivity.tenant_id == tid)
+    if req_cid:
+        acc_stmt = acc_stmt.where(CrmAccount.company_id == req_cid)
+        deal_stmt = deal_stmt.where(CrmDeal.company_id == req_cid)
+        quote_stmt = quote_stmt.where(CrmQuote.company_id == req_cid)
+        thread_stmt = thread_stmt.where(CrmSocialThread.company_id == req_cid)
+        camp_stmt = camp_stmt.where(CrmSocialCampaign.company_id == req_cid)
+        act_stmt = act_stmt.where(CrmActivity.company_id == req_cid)
+    accounts = (await db.execute(acc_stmt)).scalars().all()
+    deals = (await db.execute(deal_stmt)).scalars().all()
+    quotes = (await db.execute(quote_stmt)).scalars().all()
+    threads = (await db.execute(thread_stmt)).scalars().all()
+    campaigns = (await db.execute(camp_stmt)).scalars().all()
+    activities = (await db.execute(act_stmt)).scalars().all()
 
     open_pipeline_azn = ZERO
     won_revenue_azn = ZERO
@@ -151,17 +166,20 @@ async def get_crm_dashboard(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/statistics")
-async def get_crm_stats_for_admin(db: AsyncSession = Depends(get_db)):
-    dash = await get_crm_dashboard(db)
+async def get_crm_stats_for_admin(request: Request, db: AsyncSession = Depends(get_db)):
+    dash = await get_crm_dashboard(request, db)
     return {"service": "05-crm", "kpis": dash["kpis"]}
 
 
 # ---------- 2. Social Media Omnichannel Inbox ----------
 
 @router.get("/social/inbox")
-async def list_social_inbox(channel: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+async def list_social_inbox(request: Request, channel: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(CrmSocialThread).where(CrmSocialThread.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(CrmSocialThread.company_id == req_cid)
     if channel:
         stmt = stmt.where(CrmSocialThread.channel == channel)
     rows = (await db.execute(stmt.order_by(desc(CrmSocialThread.updated_at)))).scalars().all()
@@ -171,6 +189,7 @@ async def list_social_inbox(channel: Optional[str] = None, db: AsyncSession = De
         "threads": [
             {
                 "id": r.id,
+                "company_id": getattr(r, "company_id", "") or "",
                 "channel": r.channel,
                 "sender_name": r.sender_name,
                 "sender_handle": r.sender_handle,
@@ -189,11 +208,13 @@ async def list_social_inbox(channel: Optional[str] = None, db: AsyncSession = De
 
 
 @router.post("/social/inbox")
-async def create_social_thread(body: SocialThreadCreate, db: AsyncSession = Depends(get_db)):
+async def create_social_thread(body: SocialThreadCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     now_iso = datetime.now(timezone.utc).isoformat()
     th = CrmSocialThread(
         tenant_id=tid,
+        company_id=resolved_cid,
         channel=body.channel,
         sender_name=body.sender_name.strip(),
         sender_handle=body.sender_handle.strip(),
@@ -235,9 +256,10 @@ async def reply_social_thread(thread_id: str, body: SocialReplyRequest, db: Asyn
 
 
 @router.post("/social/inbox/{thread_id}/convert-to-deal")
-async def convert_social_to_deal(thread_id: str, db: AsyncSession = Depends(get_db)):
+async def convert_social_to_deal(thread_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     """One-click conversion of an Instagram/WhatsApp/Facebook inquiry into a Logistics Sales Deal."""
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     th = (await db.execute(select(CrmSocialThread).where(CrmSocialThread.id == thread_id, CrmSocialThread.tenant_id == tid))).scalar_one_or_none()
     if not th:
         raise HTTPException(status_code=404, detail="Sosial media sorğusu tapılmadı.")
@@ -255,6 +277,7 @@ async def convert_social_to_deal(thread_id: str, db: AsyncSession = Depends(get_
 
     deal = CrmDeal(
         tenant_id=tid,
+        company_id=(getattr(th, "company_id", "") or resolved_cid),
         deal_code=f"DL-{str(uuid4().int)[:5]}",
         title=f"{th.channel.upper()} Sorğusu: {th.route_interest or 'Beynəlxalq Daşıma'}",
         customer_name=th.company_hint or th.sender_name,
@@ -288,9 +311,13 @@ async def convert_social_to_deal(thread_id: str, db: AsyncSession = Depends(get_
 # ---------- 3. Social Media Campaigns & ROI ----------
 
 @router.get("/social/campaigns")
-async def list_campaigns(db: AsyncSession = Depends(get_db)):
+async def list_campaigns(request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
-    rows = (await db.execute(select(CrmSocialCampaign).where(CrmSocialCampaign.tenant_id == tid).order_by(desc(CrmSocialCampaign.start_date)))).scalars().all()
+    req_cid = get_requested_company_id(request)
+    stmt = select(CrmSocialCampaign).where(CrmSocialCampaign.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(CrmSocialCampaign.company_id == req_cid)
+    rows = (await db.execute(stmt.order_by(desc(CrmSocialCampaign.start_date)))).scalars().all()
     items = []
     for c in rows:
         cpl = q_money(c.spent_azn / Decimal(c.leads_generated)) if c.leads_generated > 0 else ZERO
@@ -298,6 +325,7 @@ async def list_campaigns(db: AsyncSession = Depends(get_db)):
         items.append(
             {
                 "id": c.id,
+                "company_id": getattr(c, "company_id", "") or "",
                 "name": c.name,
                 "platform": c.platform,
                 "target_corridor": c.target_corridor,
@@ -318,9 +346,10 @@ async def list_campaigns(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/social/campaigns")
-async def create_campaign(body: CampaignCreate, db: AsyncSession = Depends(get_db)):
+async def create_campaign(body: CampaignCreate, request: Request, db: AsyncSession = Depends(get_db)):
     c = CrmSocialCampaign(
         tenant_id=config.default_tenant_id,
+        company_id=(get_requested_company_id(request) or "").strip(),
         name=body.name.strip(),
         platform=body.platform,
         target_corridor=body.target_corridor,
@@ -345,9 +374,12 @@ async def create_campaign(body: CampaignCreate, db: AsyncSession = Depends(get_d
 # ---------- 4. Sales Activities & Customer Support Tickets ----------
 
 @router.get("/activities")
-async def list_activities(record_kind: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+async def list_activities(request: Request, record_kind: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(CrmActivity).where(CrmActivity.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(CrmActivity.company_id == req_cid)
     if record_kind:
         stmt = stmt.where(CrmActivity.record_kind == record_kind)
     rows = (await db.execute(stmt.order_by(CrmActivity.due_date.asc(), desc(CrmActivity.created_at)))).scalars().all()
@@ -356,6 +388,7 @@ async def list_activities(record_kind: Optional[str] = None, db: AsyncSession = 
         "activities": [
             {
                 "id": r.id,
+                "company_id": getattr(r, "company_id", "") or "",
                 "record_kind": r.record_kind,
                 "activity_type": r.activity_type,
                 "subject": r.subject,
@@ -373,8 +406,12 @@ async def list_activities(record_kind: Optional[str] = None, db: AsyncSession = 
 
 
 @router.post("/activities")
-async def create_activity(body: ActivityCreate, db: AsyncSession = Depends(get_db)):
-    a = CrmActivity(tenant_id=config.default_tenant_id, **body.model_dump())
+async def create_activity(body: ActivityCreate, request: Request, db: AsyncSession = Depends(get_db)):
+    a = CrmActivity(
+        tenant_id=config.default_tenant_id,
+        company_id=(get_requested_company_id(request) or "").strip(),
+        **body.model_dump(),
+    )
     db.add(a)
     await record_crm_audit(
         db, action="CREATE_ACTIVITY", entity_type="CRM Aktivlik", entity_ref=a.customer_name, summary=f"{a.activity_type}: {a.subject} ({a.customer_name})", path="/api/v1/crm/activities"

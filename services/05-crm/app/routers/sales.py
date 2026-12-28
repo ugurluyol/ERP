@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from app.config import config
 from app.database import get_db
 from app.decimal_utils import ZERO, money_str, q_money, to_azn
 from app.models import CrmAccount, CrmDeal, CrmQuote
+from uyol_sdk.company_context import get_requested_company_id
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
 
 router = APIRouter(prefix="/api/v1/crm", tags=["CRM: Müştərilər, Satış Qıfı (Deals) & Qiymət Təklifləri"])
@@ -131,6 +132,7 @@ def _compute_deal_financials(sell_orig: Decimal, buy_orig: Decimal, curr: str) -
 def _serialize_account(a: CrmAccount) -> dict[str, Any]:
     return {
         "id": a.id,
+        "company_id": getattr(a, "company_id", "") or "",
         "account_code": a.account_code,
         "company_name": a.company_name,
         "voen": a.voen,
@@ -160,6 +162,7 @@ def _serialize_account(a: CrmAccount) -> dict[str, Any]:
 def _serialize_deal(d: CrmDeal) -> dict[str, Any]:
     return {
         "id": d.id,
+        "company_id": getattr(d, "company_id", "") or "",
         "deal_code": d.deal_code,
         "title": d.title,
         "account_id": d.account_id,
@@ -191,6 +194,7 @@ def _serialize_deal(d: CrmDeal) -> dict[str, Any]:
 def _serialize_quote(q: CrmQuote) -> dict[str, Any]:
     return {
         "id": q.id,
+        "company_id": getattr(q, "company_id", "") or "",
         "quote_number": q.quote_number,
         "deal_id": q.deal_id,
         "account_id": q.account_id,
@@ -243,9 +247,12 @@ async def export_crm_accounts(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/accounts")
-async def list_accounts(tier: Optional[str] = None, status: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+async def list_accounts(request: Request, tier: Optional[str] = None, status: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(CrmAccount).where(CrmAccount.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(CrmAccount.company_id == req_cid)
     if tier:
         stmt = stmt.where(CrmAccount.tier == tier)
     if status:
@@ -255,8 +262,9 @@ async def list_accounts(tier: Optional[str] = None, status: Optional[str] = None
 
 
 @router.post("/accounts")
-async def create_account(body: AccountCreate, db: AsyncSession = Depends(get_db)):
+async def create_account(body: AccountCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     code = f"ACC-{str(uuid4().int)[:5]}"
     synced_fin = False
     if body.sync_to_finance:
@@ -273,6 +281,7 @@ async def create_account(body: AccountCreate, db: AsyncSession = Depends(get_db)
         )
     acc = CrmAccount(
         tenant_id=tid,
+        company_id=resolved_cid,
         account_code=code,
         company_name=body.company_name.strip(),
         voen=body.voen.strip(),
@@ -346,9 +355,12 @@ async def patch_account(account_id: str, body: AccountPatch, db: AsyncSession = 
 # ---------- Deals Pipeline ----------
 
 @router.get("/deals")
-async def list_deals(stage: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+async def list_deals(request: Request, stage: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(CrmDeal).where(CrmDeal.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(CrmDeal.company_id == req_cid)
     if stage:
         stmt = stmt.where(CrmDeal.stage == stage)
     rows = (await db.execute(stmt.order_by(desc(CrmDeal.created_at)))).scalars().all()
@@ -356,8 +368,9 @@ async def list_deals(stage: Optional[str] = None, db: AsyncSession = Depends(get
 
 
 @router.post("/deals")
-async def create_deal(body: DealCreate, db: AsyncSession = Depends(get_db)):
+async def create_deal(body: DealCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     sell_o = q_money(body.sell_price_orig)
     buy_o = q_money(body.est_buy_cost_orig)
     curr = body.currency.strip().upper()
@@ -366,6 +379,7 @@ async def create_deal(body: DealCreate, db: AsyncSession = Depends(get_db)):
 
     deal = CrmDeal(
         tenant_id=tid,
+        company_id=resolved_cid,
         deal_code=f"DL-{str(uuid4().int)[:5]}",
         title=body.title.strip(),
         account_id=body.account_id,
@@ -452,15 +466,20 @@ async def convert_deal_to_shipment_endpoint(deal_id: str, db: AsyncSession = Dep
 # ---------- Commercial Quotes ----------
 
 @router.get("/quotes")
-async def list_quotes(db: AsyncSession = Depends(get_db)):
+async def list_quotes(request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
-    rows = (await db.execute(select(CrmQuote).where(CrmQuote.tenant_id == tid).order_by(desc(CrmQuote.created_at)))).scalars().all()
+    req_cid = get_requested_company_id(request)
+    stmt = select(CrmQuote).where(CrmQuote.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(CrmQuote.company_id == req_cid)
+    rows = (await db.execute(stmt.order_by(desc(CrmQuote.created_at)))).scalars().all()
     return {"total": len(rows), "quotes": [_serialize_quote(q) for q in rows]}
 
 
 @router.post("/quotes")
-async def create_quote(body: QuoteCreate, db: AsyncSession = Depends(get_db)):
+async def create_quote(body: QuoteCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     curr = body.currency.strip().upper()
     tot_buy = ZERO
     tot_sell = ZERO
@@ -476,6 +495,7 @@ async def create_quote(body: QuoteCreate, db: AsyncSession = Depends(get_db)):
     q_no = f"QT-{date.today().strftime('%Y%m')}-{str(uuid4().int)[:4]}"
     q = CrmQuote(
         tenant_id=tid,
+        company_id=resolved_cid,
         quote_number=q_no,
         deal_id=body.deal_id,
         account_id=body.account_id,

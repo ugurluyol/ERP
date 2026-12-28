@@ -29,6 +29,7 @@ import {
 import { apiFetch, downloadApiFile } from "@/lib/api";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
+import { useCompanyContext } from "@/erp/CompanyContext";
 import {
   DynamicTargetInputs,
   SchemaManageButton,
@@ -47,6 +48,7 @@ function fmtMoney(v: string | number | undefined, curr = "AZN") {
 // SCREEN 1: CRM İcmal Paneli (Dashboard)
 // ============================================================================
 export function CrmDashboardView({ onNavigate }: { onNavigate: (tab: string) => void }) {
+  const { companies, activeCompany } = useCompanyContext();
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -77,6 +79,19 @@ export function CrmDashboardView({ onNavigate }: { onNavigate: (tab: string) => 
   const k = data.kpis;
   return (
     <div className="space-y-4">
+      {companies.length > 0 && (
+        <div className="uyol-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] bg-[#1E1E1E] text-white">
+          <div className="inline-flex items-center gap-2 font-semibold">
+            <Building2 className="w-4 h-4 text-[#DDF32C]" />
+            <span>
+              {activeCompany
+                ? `CRM Filtri · ${activeCompany.name} (${activeCompany.code})`
+                : `CRM Holdinq İcmalı · Bütün Şirkətlər (${companies.length})`}
+            </span>
+          </div>
+          {activeCompany?.voen && <span className="font-mono text-[11px] text-[#DDF32C]">VÖEN: {activeCompany.voen}</span>}
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="uyol-card p-4">
           <div className="text-[11.5px] text-[#3A3A3A] flex justify-between">

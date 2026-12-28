@@ -17,6 +17,7 @@ from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.routers.sales import router as sales_router
 from app.routers.social_and_dashboard import router as social_dashboard_router
 from app.seed import seed_crm_data
+from uyol_sdk.company_context import ensure_columns_exist
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import attach_service_license_guard
 
@@ -32,6 +33,17 @@ CRM_ENTITY_TABLES = {
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await ensure_columns_exist(
+        engine,
+        {
+            "crm_accounts": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "crm_deals": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "crm_quotes": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "crm_social_threads": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "crm_social_campaigns": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "crm_activities": [("company_id", "VARCHAR(64) DEFAULT ''")],
+        },
+    )
     await init_dynamic_columns_schema(engine)
     async with AsyncSessionLocal() as db:
         await seed_crm_data(db)
