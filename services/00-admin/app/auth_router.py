@@ -513,6 +513,7 @@ def _serialize_user(
     return {
         "id": u.id,
         "central_account_uid": getattr(u, "central_account_uid", "") or "",
+        "allowed_company_ids": list(getattr(u, "allowed_company_ids", None) or []),
         "central_account_enabled": central_account_client.enabled,
         "central_account_url": central_account_client.base_url if central_account_client.enabled else "",
         "central_service_key_configured": central_account_client.has_service_key,

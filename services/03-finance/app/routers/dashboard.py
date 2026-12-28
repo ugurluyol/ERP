@@ -5,8 +5,9 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting_engine import convert_to_azn, get_finance_settings, resolve_exchange_rate
@@ -15,6 +16,7 @@ from app.database import get_db
 from app.decimal_utils import ZERO, money_str, q_money
 from app.models import (
     FinanceFleetExpense,
+    FinanceIntercompanyEntry,
     FinanceInvoice,
     FinancePayment,
     FinancePaymentCalendarItem,
@@ -23,22 +25,31 @@ from app.models import (
     FinanceTripItem,
 )
 from app.rbac import ActorContext, ROLE_LABELS_AZ, require_permission
+from uyol_sdk.company_context import get_requested_company_id
 
 router = APIRouter(prefix="/api/v1/finance", tags=["Maliyyə Paneli (Dashboard) & Statistika"])
 
 
 @router.get("/dashboard")
 async def get_finance_dashboard(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     actor: ActorContext = Depends(require_permission("dashboard.view")),
 ):
     tid = config.default_tenant_id
+    req_company_id = get_requested_company_id(request)
     today = date.today()
     settings = await get_finance_settings(db, tid)
 
-    # 1. Trip P&L Totals & Low-Margin Alerts
-    trips = (await db.execute(select(FinanceTripCard).where(FinanceTripCard.tenant_id == tid))).scalars().all()
-    trip_items = (await db.execute(select(FinanceTripItem).where(FinanceTripItem.tenant_id == tid))).scalars().all()
+    # 1. Trip P&L Totals & Low-Margin Alerts (scoped by X-Company-Id if selected)
+    trip_stmt = select(FinanceTripCard).where(FinanceTripCard.tenant_id == tid)
+    if req_company_id:
+        trip_stmt = trip_stmt.where(FinanceTripCard.company_id == req_company_id)
+    trips = (await db.execute(trip_stmt)).scalars().all()
+    trip_ids = {t.id for t in trips}
+
+    all_trip_items = (await db.execute(select(FinanceTripItem).where(FinanceTripItem.tenant_id == tid))).scalars().all()
+    trip_items = [it for it in all_trip_items if (not req_company_id or it.trip_card_id in trip_ids)]
     items_by_trip: dict[str, list[FinanceTripItem]] = defaultdict(list)
     monthly_rev: dict[str, Decimal] = defaultdict(lambda: ZERO)
     monthly_cost: dict[str, Decimal] = defaultdict(lambda: ZERO)
@@ -54,6 +65,30 @@ async def get_finance_dashboard(
         else:
             total_cost_azn = q_money(total_cost_azn + it.amount_azn)
             monthly_cost[ym] = q_money(monthly_cost[ym] + it.amount_azn)
+
+    # 1B. Inter-company Fleet Lease / Subcontracting & Holding Elimination
+    ic_rows = (
+        await db.execute(
+            select(FinanceIntercompanyEntry)
+            .where(FinanceIntercompanyEntry.tenant_id == tid)
+            .order_by(desc(FinanceIntercompanyEntry.entry_date))
+        )
+    ).scalars().all()
+    ic_eliminated_azn = ZERO
+    ic_rev_for_company = ZERO
+    ic_cost_for_company = ZERO
+    for ic in ic_rows:
+        if req_company_id:
+            if ic.owner_company_id == req_company_id:
+                ic_rev_for_company = q_money(ic_rev_for_company + ic.amount_azn)
+            if ic.operating_company_id == req_company_id:
+                ic_cost_for_company = q_money(ic_cost_for_company + ic.amount_azn)
+        else:
+            ic_eliminated_azn = q_money(ic_eliminated_azn + ic.amount_azn)
+
+    if req_company_id:
+        total_revenue_azn = q_money(total_revenue_azn + ic_rev_for_company)
+        total_cost_azn = q_money(total_cost_azn + ic_cost_for_company)
 
     low_margin_alerts: list[dict[str, Any]] = []
     for t in trips:
@@ -79,9 +114,10 @@ async def get_finance_dashboard(
     avg_margin_pct = q_money((net_profit_azn / total_revenue_azn) * Decimal("100")) if total_revenue_azn > ZERO else ZERO
 
     # 2. AR / AP & Overdue
-    invoices = (
-        await db.execute(select(FinanceInvoice).where(FinanceInvoice.tenant_id == tid, FinanceInvoice.status == "posted"))
-    ).scalars().all()
+    inv_stmt = select(FinanceInvoice).where(FinanceInvoice.tenant_id == tid, FinanceInvoice.status == "posted")
+    if req_company_id:
+        inv_stmt = inv_stmt.where(FinanceInvoice.company_id == req_company_id)
+    invoices = (await db.execute(inv_stmt)).scalars().all()
     total_ar_azn = ZERO
     total_ap_azn = ZERO
     overdue_ar_azn = ZERO
@@ -105,20 +141,27 @@ async def get_finance_dashboard(
                 overdue_count += 1
 
     # 3. Realized FX Gain/Loss total
-    payments = (
-        await db.execute(select(FinancePayment).where(FinancePayment.tenant_id == tid, FinancePayment.status == "posted"))
-    ).scalars().all()
+    pay_stmt = select(FinancePayment).where(FinancePayment.tenant_id == tid, FinancePayment.status == "posted")
+    if req_company_id:
+        pay_stmt = pay_stmt.where(FinancePayment.company_id == req_company_id)
+    payments = (await db.execute(pay_stmt)).scalars().all()
     total_realized_fx_azn = q_money(sum((p.realized_fx_diff_azn for p in payments), ZERO))
 
     # 4. Fleet Expenses
-    fleet_rows = (await db.execute(select(FinanceFleetExpense).where(FinanceFleetExpense.tenant_id == tid))).scalars().all()
+    flt_stmt = select(FinanceFleetExpense).where(FinanceFleetExpense.tenant_id == tid)
+    if req_company_id:
+        flt_stmt = flt_stmt.where(FinanceFleetExpense.company_id == req_company_id)
+    fleet_rows = (await db.execute(flt_stmt)).scalars().all()
     total_fleet_azn = q_money(sum((f.amount_azn for f in fleet_rows), ZERO))
 
     # 5. Bank & Cash Balances + Cash Gap (RBAC protected: hidden for operations_manager!)
     can_view_treasury = actor.can("treasury.view")
     treasury_summary: dict[str, Any]
     if can_view_treasury:
-        accounts = (await db.execute(select(FinanceTreasuryAccount).where(FinanceTreasuryAccount.tenant_id == tid))).scalars().all()
+        acc_stmt = select(FinanceTreasuryAccount).where(FinanceTreasuryAccount.tenant_id == tid)
+        if req_company_id:
+            acc_stmt = acc_stmt.where(FinanceTreasuryAccount.company_id == req_company_id)
+        accounts = (await db.execute(acc_stmt)).scalars().all()
         total_cash_azn = ZERO
         acc_cards = []
         for acc in accounts:
@@ -197,7 +240,15 @@ async def get_finance_dashboard(
 
     return {
         "base_currency": "AZN",
+        "company_id": req_company_id or "ALL",
         "actor": {"name": actor.name, "role": actor.role, "role_label": ROLE_LABELS_AZ.get(actor.role, actor.role)},
+        "intercompany": {
+            "mode": "company" if req_company_id else "holding_consolidated",
+            "entries_count": len(ic_rows),
+            "eliminated_azn": money_str(ic_eliminated_azn),
+            "company_internal_revenue_azn": money_str(ic_rev_for_company),
+            "company_internal_cost_azn": money_str(ic_cost_for_company),
+        },
         "kpis": {
             "total_revenue_azn": money_str(total_revenue_azn),
             "total_cost_azn": money_str(total_cost_azn),
@@ -220,10 +271,10 @@ async def get_finance_dashboard(
 
 
 @router.get("/statistics")
-async def get_finance_stats_for_admin(db: AsyncSession = Depends(get_db)):
+async def get_finance_stats_for_admin(request: Request, db: AsyncSession = Depends(get_db)):
     """Internal aggregation summary consumed by Servis 0: Admin (/api/v1/admin/statistics)."""
     admin_actor = ActorContext(name="Sistem", role="owner")
-    dash = await get_finance_dashboard(db, admin_actor)
+    dash = await get_finance_dashboard(request, db, admin_actor)
     return {
         "service": "03-finance",
         "base_currency": "AZN",
@@ -231,3 +282,152 @@ async def get_finance_stats_for_admin(db: AsyncSession = Depends(get_db)):
         "total_cash_azn": dash["treasury"]["total_cash_azn"],
         "has_cash_gap": dash["treasury"]["has_cash_gap"],
     }
+
+
+@router.get("/company-ytd-revenue")
+async def get_finance_company_ytd_revenue(db: AsyncSession = Depends(get_db)):
+    """Current calendar year posted sales invoice revenue in AZN per `company_id` (for Smart Tax Limit Alert)."""
+    tid = config.default_tenant_id
+    year_start = date(date.today().year, 1, 1)
+    invs = (
+        await db.execute(
+            select(FinanceInvoice).where(
+                FinanceInvoice.tenant_id == tid,
+                FinanceInvoice.status == "posted",
+                FinanceInvoice.doc_type.in_(["sales_invoice", "service_act"]),
+                FinanceInvoice.issue_date >= year_start,
+            )
+        )
+    ).scalars().all()
+    by_company: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    for inv in invs:
+        cid = str(getattr(inv, "company_id", "") or "").strip() or "UNASSIGNED"
+        by_company[cid] = q_money(by_company[cid] + inv.total_azn)
+
+    # Also include statutory inter-company lease income for the fleet-owning entity
+    ics = (
+        await db.execute(
+            select(FinanceIntercompanyEntry).where(
+                FinanceIntercompanyEntry.tenant_id == tid,
+                FinanceIntercompanyEntry.entry_date >= year_start,
+            )
+        )
+    ).scalars().all()
+    for ic in ics:
+        by_company[ic.owner_company_id] = q_money(by_company[ic.owner_company_id] + ic.amount_azn)
+
+    return {
+        "year": date.today().year,
+        "by_company_azn": {k: float(v) for k, v in by_company.items()},
+    }
+
+
+class IntercompanyCreate(BaseModel):
+    trip_code: str = ""
+    vehicle_plate: str = ""
+    owner_company_id: str = Field(..., min_length=2, max_length=64)
+    owner_company_name: str = ""
+    operating_company_id: str = Field(..., min_length=2, max_length=64)
+    operating_company_name: str = ""
+    entry_date: date = Field(default_factory=date.today)
+    entry_type: str = Field(default="fleet_lease", pattern="^(fleet_lease|subcontract|transfer)$")
+    amount_orig: Decimal
+    currency: str = "AZN"
+    description: str = ""
+
+
+@router.get("/intercompany")
+async def list_intercompany_entries(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _actor: ActorContext = Depends(require_permission("dashboard.view")),
+):
+    tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
+    rows = (
+        await db.execute(
+            select(FinanceIntercompanyEntry)
+            .where(FinanceIntercompanyEntry.tenant_id == tid)
+            .order_by(desc(FinanceIntercompanyEntry.entry_date), desc(FinanceIntercompanyEntry.created_at))
+        )
+    ).scalars().all()
+    if req_cid:
+        rows = [r for r in rows if r.owner_company_id == req_cid or r.operating_company_id == req_cid]
+    return {
+        "total": len(rows),
+        "entries": [
+            {
+                "id": r.id,
+                "trip_code": r.trip_code,
+                "vehicle_plate": r.vehicle_plate,
+                "owner_company_id": r.owner_company_id,
+                "owner_company_name": r.owner_company_name,
+                "operating_company_id": r.operating_company_id,
+                "operating_company_name": r.operating_company_name,
+                "entry_date": r.entry_date.isoformat(),
+                "entry_type": r.entry_type,
+                "amount_orig": money_str(r.amount_orig),
+                "currency": r.currency,
+                "amount_azn": money_str(r.amount_azn),
+                "description": r.description,
+                "created_by": r.created_by,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/intercompany")
+async def create_intercompany_entry(
+    body: IntercompanyCreate,
+    db: AsyncSession = Depends(get_db),
+    actor: ActorContext = Depends(require_permission("dashboard.view")),
+):
+    if body.owner_company_id == body.operating_company_id:
+        raise HTTPException(status_code=400, detail="Şirkətlərarası əməliyyat üçün iki fərqli hüquqi şəxs seçilməlidir.")
+    tid = config.default_tenant_id
+    curr = body.currency.strip().upper()
+    rate = await resolve_exchange_rate(db, curr, body.entry_date, tid)
+    amt_orig = q_money(body.amount_orig)
+    amt_azn = convert_to_azn(amt_orig, rate)
+    row = FinanceIntercompanyEntry(
+        tenant_id=tid,
+        trip_code=body.trip_code.strip(),
+        vehicle_plate=body.vehicle_plate.strip(),
+        owner_company_id=body.owner_company_id.strip(),
+        owner_company_name=body.owner_company_name.strip(),
+        operating_company_id=body.operating_company_id.strip(),
+        operating_company_name=body.operating_company_name.strip(),
+        entry_date=body.entry_date,
+        entry_type=body.entry_type,
+        amount_orig=amt_orig,
+        currency=curr,
+        amount_azn=amt_azn,
+        description=body.description.strip() or f"Daxili subpodrat / icarə ({body.trip_code or body.vehicle_plate})",
+        created_by=actor.name,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"ok": True, "id": row.id, "amount_azn": money_str(row.amount_azn)}
+
+
+@router.delete("/intercompany/{entry_id}")
+async def delete_intercompany_entry(
+    entry_id: str,
+    db: AsyncSession = Depends(get_db),
+    _actor: ActorContext = Depends(require_permission("dashboard.view")),
+):
+    tid = config.default_tenant_id
+    row = (
+        await db.execute(
+            select(FinanceIntercompanyEntry).where(
+                FinanceIntercompanyEntry.id == entry_id, FinanceIntercompanyEntry.tenant_id == tid
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Şirkətlərarası əməliyyat tapılmadı.")
+    await db.delete(row)
+    await db.commit()
+    return {"ok": True}

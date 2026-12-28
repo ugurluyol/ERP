@@ -31,6 +31,8 @@ import {
 } from "./useUpdateRoadState";
 import { ColorSwatchBar, ModeIcon, UnifiedSingleRowTrack } from "./UpdateTrackComponents";
 import { useHrDrivers } from "./useHrDrivers";
+import { TAX_REGIME_LABELS, useCompanyContext } from "@/erp/CompanyContext";
+import { apiFetch } from "@/lib/api";
 
 const CARGO_PRESETS = [
   { name: "Tikinti materialları", pack: "Paleta", trl: "Tent", type: "FTL" },
@@ -81,15 +83,34 @@ export function UpdateNewTripWizardView({
 }) {
   const { state, saving, persist } = useUpdateRoadState(onNotify);
   const { drivers: hrDrivers, loading: hrLoading } = useHrDrivers();
+  const { companies, activeCompany, defaultCompany, reloadCompanies } = useCompanyContext();
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [step, setStep] = useState(1);
 
-  // Step 1: Scope & Contract Role (Logistika WQ: scope, co, us, grp)
+  // Step 1: Scope, Legal Entity (Multi-Company!) & Contract Role
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("");
+  const [intercompanyLeaseAmt, setIntercompanyLeaseAmt] = useState<string>("");
   const [scope, setScope] = useState<"int" | "dom">("int");
   const [co, setCo] = useState<"E" | "S" | "K">("E");
   const [usRole, setUsRole] = useState<"İcraçı" | "Sifarişçi">("İcraçı");
   const [grp, setGrp] = useState<"one" | "v1" | "v2">("one");
+
+  const resolvedCompany = useMemo(() => {
+    const targetId = selectedCompanyId || (activeCompany && activeCompany.status !== "frozen" ? activeCompany.id : "") || defaultCompany?.id || "";
+    return companies.find((c) => c.id === targetId) || defaultCompany || companies[0] || null;
+  }, [selectedCompanyId, activeCompany, defaultCompany, companies]);
+
+  const alternativeActiveCompany = useMemo(
+    () =>
+      companies.find(
+        (c) =>
+          c.id !== resolvedCompany?.id &&
+          c.status !== "frozen" &&
+          c.tax_alert_level !== "critical"
+      ) || null,
+    [companies, resolvedCompany]
+  );
 
   // Step 2: Client & Route
   const [client, setClient] = useState("");
@@ -202,6 +223,19 @@ export function UpdateNewTripWizardView({
   const vatAmt = Math.round(((priceNum * vatPct) / 100) * 100) / 100;
   const advAmt = bill === "one" ? 0 : Math.round(((priceNum * Number(advPct || 0)) / 100) * 100) / 100;
   const hasExternalCarrier = usRole === "Sifarişçi" || planLegs.some((l) => l.kind !== "oz");
+
+  // Auto-detect Inter-company Fleet Lease when first selected truck belongs to a sister legal entity
+  const intercompanyInfo = useMemo(() => {
+    if (!resolvedCompany) return null;
+    const firstPlate = planLegs[0]?.vehicle?.trim();
+    if (!firstPlate) return null;
+    const truck = state.trucks.find((v) => v.plate === firstPlate);
+    const ownerCid = truck?.ownerCompanyId;
+    if (!ownerCid || ownerCid === resolvedCompany.id) return null;
+    const ownerComp = companies.find((c) => c.id === ownerCid);
+    if (!ownerComp) return null;
+    return { truckPlate: firstPlate, ownerComp, operatingComp: resolvedCompany };
+  }, [planLegs, state.trucks, resolvedCompany, companies]);
 
   const handleScopeChange = (nextScope: "int" | "dom") => {
     setScope(nextScope);
@@ -324,6 +358,11 @@ export function UpdateNewTripWizardView({
     const newTrip = {
       id: code,
       co,
+      companyId: resolvedCompany?.id || "",
+      companyCode: resolvedCompany?.code || co,
+      companyName: resolvedCompany?.name || "",
+      isIntercompany: Boolean(intercompanyInfo),
+      ownerCompanyId: intercompanyInfo?.ownerComp.id || resolvedCompany?.id || "",
       scope,
       us: usRole,
       grp,
@@ -415,7 +454,29 @@ export function UpdateNewTripWizardView({
       };
     }, `Yeni reys ${code} (${normalizedLegs.length > 1 ? `${normalizedLegs.length} nəqliyyatlı multimodal` : "birbaşa"}) yaradıldı ✓`);
 
-    if (ok) onCreatedGoTrips();
+    if (ok) {
+      // If Inter-company fleet lease amount was specified, auto-post to 03-finance for Holding Elimination!
+      if (intercompanyInfo && Number(intercompanyLeaseAmt || 0) > 0) {
+        apiFetch("/api/v1/finance/intercompany", {
+          method: "POST",
+          body: JSON.stringify({
+            trip_code: code,
+            vehicle_plate: intercompanyInfo.truckPlate,
+            owner_company_id: intercompanyInfo.ownerComp.id,
+            owner_company_name: intercompanyInfo.ownerComp.name,
+            operating_company_id: intercompanyInfo.operatingComp.id,
+            operating_company_name: intercompanyInfo.operatingComp.name,
+            entry_date: loadDate,
+            entry_type: "fleet_lease",
+            amount_orig: Number(intercompanyLeaseAmt),
+            currency: cur,
+            description: `Daxili avtopark icarəsi · ${code} (${intercompanyInfo.truckPlate})`,
+          }),
+        }).catch(() => {});
+      }
+      reloadCompanies();
+      onCreatedGoTrips();
+    }
   };
 
   const currentStepMeta = WIZARD_STEPS[step - 1];
@@ -493,10 +554,93 @@ export function UpdateNewTripWizardView({
       </div>
 
       {/* ====================================================================
-          STEP 1: REYS NÖVÜ & MÜQAVİLƏ ROLU
+          STEP 1: HÜQUQİ ŞİRKƏT, REYS NÖVÜ & MÜQAVİLƏ ROLU
          ==================================================================== */}
       {step === 1 && (
         <div className="space-y-4">
+          {/* Live Legal Entity Picker + Smart Tax Limit Alert */}
+          {companies.length > 0 && (
+            <div className="space-y-2">
+              <div className="font-bold text-[#1E1E1E]">
+                0. Reys hansı hüquqi şirkətin adından gedir? (VÖEN, Bank &amp; Sənədlər buna görə çıxır)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {companies.map((c) => {
+                  const selected = resolvedCompany?.id === c.id;
+                  const frozen = c.status === "frozen";
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={frozen}
+                      onClick={() => setSelectedCompanyId(c.id)}
+                      className={`p-3 rounded-[11px] border-2 text-left transition-all ${
+                        frozen
+                          ? "bg-red-50/50 border-red-200 opacity-60 cursor-not-allowed"
+                          : selected
+                            ? "bg-[#F5FBD1] border-[#1E1E1E] cursor-pointer"
+                            : "bg-white border-[#DDE1EE] hover:border-[#1E1E1E] cursor-pointer"
+                      }`}
+                      style={{ borderLeftWidth: 5, borderLeftColor: c.color || "#DDF32C" }}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-extrabold text-[#1E1E1E] truncate">{c.name}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] font-mono text-[10px] font-bold shrink-0">
+                          {c.code}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#555555] mt-0.5">
+                        {frozen
+                          ? `❄ Dondurulub (${c.frozen_reason || "keçid bağlı"})`
+                          : `VÖEN: ${c.voen || "—"} · ${TAX_REGIME_LABELS[c.tax_regime] || c.tax_regime}`}
+                      </div>
+                      {c.annual_tax_limit_azn > 0 && (
+                        <div
+                          className={`text-[10.5px] font-bold mt-1 ${
+                            c.tax_alert_level === "critical"
+                              ? "text-red-700"
+                              : c.tax_alert_level === "warning"
+                                ? "text-amber-700"
+                                : "text-emerald-700"
+                          }`}
+                        >
+                          Limit: {c.tax_limit_utilization_pct}% ({c.ytd_revenue_azn.toLocaleString("az-AZ")} / {c.annual_tax_limit_azn.toLocaleString("az-AZ")} AZN)
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {resolvedCompany &&
+                (resolvedCompany.tax_alert_level === "warning" || resolvedCompany.tax_alert_level === "critical") && (
+                  <div
+                    className={`p-3 rounded-[10px] border flex flex-wrap items-center justify-between gap-2 text-[12px] ${
+                      resolvedCompany.tax_alert_level === "critical"
+                        ? "bg-red-50 border-red-300 text-red-900"
+                        : "bg-amber-50 border-amber-300 text-amber-950"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>
+                        «{resolvedCompany.name}» illik vergi limitinin {resolvedCompany.tax_limit_utilization_pct}%-nə çatıb!
+                      </span>
+                    </span>
+                    {alternativeActiveCompany && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCompanyId(alternativeActiveCompany.id)}
+                        className="px-3 py-1 rounded-[8px] bg-[#1E1E1E] text-[#DDF32C] text-[11px] font-extrabold cursor-pointer"
+                      >
+                        → «{alternativeActiveCompany.short_name || alternativeActiveCompany.name}» şirkətinə keç
+                      </button>
+                    )}
+                  </div>
+                )}
+            </div>
+          )}
+
           <div className="space-y-2">
             <div className="font-bold text-[#1E1E1E]">1. İstiqamət tipi (vergi və sənədlər avtomatik seçilir)</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1099,6 +1243,29 @@ export function UpdateNewTripWizardView({
           ))}
 
           {/* Optional TIR Carnet Picker (International trips) */}
+          {intercompanyInfo && (
+            <div className="p-3.5 rounded-[11px] bg-sky-50 border border-sky-300 text-sky-950 space-y-2">
+              <div className="font-extrabold text-[12.5px]">
+                🔄 Şirkətlərarası (Inter-company) Avtopark İstifadəsi Aşkarlandı!
+              </div>
+              <div className="text-[11.5px]">
+                <b>{intercompanyInfo.truckPlate}</b> maşını <b>{intercompanyInfo.ownerComp.name}</b> şirkətinin balansındadır, amma bu reys <b>{intercompanyInfo.operatingComp.name}</b> adından satılır. Holdinq P&amp;L-də ikiqat sayılmanın qarşısı avtomatik alınacaq (Elimination).
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11.5px] font-bold">Daxili icarə / subpodrat məbləği ({cur}, opsional):</span>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={intercompanyLeaseAmt}
+                  onChange={(e) => setIntercompanyLeaseAmt(e.target.value)}
+                  placeholder="məs: 1200"
+                  className="uyol-input w-36 px-2.5 py-1 bg-white font-bold"
+                />
+              </div>
+            </div>
+          )}
+
           {scope === "int" && (
             <div className="p-3.5 rounded-[11px] bg-[#F6F7FB] border border-[#E4E7F0] flex flex-wrap items-center gap-3">
               <BookOpen className="w-4 h-4 text-[#0284C7] shrink-0" />

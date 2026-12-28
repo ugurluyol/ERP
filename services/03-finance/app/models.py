@@ -93,6 +93,9 @@ class FinanceTripCard(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
+    is_intercompany: Mapped[bool] = mapped_column(Boolean, default=False)
+    counter_company_id: Mapped[str] = mapped_column(String(64), default="")
     shipment_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     shipment_code: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     route_label: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -163,6 +166,9 @@ class FinanceInvoice(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
+    is_intercompany: Mapped[bool] = mapped_column(Boolean, default=False)
+    counter_company_id: Mapped[str] = mapped_column(String(64), default="")
     invoice_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     doc_type: Mapped[str] = mapped_column(String(24), default="sales_invoice")  # sales_invoice|vendor_bill|service_act
 
@@ -274,6 +280,7 @@ class FinanceTreasuryAccount(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     account_type: Mapped[str] = mapped_column(String(16), default="bank")  # bank | cash
     bank_name: Mapped[str] = mapped_column(String(140), default="")
@@ -293,6 +300,7 @@ class FinancePayment(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     payment_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     direction: Mapped[str] = mapped_column(String(16), nullable=False)  # inflow | outflow
     account_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
@@ -372,6 +380,7 @@ class FinanceLedgerEntry(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     entry_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     entry_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)  # invoice|payment|adjustment_note|storno|fleet
@@ -410,6 +419,7 @@ class FinanceFleetExpense(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     vehicle_id: Mapped[str] = mapped_column(String(64), default="")
     vehicle_plate: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     vehicle_label: Mapped[str] = mapped_column(String(140), default="")
@@ -477,6 +487,35 @@ class FinanceOneCSyncLog(Base):
     message: Mapped[str] = mapped_column(String(400), default="")
     sample_payload: Mapped[str] = mapped_column(Text, default="")
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class FinanceIntercompanyEntry(Base):
+    """
+    Internal fleet lease / subcontracting between sister Legal Entities of the same Holding.
+    - Shown as revenue for `owner_company_id` (fleet owner) when viewed alone.
+    - Shown as cost for `operating_company_id` (trip seller) when viewed alone.
+    - Automatically eliminated in Holding consolidated P&L so internal profit is never double-counted.
+    """
+
+    __tablename__ = "finance_intercompany_entries"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    trip_code: Mapped[str] = mapped_column(String(64), index=True, default="")
+    vehicle_plate: Mapped[str] = mapped_column(String(64), default="")
+    owner_company_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    owner_company_name: Mapped[str] = mapped_column(String(160), default="")
+    operating_company_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    operating_company_name: Mapped[str] = mapped_column(String(160), default="")
+    entry_date: Mapped[date] = mapped_column(Date, index=True, default=date.today)
+    entry_type: Mapped[str] = mapped_column(String(32), default="fleet_lease")  # fleet_lease | subcontract | transfer
+    amount_orig: Mapped[Decimal] = mapped_column(ExactMoney, nullable=False, default=ZERO)
+    currency: Mapped[str] = mapped_column(String(10), default="AZN")
+    amount_azn: Mapped[Decimal] = mapped_column(ExactMoney, nullable=False, default=ZERO)
+    description: Mapped[str] = mapped_column(String(280), default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="Sistem")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
 class FinanceAuditLog(Base):

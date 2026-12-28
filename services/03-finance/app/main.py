@@ -23,6 +23,7 @@ from app.routers.invoices import router as invoices_router
 from app.routers.treasury import router as treasury_router
 from app.routers.trip_pnl import router as trip_pnl_router
 from app.seed import seed_finance_data
+from uyol_sdk.company_context import ensure_columns_exist
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import attach_service_license_guard
 
@@ -47,6 +48,25 @@ FINANCE_ENTITY_TABLES = {
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await ensure_columns_exist(
+        engine,
+        {
+            "finance_trip_cards": [
+                ("company_id", "VARCHAR(64) DEFAULT ''"),
+                ("is_intercompany", "BOOLEAN DEFAULT FALSE"),
+                ("counter_company_id", "VARCHAR(64) DEFAULT ''"),
+            ],
+            "finance_invoices": [
+                ("company_id", "VARCHAR(64) DEFAULT ''"),
+                ("is_intercompany", "BOOLEAN DEFAULT FALSE"),
+                ("counter_company_id", "VARCHAR(64) DEFAULT ''"),
+            ],
+            "finance_treasury_accounts": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "finance_payments": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "finance_ledger_entries": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "finance_fleet_expenses": [("company_id", "VARCHAR(64) DEFAULT ''")],
+        },
+    )
     await init_dynamic_columns_schema(engine)
     async with AsyncSessionLocal() as db:
         await seed_finance_data(db)
@@ -72,7 +92,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-attach_service_license_guard(app, "finance")
+attach_service_license_guard(
+    app,
+    "finance",
+    exempt_prefixes=("/api/v1/finance/company-ytd-revenue",),
+)
 
 
 @app.get("/health", tags=["Health"])

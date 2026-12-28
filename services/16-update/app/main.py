@@ -25,6 +25,7 @@ from app.routers.tir_carnets import router as tir_router
 from app.routers.vehicles import router as vehicles_router
 from app.seed import seed_logistics_data
 from uyol_sdk.audit_middleware import attach_universal_audit_middleware
+from uyol_sdk.company_context import ensure_columns_exist
 from uyol_sdk.currency import currency_service
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import attach_service_license_guard
@@ -57,6 +58,19 @@ LOGISTICS_ENTITY_TABLES = {
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await ensure_columns_exist(
+        engine,
+        {
+            "logistics_road_trips": [
+                ("company_id", "VARCHAR(64) DEFAULT ''"),
+                ("is_intercompany", "BOOLEAN DEFAULT FALSE"),
+            ],
+            "logistics_road_vehicles": [("owner_company_id", "VARCHAR(64) DEFAULT ''")],
+            "logistics_road_tir_carnets": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "logistics_road_permits": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "logistics_road_expenses": [("company_id", "VARCHAR(64) DEFAULT ''")],
+        },
+    )
     await init_dynamic_columns_schema(engine)
     await currency_service.refresh(force=False)
     async with AsyncSessionLocal() as db:
@@ -94,6 +108,7 @@ attach_service_license_guard(
         "/api/v1/shipments/public/",
         "/api/v1/portal/",
         "/api/v1/track/",
+        "/api/v1/road/company-ytd-revenue",
     ),
 )
 app.include_router(core_router)

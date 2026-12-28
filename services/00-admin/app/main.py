@@ -32,6 +32,7 @@ from app.auth_router import (
 from app.auth_security import hash_token
 from app.balance_router import router as balance_router
 from app.central_account_client import central_account_client
+from app.companies_router import router as companies_router
 from app.global_roles_router import router as global_roles_router
 from app.landing_router import PLATFORM_ADMIN_ROLES, router as landing_router
 from app.notifications_router import router as notifications_router, seed_notifications
@@ -40,6 +41,7 @@ from app.config import config
 from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.models import AdminAuditLog, AdminAuthSession, AdminCompanyConfig, AdminCurrency, AdminUserAccount
 from uyol_sdk.audit_middleware import attach_universal_audit_middleware
+from uyol_sdk.company_context import ensure_columns_exist
 from uyol_sdk.currency import SUPPORTED_CURRENCIES, currency_service
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
@@ -293,6 +295,12 @@ async def _sync_to_logistics(patch_payload: dict[str, Any]) -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await ensure_columns_exist(
+        engine,
+        {
+            "admin_user_accounts": [("allowed_company_ids", "JSON DEFAULT '[]'")],
+        },
+    )
     await init_dynamic_columns_schema(engine)
     await currency_service.refresh(force=False)
     async with AsyncSessionLocal() as db:
@@ -342,11 +350,13 @@ attach_service_license_guard(
         "/api/v1/admin/landing/",
         "/api/v1/admin/global-roles",
         "/api/v1/admin/releases",
+        "/api/v1/admin/companies",
         "/api/v1/schema/",
     ),
 )
 app.include_router(auth_router)
 app.include_router(balance_router)
+app.include_router(companies_router)
 app.include_router(global_roles_router)
 app.include_router(landing_router)
 app.include_router(notifications_router)

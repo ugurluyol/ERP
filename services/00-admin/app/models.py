@@ -145,6 +145,8 @@ class AdminUserAccount(Base):
     # User-level atomic permission overrides on top of their assigned AdminRole
     extra_permissions: Mapped[list] = mapped_column(JSON, default=list)
     revoked_permissions: Mapped[list] = mapped_column(JSON, default=list)
+    # Multi-company access scope: [] = ALL legal entities in tenant; ["cmp_1"] = strict isolation to those entities
+    allowed_company_ids: Mapped[list] = mapped_column(JSON, default=list)
     # Cached metadata from accounts.uyol.app (contains serviceLicenses, allowedServices, companyName, tenantId)
     central_metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
 
@@ -394,3 +396,43 @@ class PlatformReleaseAnnouncement(Base):
     published_by: Mapped[str] = mapped_column(String(140), default="UYOL Komandası")
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AdminLegalEntity(Base):
+    """
+    Legal Entities (Hüquqi Şəxslər) inside a single Holding / Tenant workspace.
+    Shared database across all companies; business records simply tag `company_id`.
+    Supports Variant 3 Emergency Failover (frozen -> standby promoted to default) and Smart Tax Limits.
+    """
+
+    __tablename__ = "admin_legal_entities"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: f"cmp_{uuid4().hex[:12]}")
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    code: Mapped[str] = mapped_column(String(24), index=True, default="MAIN")
+    name: Mapped[str] = mapped_column(String(180), nullable=False)
+    short_name: Mapped[str] = mapped_column(String(80), default="")
+    color: Mapped[str] = mapped_column(String(16), default="#DDF32C")
+    voen: Mapped[str] = mapped_column(String(48), default="")
+    legal_address: Mapped[str] = mapped_column(String(280), default="")
+    director_name: Mapped[str] = mapped_column(String(140), default="")
+    country: Mapped[str] = mapped_column(String(64), default="Azərbaycan")
+    # tax_regime: vat_18 | simplified | foreign_0 | exempt
+    tax_regime: Mapped[str] = mapped_column(String(32), default="vat_18")
+    # Default 200,000 AZN annual threshold (0 = unlimited / no warning)
+    annual_tax_limit_azn: Mapped[float] = mapped_column(Numeric(16, 2), default=200000)
+    tax_alert_threshold_pct: Mapped[int] = mapped_column(Integer, default=85)
+    doc_prefix: Mapped[str] = mapped_column(String(24), default="UY")
+    # [{bank_name, currency, iban, swift, account_no}]
+    bank_accounts: Mapped[list] = mapped_column(JSON, default=list)
+    stamp_data_url: Mapped[str] = mapped_column(Text, default="")
+    signature_data_url: Mapped[str] = mapped_column(Text, default="")
+    # status: active | standby | frozen
+    status: Mapped[str] = mapped_column(String(24), index=True, default="active")
+    is_default: Mapped[bool] = mapped_column(Boolean, index=True, default=False)
+    frozen_reason: Mapped[str] = mapped_column(String(300), default="")
+    frozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

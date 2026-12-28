@@ -42,6 +42,7 @@ services:
       LEGAL_SERVICE_URL: http://legal-service:8006
       ANALYTICS_SERVICE_URL: http://analytics-service:8007
       EMAIL_SERVICE_URL: http://email-service:8008
+      UPDATE_SERVICE_URL: http://update-service:8016
       INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@uyol.app}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}

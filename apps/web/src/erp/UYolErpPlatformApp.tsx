@@ -11,6 +11,7 @@ import {
   Blocks,
   BookOpen,
   Briefcase,
+  Building2,
   Calendar,
   CalendarClock,
   Check,
@@ -159,6 +160,8 @@ import {
   UpdateTripsStatsOverview,
 } from "@/update/UpdateHomeAndTripsViews";
 import { UniversalHomePageView } from "@/erp/UniversalHomePageView";
+import { CompanyProvider, CompanyScopedBoundary, TopbarCompanySwitcher } from "@/erp/CompanyContext";
+import { LegalEntitiesManagerView } from "@/admin/LegalEntitiesManagerView";
 import {
   UpdateFleetDriversView,
   UpdateFleetStatsOverview,
@@ -912,6 +915,9 @@ export default function UYolErpPlatformApp() {
           : []),
         ...(canManageAccounts
           ? [{ id: "accounts", label: "Hesablar & Rollar", icon: KeyRound }]
+          : []),
+        ...(isPrivilegedOwner || hasPerm("admin.companies.manage")
+          ? [{ id: "companies", label: "Şirkətlərim", icon: Building2 }]
           : []),
         ...(canViewBalance ? [{ id: "balance", label: "Balans", icon: Wallet }] : []),
         ...(isPrivilegedOwner || hasPerm("admin.services.view")
@@ -2076,6 +2082,7 @@ export default function UYolErpPlatformApp() {
   }
 
   return (
+    <CompanyProvider enabled={authChecked}>
     <ErpNavigationContext.Provider value={navCtxValue}>
     <div className="min-h-screen flex bg-[#F2F2F7] text-[#333333]">
       {/* UYOL Dark Sidebar (#1E1E1E) — STRICTLY 6 CLEAN GROUPS */}
@@ -2187,6 +2194,18 @@ export default function UYolErpPlatformApp() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Global Holding / Single-Company Switcher + Isolation Mode */}
+            <TopbarCompanySwitcher
+              onOpenCompaniesManager={
+                canShowAdmin && adminTabs.some((t) => t.id === "companies")
+                  ? () => {
+                      setActiveArea("admin");
+                      setActiveTab("companies");
+                    }
+                  : undefined
+              }
+            />
+
             {canAccessService("logistics") && hasPerm("logistics.deadline.manage") && (
               <button
                 onClick={() => setShowDeadlineModal(true)}
@@ -2335,6 +2354,7 @@ export default function UYolErpPlatformApp() {
             isCurrentTaskRoad ? "p-0 max-w-none" : "p-5 max-w-[1600px]"
           } flex-1 w-full mx-auto`}
         >
+          <CompanyScopedBoundary>
           {activeArea === "home" ? (
             <UniversalHomePageView
               currentUser={currentUser}
@@ -2433,6 +2453,9 @@ export default function UYolErpPlatformApp() {
                     />
                   }
                 />
+              )}
+              {activeTab === "companies" && (
+                <LegalEntitiesManagerView onNotify={notify} />
               )}
               {activeTab === "balance" && canViewBalance && (
                 <PageOperationsTablesSplit
@@ -2701,6 +2724,7 @@ export default function UYolErpPlatformApp() {
               </p>
             </div>
           )}
+          </CompanyScopedBoundary>
         </main>
       </div>
 
@@ -2757,5 +2781,6 @@ export default function UYolErpPlatformApp() {
       )}
     </div>
     </ErpNavigationContext.Provider>
+    </CompanyProvider>
   );
 }

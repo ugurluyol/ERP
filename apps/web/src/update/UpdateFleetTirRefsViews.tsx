@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { PERMIT_STATUS_OPTIONS, TIR_STATUS_OPTIONS, useUpdateRoadState } from "./useUpdateRoadState";
 import { useHrDrivers } from "./useHrDrivers";
+import { useCompanyContext } from "@/erp/CompanyContext";
 
 function daysUntilDate(d?: string): number | null {
   if (!d) return null;
@@ -344,6 +345,7 @@ export function UpdateFleetDriversView({
   onNotify: (msg: string) => void;
 }) {
   const { state, saving, persist } = useUpdateRoadState(onNotify);
+  const { companies, defaultCompany, getCompanyById } = useCompanyContext();
   const {
     drivers: hrDrivers,
     loading: hrLoading,
@@ -356,6 +358,7 @@ export function UpdateFleetDriversView({
   const [vPlate, setVPlate] = useState("");
   const [vBrand, setVBrand] = useState("Mercedes-Benz Actros");
   const [vOwn, setVOwn] = useState("oz");
+  const [vOwnerCompanyId, setVOwnerCompanyId] = useState("");
   const [vSig, setVSig] = useState("");
 
   const [tPlate, setTPlate] = useState("");
@@ -373,10 +376,19 @@ export function UpdateFleetDriversView({
   const addTruck = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!vPlate.trim()) return;
+    const ownerCid = vOwnerCompanyId || defaultCompany?.id || "";
     await persist((prev) => ({
       ...prev,
       trucks: [
-        { plate: vPlate.trim().toUpperCase(), own: vOwn, brand: vBrand.trim(), model: "", active: true, docs: { sig: vSig } },
+        {
+          plate: vPlate.trim().toUpperCase(),
+          own: vOwn,
+          ownerCompanyId: ownerCid,
+          brand: vBrand.trim(),
+          model: "",
+          active: true,
+          docs: { sig: vSig },
+        },
         ...prev.trucks,
       ],
     }), `${vPlate.toUpperCase()} dartıcısı əlavə edildi ✓`);
@@ -438,26 +450,53 @@ export function UpdateFleetDriversView({
             </select>
             <input type="date" value={vSig} onChange={(e) => setVSig(e.target.value)} title="Sığorta bitmə" className="uyol-input px-2 py-1.5 bg-white" />
           </div>
+          {companies.length > 1 && (
+            <select
+              value={vOwnerCompanyId || defaultCompany?.id || ""}
+              onChange={(e) => setVOwnerCompanyId(e.target.value)}
+              title="Balans sahibi şirkət (Inter-company avtomatik tanınır)"
+              className="uyol-input w-full px-2.5 py-1.5 bg-white"
+            >
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  Balans sahibi: {c.short_name || c.name} ({c.code})
+                </option>
+              ))}
+            </select>
+          )}
           <button type="submit" disabled={saving} className="uyol-btn-primary w-full py-1.5 font-bold cursor-pointer">
             + Dartıcı Əlavə Et
           </button>
         </form>
         <div className="space-y-1.5 max-h-[340px] overflow-y-auto">
-          {state.trucks.map((v) => (
-            <div key={v.plate} className="p-2.5 rounded-[9px] border border-[#ECECF2] flex items-center justify-between gap-2">
-              <div>
-                <div className="font-mono font-bold text-[#1E1E1E]">{v.plate}</div>
-                <div className="text-[11px] text-[#64748B]">{v.brand} {v.model} · {v.driver || "Sürücüsüz"}</div>
+          {state.trucks.map((v) => {
+            const ownerComp = getCompanyById(v.ownerCompanyId);
+            return (
+              <div key={v.plate} className="p-2.5 rounded-[9px] border border-[#ECECF2] flex items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono font-bold text-[#1E1E1E]">{v.plate}</span>
+                    {companies.length > 1 && ownerComp && (
+                      <span
+                        className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-[#F2F2F7] text-[#1E1E1E] border"
+                        style={{ borderColor: ownerComp.color }}
+                      >
+                        {ownerComp.code}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#64748B]">{v.brand} {v.model} · {v.driver || "Sürücüsüz"}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => persist((p) => ({ ...p, trucks: p.trucks.filter((x) => x.plate !== v.plate) }), `${v.plate} silindi.`)}
+                  className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => persist((p) => ({ ...p, trucks: p.trucks.filter((x) => x.plate !== v.plate) }), `${v.plate} silindi.`)}
-                className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

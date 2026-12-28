@@ -1,0 +1,507 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth_router import get_current_auth
+from app.config import config
+from app.database import get_db
+from app.models import AdminAuditLog, AdminCompanyConfig, AdminLegalEntity, AdminUserAccount
+
+router = APIRouter(prefix="/api/v1/admin/companies", tags=["Multi-Company: Legal Entities & Failover"])
+
+ENTITY_COLORS = ["#DDF32C", "#0284C7", "#10B981", "#8B5CF6", "#F59E0B", "#EC4899", "#0D9488", "#EF4444"]
+
+
+class BankAccountItem(BaseModel):
+    bank_name: str = ""
+    currency: str = "AZN"
+    iban: str = ""
+    swift: str = ""
+    account_no: str = ""
+
+
+class LegalEntityCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=180)
+    short_name: str = Field(default="", max_length=80)
+    code: str = Field(default="", max_length=24)
+    color: str = Field(default="#0284C7", max_length=16)
+    voen: str = Field(default="", max_length=48)
+    legal_address: str = Field(default="", max_length=280)
+    director_name: str = Field(default="", max_length=140)
+    country: str = Field(default="Azərbaycan", max_length=64)
+    tax_regime: str = Field(default="vat_18", pattern="^(vat_18|simplified|foreign_0|exempt)$")
+    annual_tax_limit_azn: float = Field(default=200000.0, ge=0)
+    tax_alert_threshold_pct: int = Field(default=85, ge=10, le=100)
+    doc_prefix: str = Field(default="", max_length=24)
+    bank_accounts: list[BankAccountItem] = Field(default_factory=list)
+    stamp_data_url: str = ""
+    signature_data_url: str = ""
+    status: str = Field(default="active", pattern="^(active|standby|frozen)$")
+    is_default: bool = False
+    notes: str = ""
+
+
+class LegalEntityPatch(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    short_name: Optional[str] = Field(default=None, max_length=80)
+    code: Optional[str] = Field(default=None, max_length=24)
+    color: Optional[str] = Field(default=None, max_length=16)
+    voen: Optional[str] = Field(default=None, max_length=48)
+    legal_address: Optional[str] = Field(default=None, max_length=280)
+    director_name: Optional[str] = Field(default=None, max_length=140)
+    country: Optional[str] = Field(default=None, max_length=64)
+    tax_regime: Optional[str] = Field(default=None, pattern="^(vat_18|simplified|foreign_0|exempt)$")
+    annual_tax_limit_azn: Optional[float] = Field(default=None, ge=0)
+    tax_alert_threshold_pct: Optional[int] = Field(default=None, ge=10, le=100)
+    doc_prefix: Optional[str] = Field(default=None, max_length=24)
+    bank_accounts: Optional[list[BankAccountItem]] = None
+    stamp_data_url: Optional[str] = None
+    signature_data_url: Optional[str] = None
+    status: Optional[str] = Field(default=None, pattern="^(active|standby|frozen)$")
+    is_default: Optional[bool] = None
+    frozen_reason: Optional[str] = Field(default=None, max_length=300)
+    notes: Optional[str] = None
+
+
+class FailoverRequest(BaseModel):
+    from_company_id: str = Field(..., min_length=2, max_length=64)
+    to_company_id: str = Field(..., min_length=2, max_length=64)
+    reason: str = Field(default="Hüquqi / bank təhlükəsizliyi üçün təcili keçid", max_length=300)
+
+
+class UserCompanyScopePatch(BaseModel):
+    allowed_company_ids: list[str] = Field(default_factory=list)
+
+
+def _is_company_manager(user: AdminUserAccount) -> bool:
+    rc = (user.role_code or "").lower()
+    if rc in ("super_admin", "erp_admin", "owner", "company_admin"):
+        return True
+    extras = set(getattr(user, "extra_permissions", None) or [])
+    return bool(extras & {"admin.companies.manage", "admin.companies.failover", "admin.users.edit"})
+
+
+async def ensure_default_legal_entity(db: AsyncSession, tenant_id: str, fallback_name: str = "") -> list[AdminLegalEntity]:
+    rows = (
+        await db.execute(
+            select(AdminLegalEntity)
+            .where(AdminLegalEntity.tenant_id == tenant_id)
+            .order_by(AdminLegalEntity.is_default.desc(), AdminLegalEntity.created_at.asc())
+        )
+    ).scalars().all()
+    if rows:
+        return list(rows)
+
+    cfg = (
+        await db.execute(select(AdminCompanyConfig).where(AdminCompanyConfig.tenant_id == tenant_id))
+    ).scalar_one_or_none()
+    name = (fallback_name or (cfg.company_name if cfg else "") or "UYOL Logistics MMC").strip()
+    short = name.split()[0][:18]
+    code = "".join(ch for ch in short.upper() if ch.isalnum())[:6] or "MAIN"
+    entity = AdminLegalEntity(
+        tenant_id=tenant_id,
+        code=code,
+        name=name,
+        short_name=short,
+        color="#DDF32C",
+        tax_regime="vat_18",
+        annual_tax_limit_azn=200000,
+        tax_alert_threshold_pct=85,
+        doc_prefix=code[:4],
+        status="active",
+        is_default=True,
+    )
+    db.add(entity)
+    await db.commit()
+    await db.refresh(entity)
+    return [entity]
+
+
+async def _fetch_ytd_revenue_by_company(auth_header: str) -> dict[str, float]:
+    """
+    Aggregates current-year AZN revenue per company_id from 03-finance and 16-update (best-effort, fast timeout).
+    Uses max(finance_ytd, update_ytd) per company so trips not yet invoiced in Finance are still tracked!
+    """
+    headers = {"Authorization": auth_header} if auth_header else {}
+    fin_map: dict[str, float] = {}
+    upd_map: dict[str, float] = {}
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        try:
+            r = await client.get(f"{config.finance_service_url}/api/v1/finance/company-ytd-revenue", headers=headers)
+            if r.status_code == 200:
+                data = r.json()
+                for cid, val in (data.get("by_company_azn") or {}).items():
+                    fin_map[str(cid)] = float(val or 0)
+        except Exception:
+            pass
+        try:
+            r = await client.get(f"{config.update_service_url}/api/v1/road/company-ytd-revenue", headers=headers)
+            if r.status_code == 200:
+                data = r.json()
+                for cid, val in (data.get("by_company_azn") or {}).items():
+                    upd_map[str(cid)] = float(val or 0)
+        except Exception:
+            pass
+
+    merged: dict[str, float] = {}
+    for k in set(fin_map.keys()) | set(upd_map.keys()):
+        merged[k] = round(max(fin_map.get(k, 0.0), upd_map.get(k, 0.0)), 2)
+    return merged
+
+
+def _serialize_entity(e: AdminLegalEntity, ytd_azn: float = 0.0) -> dict[str, Any]:
+    limit_val = float(e.annual_tax_limit_azn or 0)
+    threshold_pct = int(e.tax_alert_threshold_pct or 85)
+    pct = round((ytd_azn / limit_val) * 100, 1) if limit_val > 0 else 0.0
+    if limit_val <= 0:
+        alert_level = "none"
+    elif pct >= 100:
+        alert_level = "critical"
+    elif pct >= threshold_pct:
+        alert_level = "warning"
+    else:
+        alert_level = "ok"
+
+    return {
+        "id": e.id,
+        "tenant_id": e.tenant_id,
+        "code": e.code,
+        "name": e.name,
+        "short_name": e.short_name or e.name[:20],
+        "color": e.color or "#DDF32C",
+        "voen": e.voen or "",
+        "legal_address": e.legal_address or "",
+        "director_name": e.director_name or "",
+        "country": e.country or "Azərbaycan",
+        "tax_regime": e.tax_regime or "vat_18",
+        "annual_tax_limit_azn": limit_val,
+        "tax_alert_threshold_pct": threshold_pct,
+        "doc_prefix": e.doc_prefix or e.code,
+        "bank_accounts": e.bank_accounts if isinstance(e.bank_accounts, list) else [],
+        "stamp_data_url": e.stamp_data_url or "",
+        "signature_data_url": e.signature_data_url or "",
+        "status": e.status or "active",
+        "is_default": bool(e.is_default),
+        "frozen_reason": e.frozen_reason or "",
+        "frozen_at": e.frozen_at.isoformat() if e.frozen_at else None,
+        "notes": e.notes or "",
+        "ytd_revenue_azn": round(ytd_azn, 2),
+        "tax_limit_utilization_pct": pct,
+        "tax_alert_level": alert_level,
+        "created_at": e.created_at.isoformat() if e.created_at else "",
+    }
+
+
+@router.get("")
+async def list_legal_entities(
+    request: Request,
+    include_ytd: bool = True,
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns tenant legal entities filtered by the authenticated user's `allowed_company_ids` (strict isolation)."""
+    user, _sess = await get_current_auth(request=request, db=db)
+    tid = user.tenant_id or config.default_tenant_id
+    all_rows = await ensure_default_legal_entity(db, tid, fallback_name=user.company_name or "")
+
+    user_scope = [str(x) for x in (getattr(user, "allowed_company_ids", None) or []) if str(x).strip()]
+    is_restricted = len(user_scope) > 0 and (user.role_code or "").lower() not in ("super_admin", "owner")
+    visible = [r for r in all_rows if r.id in user_scope] if is_restricted else all_rows
+    if not visible and all_rows:
+        visible = [all_rows[0]]
+
+    ytd_map = await _fetch_ytd_revenue_by_company(request.headers.get("authorization") or "") if include_ytd else {}
+    default_id = next((r.id for r in visible if r.is_default), visible[0].id if visible else "")
+
+    # Any records with empty company_id belong to the tenant's primary/default legal entity
+    unassigned_ytd = ytd_map.get("", 0.0) + ytd_map.get("UNASSIGNED", 0.0)
+    serialized = []
+    for r in visible:
+        rev = ytd_map.get(r.id, 0.0) + (unassigned_ytd if r.id == default_id else 0.0)
+        serialized.append(_serialize_entity(r, rev))
+
+    return {
+        "companies": serialized,
+        "default_company_id": default_id,
+        "is_scope_restricted": is_restricted,
+        "allowed_company_ids": user_scope,
+    }
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_legal_entity(
+    body: LegalEntityCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    user, _sess = await get_current_auth(request=request, db=db)
+    if not _is_company_manager(user):
+        raise HTTPException(status_code=403, detail="Yeni hüquqi şəxs yaratmaq üçün sahibkar/admin icazəsi lazımdır.")
+
+    tid = user.tenant_id or config.default_tenant_id
+    existing = await ensure_default_legal_entity(db, tid, fallback_name=user.company_name or "")
+
+    short = (body.short_name or body.name.split()[0])[:80].strip()
+    code = (body.code or "".join(ch for ch in short.upper() if ch.isalnum())[:6] or f"C{len(existing)+1}").upper()
+    prefix = (body.doc_prefix or code[:4]).upper()
+    color = body.color or ENTITY_COLORS[len(existing) % len(ENTITY_COLORS)]
+
+    if body.is_default:
+        for ex in existing:
+            ex.is_default = False
+
+    ent = AdminLegalEntity(
+        tenant_id=tid,
+        code=code,
+        name=body.name.strip(),
+        short_name=short,
+        color=color,
+        voen=body.voen.strip(),
+        legal_address=body.legal_address.strip(),
+        director_name=body.director_name.strip(),
+        country=body.country.strip() or "Azərbaycan",
+        tax_regime=body.tax_regime,
+        annual_tax_limit_azn=body.annual_tax_limit_azn,
+        tax_alert_threshold_pct=body.tax_alert_threshold_pct,
+        doc_prefix=prefix,
+        bank_accounts=[b.model_dump() for b in body.bank_accounts],
+        stamp_data_url=body.stamp_data_url,
+        signature_data_url=body.signature_data_url,
+        status=body.status,
+        is_default=body.is_default or len(existing) == 0,
+        notes=body.notes.strip(),
+    )
+    db.add(ent)
+    db.add(
+        AdminAuditLog(
+            tenant_id=tid,
+            source_service="00-admin",
+            actor_name=user.full_name or user.email,
+            actor_email=user.email,
+            actor_role=user.role_code,
+            action="COMPANY_CREATED",
+            entity_type="Hüquqi Şəxs",
+            entity_ref=code,
+            summary=f"Yeni hüquqi şəxs əlavə edildi: {ent.name} (VÖEN: {ent.voen or '—'})",
+            http_method="POST",
+            path="/api/v1/admin/companies",
+            details={"company_id": ent.id, "tax_regime": ent.tax_regime, "annual_tax_limit_azn": body.annual_tax_limit_azn},
+        )
+    )
+    await db.commit()
+    await db.refresh(ent)
+    return _serialize_entity(ent, 0.0)
+
+
+@router.patch("/{company_id}")
+async def update_legal_entity(
+    company_id: str,
+    body: LegalEntityPatch,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    user, _sess = await get_current_auth(request=request, db=db)
+    if not _is_company_manager(user):
+        raise HTTPException(status_code=403, detail="Hüquqi şəxsi redaktə etmək üçün icazəniz yoxdur.")
+
+    tid = user.tenant_id or config.default_tenant_id
+    ent = (
+        await db.execute(
+            select(AdminLegalEntity).where(AdminLegalEntity.id == company_id, AdminLegalEntity.tenant_id == tid)
+        )
+    ).scalar_one_or_none()
+    if ent is None:
+        raise HTTPException(status_code=404, detail="Hüquqi şəxs tapılmadı.")
+
+    updates = body.model_dump(exclude_none=True)
+    if updates.get("is_default") is True:
+        others = (
+            await db.execute(select(AdminLegalEntity).where(AdminLegalEntity.tenant_id == tid))
+        ).scalars().all()
+        for o in others:
+            o.is_default = (o.id == ent.id)
+
+    if updates.get("status") == "frozen" and ent.status != "frozen":
+        ent.frozen_at = datetime.now(timezone.utc)
+    elif updates.get("status") in ("active", "standby"):
+        ent.frozen_at = None
+        if "frozen_reason" not in updates:
+            ent.frozen_reason = ""
+
+    for k, v in updates.items():
+        if k == "bank_accounts":
+            setattr(ent, k, [b.model_dump() if hasattr(b, "model_dump") else b for b in v])
+        else:
+            setattr(ent, k, v)
+
+    db.add(
+        AdminAuditLog(
+            tenant_id=tid,
+            source_service="00-admin",
+            actor_name=user.full_name or user.email,
+            actor_email=user.email,
+            actor_role=user.role_code,
+            action="COMPANY_UPDATED",
+            entity_type="Hüquqi Şəxs",
+            entity_ref=ent.code,
+            summary=f"Hüquqi şəxs yeniləndi: {ent.name} ({', '.join(updates.keys())})",
+            http_method="PATCH",
+            path=f"/api/v1/admin/companies/{company_id}",
+            details={"company_id": ent.id, "fields": list(updates.keys())},
+        )
+    )
+    await db.commit()
+    await db.refresh(ent)
+    return _serialize_entity(ent, 0.0)
+
+
+@router.post("/failover")
+async def emergency_company_failover(
+    body: FailoverRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Variant 3 — Emergency Failover / Switchover:
+    Freezes `from_company_id` immediately with legal/audit reason and promotes `to_company_id`
+    to active + default company so all new trips, invoices, contracts & e-Qaimə switch seamlessly.
+    """
+    user, _sess = await get_current_auth(request=request, db=db)
+    if not _is_company_manager(user):
+        raise HTTPException(status_code=403, detail="Təcili şirkət keçidi yalnız sahibkar və ya admin üçündür.")
+    if body.from_company_id == body.to_company_id:
+        raise HTTPException(status_code=400, detail="Keçid üçün fərqli ehtiyat şirkət seçin.")
+
+    tid = user.tenant_id or config.default_tenant_id
+    rows = (
+        await db.execute(select(AdminLegalEntity).where(AdminLegalEntity.tenant_id == tid))
+    ).scalars().all()
+    by_id = {r.id: r for r in rows}
+    src = by_id.get(body.from_company_id)
+    dst = by_id.get(body.to_company_id)
+    if not src or not dst:
+        raise HTTPException(status_code=404, detail="Seçilən şirkətlərdən biri tapılmadı.")
+
+    now = datetime.now(timezone.utc)
+    src.status = "frozen"
+    src.is_default = False
+    src.frozen_reason = body.reason.strip()
+    src.frozen_at = now
+
+    for r in rows:
+        if r.id != dst.id:
+            r.is_default = False
+    dst.status = "active"
+    dst.is_default = True
+    dst.frozen_at = None
+    dst.frozen_reason = ""
+
+    db.add(
+        AdminAuditLog(
+            tenant_id=tid,
+            source_service="00-admin",
+            actor_name=user.full_name or user.email,
+            actor_email=user.email,
+            actor_role=user.role_code,
+            action="COMPANY_FAILOVER",
+            entity_type="Təcili Şirkət Keçidi",
+            entity_ref=f"{src.code}->{dst.code}",
+            summary=f"TƏCİLİ KEÇİD: «{src.name}» donduruldu → «{dst.name}» əsas şirkət edildi. Səbəb: {body.reason}",
+            http_method="POST",
+            path="/api/v1/admin/companies/failover",
+            details={"from_company_id": src.id, "to_company_id": dst.id, "reason": body.reason},
+        )
+    )
+    await db.commit()
+    return {
+        "ok": True,
+        "frozen_company": _serialize_entity(src),
+        "active_default_company": _serialize_entity(dst),
+    }
+
+
+@router.delete("/{company_id}")
+async def delete_legal_entity(
+    company_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    user, _sess = await get_current_auth(request=request, db=db)
+    if not _is_company_manager(user):
+        raise HTTPException(status_code=403, detail="Hüquqi şəxsi silmək üçün icazəniz yoxdur.")
+    tid = user.tenant_id or config.default_tenant_id
+    rows = (
+        await db.execute(select(AdminLegalEntity).where(AdminLegalEntity.tenant_id == tid))
+    ).scalars().all()
+    if len(rows) <= 1:
+        raise HTTPException(status_code=400, detail="Sistemdə ən azı 1 hüquqi şəxs qalmalıdır.")
+    target = next((r for r in rows if r.id == company_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Hüquqi şəxs tapılmadı.")
+    if target.is_default:
+        raise HTTPException(status_code=400, detail="Əsas (Default) şirkəti silməzdən əvvəl başqa şirkəti əsas təyin edin.")
+
+    name = target.name
+    await db.delete(target)
+    db.add(
+        AdminAuditLog(
+            tenant_id=tid,
+            source_service="00-admin",
+            actor_name=user.full_name or user.email,
+            actor_email=user.email,
+            actor_role=user.role_code,
+            action="COMPANY_DELETED",
+            entity_type="Hüquqi Şəxs",
+            entity_ref=company_id,
+            summary=f"Hüquqi şəxs silindi: {name}",
+            http_method="DELETE",
+            path=f"/api/v1/admin/companies/{company_id}",
+        )
+    )
+    await db.commit()
+    return {"ok": True, "deleted_id": company_id}
+
+
+@router.patch("/user-scope/{user_id}")
+async def update_user_company_scope(
+    user_id: str,
+    body: UserCompanyScopePatch,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Assigns strict company isolation scope (`allowed_company_ids`) to an employee or external auditor."""
+    actor, _sess = await get_current_auth(request=request, db=db)
+    if not _is_company_manager(actor):
+        raise HTTPException(status_code=403, detail="İstifadəçinin şirkət icazəsini yalnız sahibkar/admin dəyişə bilər.")
+    tid = actor.tenant_id or config.default_tenant_id
+    target = (
+        await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id, AdminUserAccount.tenant_id == tid))
+    ).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı.")
+    cleaned = [str(x).strip() for x in body.allowed_company_ids if str(x).strip()]
+    target.allowed_company_ids = cleaned
+    db.add(
+        AdminAuditLog(
+            tenant_id=tid,
+            source_service="00-admin",
+            actor_name=actor.full_name or actor.email,
+            actor_email=actor.email,
+            actor_role=actor.role_code,
+            action="USER_COMPANY_SCOPE_UPDATED",
+            entity_type="İstifadəçi Şirkət İcazəsi",
+            entity_ref=target.email,
+            summary=f"{target.full_name} üçün şirkət çıxışı yeniləndi: {'Bütün şirkətlər' if not cleaned else ', '.join(cleaned)}",
+            http_method="PATCH",
+            path=f"/api/v1/admin/companies/user-scope/{user_id}",
+            details={"user_id": target.id, "allowed_company_ids": cleaned},
+        )
+    )
+    await db.commit()
+    return {"ok": True, "user_id": target.id, "allowed_company_ids": cleaned}

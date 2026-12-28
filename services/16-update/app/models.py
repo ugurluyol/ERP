@@ -328,6 +328,7 @@ class LogisticsTirCarnet(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     carnet_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     pages_count: Mapped[int] = mapped_column(Integer, default=14)  # 6 | 14 | 20 vərəq
     valid_until: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -372,6 +373,8 @@ class LogisticsRoadTrip(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
+    is_intercompany: Mapped[bool] = mapped_column(Boolean, default=False)
     trip_code: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     order_group_code: Mapped[str] = mapped_column(String(64), default="")
     company_code: Mapped[str] = mapped_column(String(24), default="E")
@@ -413,6 +416,7 @@ class LogisticsRoadVehicle(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    owner_company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     plate_number: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     ownership_kind: Mapped[str] = mapped_column(String(24), default="oz")
     brand_model: Mapped[str] = mapped_column(String(140), default="")
@@ -439,6 +443,7 @@ class LogisticsRoadTrailer(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    owner_company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     plate_number: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     trailer_type: Mapped[str] = mapped_column(String(64), default="Tent")
     capacity_tons: Mapped[float] = mapped_column(Float, default=20.0)
@@ -486,6 +491,7 @@ class LogisticsRoadTirCarnet(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     carnet_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     pages_count: Mapped[int] = mapped_column(Integer, default=14)
     pages_used: Mapped[int] = mapped_column(Integer, default=0)
@@ -510,6 +516,7 @@ class LogisticsRoadPermit(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     country_code: Mapped[str] = mapped_column(String(24), index=True, default="")
     permit_type: Mapped[str] = mapped_column(String(64), default="")
     permit_no: Mapped[str] = mapped_column(String(80), index=True, default="")
@@ -589,6 +596,7 @@ class LogisticsRoadExpense(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     trip_code: Mapped[str] = mapped_column(String(64), index=True, default="")
     expense_date: Mapped[str] = mapped_column(String(32), default="")
     category: Mapped[str] = mapped_column(String(80), default="")

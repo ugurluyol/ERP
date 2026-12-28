@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ERP_SERVICES_CATALOG } from "@/admin/servicesCatalogData";
+import { useCompanyContext } from "./CompanyContext";
 import {
   BUILTIN_PLATFORM_RELEASES,
   UYOL_ERP_RELEASE_DATE,
@@ -128,6 +129,7 @@ export function UniversalHomePageView({
 }: UniversalHomePageProps) {
   const isPlatformAdmin =
     currentUser?.role_code === "super_admin" || currentUser?.role_code === "erp_admin";
+  const { taxAlerts } = useCompanyContext();
   const isOwnerOrAdmin =
     isPlatformAdmin ||
     currentUser?.role_code === "owner" ||
@@ -1120,6 +1122,34 @@ export function UniversalHomePageView({
               {unreadNotifCount}
             </span>
           </button>
+
+          {/* Smart Tax / Revenue Limit Alerts across Legal Entities */}
+          {taxAlerts.length > 0 && (
+            <div className="space-y-1.5 pt-1 border-t border-[#ECECF2]">
+              <div className="text-[11px] font-extrabold text-amber-800 inline-flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Vergi / Dövriyyə Limiti ({taxAlerts.length})
+              </div>
+              {taxAlerts.map((c) => (
+                <div
+                  key={c.id}
+                  onClick={() => onOpenService("admin")}
+                  className={`p-2 rounded-[8px] border cursor-pointer text-[11px] ${
+                    c.tax_alert_level === "critical"
+                      ? "bg-red-50 border-red-200 text-red-900"
+                      : "bg-amber-50 border-amber-200 text-amber-950"
+                  }`}
+                >
+                  <div className="font-extrabold flex justify-between">
+                    <span>{c.short_name || c.name}</span>
+                    <span>{c.tax_limit_utilization_pct}%</span>
+                  </div>
+                  <div className="text-[10.5px] opacity-90">
+                    {c.ytd_revenue_azn.toLocaleString("az-AZ")} / {c.annual_tax_limit_azn.toLocaleString("az-AZ")} AZN
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Driver / Fleet Document Expiry Warnings */}
           {docWarnings.length > 0 && (

@@ -24,6 +24,7 @@ class AdminServiceConfig(BaseSettings):
     legal_service_url: str = "http://127.0.0.1:8006"
     analytics_service_url: str = "http://127.0.0.1:8007"
     email_service_url: str = "http://127.0.0.1:8008"
+    update_service_url: str = "http://127.0.0.1:8016"
     internal_sync_secret: str = "uyol-internal-sync-change-in-prod"
     bootstrap_admin_email: str = "admin@uyol.app"
     bootstrap_admin_password: str = ""

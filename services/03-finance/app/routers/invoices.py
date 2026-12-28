@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +25,7 @@ from app.database import get_db
 from app.decimal_utils import ZERO, money_str, q_money, q_rate, rate_str
 from app.models import FinanceCounterparty, FinanceInvoice, FinanceInvoiceLine, FinanceTripCard
 from app.rbac import ActorContext, require_permission
+from uyol_sdk.company_context import get_requested_company_id
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
 
 router = APIRouter(prefix="/api/v1/finance/invoices", tags=["Modul 3: Fakturalama, Aktlar, ƏDV & e-Qaimə"])
@@ -38,6 +39,10 @@ class InvoiceLineInput(BaseModel):
 
 
 class InvoiceCreate(BaseModel):
+    company_id: str = ""
+    doc_prefix: str = ""
+    is_intercompany: bool = False
+    counter_company_id: str = ""
     doc_type: str = Field(default="sales_invoice", pattern="^(sales_invoice|vendor_bill|service_act)$")
     counterparty_id: str
     trip_card_id: str = ""
@@ -69,6 +74,9 @@ def _serialize_invoice(inv: FinanceInvoice, lines: list[FinanceInvoiceLine]) -> 
     is_overdue = inv.status == "posted" and rem_orig > ZERO and inv.due_date < today
     return {
         "id": inv.id,
+        "company_id": getattr(inv, "company_id", "") or "",
+        "is_intercompany": bool(getattr(inv, "is_intercompany", False)),
+        "counter_company_id": getattr(inv, "counter_company_id", "") or "",
         "invoice_number": inv.invoice_number,
         "doc_type": inv.doc_type,
         "counterparty_id": inv.counterparty_id,
@@ -173,6 +181,7 @@ async def export_invoices(
 
 @router.get("")
 async def list_invoices(
+    request: Request,
     doc_type: Optional[str] = None,
     status_filter: Optional[str] = None,
     eqaime_status: Optional[str] = None,
@@ -183,7 +192,10 @@ async def list_invoices(
     _actor: ActorContext = Depends(require_permission("invoices.view")),
 ):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(FinanceInvoice).where(FinanceInvoice.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(FinanceInvoice.company_id == req_cid)
     if doc_type:
         stmt = stmt.where(FinanceInvoice.doc_type == doc_type)
     if status_filter:
@@ -209,6 +221,7 @@ async def list_invoices(
 @router.post("")
 async def create_invoice(
     body: InvoiceCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     actor: ActorContext = Depends(require_permission("invoices.manage")),
 ):
@@ -273,10 +286,15 @@ async def create_invoice(
             )
         )
 
-    prefix = "INV" if body.doc_type == "sales_invoice" else "ACT" if body.doc_type == "service_act" else "BILL"
+    resolved_cid = (body.company_id or get_requested_company_id(request) or "").strip()[:64]
+    base_prefix = "INV" if body.doc_type == "sales_invoice" else "ACT" if body.doc_type == "service_act" else "BILL"
+    prefix = f"{body.doc_prefix.strip().upper()}-{base_prefix}" if body.doc_prefix.strip() else base_prefix
     inv_no = f"{prefix}-{body.issue_date.strftime('%Y%m')}-{str(uuid4())[:5].upper()}"
     inv = FinanceInvoice(
         tenant_id=tid,
+        company_id=resolved_cid,
+        is_intercompany=body.is_intercompany,
+        counter_company_id=body.counter_company_id.strip()[:64],
         invoice_number=inv_no,
         doc_type=body.doc_type,
         counterparty_id=cp.id,

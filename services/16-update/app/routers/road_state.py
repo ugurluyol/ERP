@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import config
 from app.database import get_db
 from app.seed import build_update_test_state
+from uyol_sdk.company_context import get_requested_company_id
+from uyol_sdk.currency import currency_service
 from app.models import (
     CarrierRate,
     LogisticsRoadCarrier,
@@ -196,9 +198,12 @@ async def _sync_normalized_tables(db: AsyncSession, tenant_id: str, state: dict[
         client_nm = str(t.get("client") or "")[:180]
         cur = str(t.get("cur") or "USD")[:12]
 
+        trip_cid = str(t.get("companyId") or "")[:64]
         db.add(
             LogisticsRoadTrip(
                 tenant_id=tenant_id,
+                company_id=trip_cid,
+                is_intercompany=bool(t.get("isIntercompany", False)),
                 trip_code=code,
                 order_group_code=str(t.get("orderGroup") or "")[:64],
                 company_code=str(t.get("co") or "E")[:24],
@@ -238,6 +243,7 @@ async def _sync_normalized_tables(db: AsyncSession, tenant_id: str, state: dict[
             db.add(
                 LogisticsRoadExpense(
                     tenant_id=tenant_id,
+                    company_id=trip_cid,
                     trip_code=code,
                     expense_date=str(e.get("date") or t.get("load") or "")[:32],
                     category=str(e.get("cat") or e.get("category") or "Yol xərci")[:80],
@@ -325,6 +331,7 @@ async def _sync_normalized_tables(db: AsyncSession, tenant_id: str, state: dict[
         db.add(
             LogisticsRoadVehicle(
                 tenant_id=tenant_id,
+                owner_company_id=str(v.get("ownerCompanyId") or v.get("companyId") or "")[:64],
                 plate_number=plate,
                 ownership_kind=str(v.get("kind") or v.get("own") or "oz")[:24],
                 brand_model=brand_model,
@@ -752,6 +759,36 @@ async def get_db_summary(
     }
 
 
+@router.get("/company-ytd-revenue")
+async def get_company_ytd_revenue(
+    request: Request,
+    x_tenant_id: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns current calendar year AZN revenue per `company_id` for the Smart Tax Limit Alert."""
+    tenant_id = _resolve_tenant(request, x_tenant_id)
+    await _ensure_tenant_seeded(db, tenant_id)
+    year_prefix = str(_utcnow().year)
+    rows = (
+        await db.execute(select(LogisticsRoadTrip).where(LogisticsRoadTrip.tenant_id == tenant_id))
+    ).scalars().all()
+
+    by_company: dict[str, float] = {}
+    for r in rows:
+        ld = str(r.load_date or "")
+        if ld and not ld.startswith(year_prefix):
+            continue
+        cid = str(r.company_id or "").strip() or "UNASSIGNED"
+        cur = str(r.currency or "USD").upper()
+        price_val = float(r.price or 0.0)
+        if price_val <= 0:
+            continue
+        azn_val = float(currency_service.convert(price_val, cur, "AZN")) if cur != "AZN" else price_val
+        by_company[cid] = round(by_company.get(cid, 0.0) + azn_val, 2)
+
+    return {"year": int(year_prefix), "by_company_azn": by_company}
+
+
 # ============================================================================
 # SQL-BACKED READ-ONLY TABLES ENDPOINTS (Used by ERP "Məlumat Bazası")
 # ============================================================================
@@ -762,12 +799,14 @@ async def get_road_trips_table(
     db: AsyncSession = Depends(get_db),
 ):
     tenant_id = _resolve_tenant(request, x_tenant_id)
+    req_company_id = get_requested_company_id(request)
     await _ensure_tenant_seeded(db, tenant_id)
+    stmt = select(LogisticsRoadTrip).where(LogisticsRoadTrip.tenant_id == tenant_id)
+    if req_company_id:
+        stmt = stmt.where(LogisticsRoadTrip.company_id == req_company_id)
     db_rows = (
         await db.execute(
-            select(LogisticsRoadTrip)
-            .where(LogisticsRoadTrip.tenant_id == tenant_id)
-            .order_by(LogisticsRoadTrip.load_date.desc(), LogisticsRoadTrip.trip_code.desc())
+            stmt.order_by(LogisticsRoadTrip.load_date.desc(), LogisticsRoadTrip.trip_code.desc())
         )
     ).scalars().all()
 

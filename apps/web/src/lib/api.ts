@@ -21,6 +21,18 @@ export const STUDIO_API_BASE = process.env.NEXT_PUBLIC_STUDIO_API_URL || (USE_GA
 export const UPDATE_API_BASE = process.env.NEXT_PUBLIC_UPDATE_API_URL || (USE_GATEWAY ? "/svc/update" : "http://127.0.0.1:8016");
 
 export const AUTH_TOKEN_KEY = "uyol_auth_token";
+export const ACTIVE_COMPANY_KEY = "uyol_active_company_id";
+
+export function getActiveCompanyId(): string {
+  if (typeof window === "undefined") return "ALL";
+  return window.localStorage.getItem(ACTIVE_COMPANY_KEY) || "ALL";
+}
+
+export function setActiveCompanyIdStorage(companyId: string) {
+  if (typeof window === "undefined") return;
+  const val = (companyId || "ALL").trim() || "ALL";
+  window.localStorage.setItem(ACTIVE_COMPANY_KEY, val);
+}
 
 export function getAuthToken(): string {
   if (typeof window === "undefined") return "";
@@ -83,11 +95,15 @@ export function resolveDocumentMediaUrl(pathOrUrl: string): string {
 export async function apiFetch<T = any>(path: string, init?: RequestInit): Promise<T> {
   const url = resolveApiUrl(path);
   const token = getAuthToken();
+  const activeCompanyId = getActiveCompanyId();
+  const companyHeader: Record<string, string> =
+    activeCompanyId && activeCompanyId !== "ALL" ? { "X-Company-Id": activeCompanyId } : {};
   const res = await fetch(url, {
     ...init,
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...companyHeader,
       ...(init?.headers || {}),
     },
     cache: "no-store",
@@ -154,11 +170,15 @@ export function downloadApiFile(path: string) {
 export async function apiFetchBlob(path: string, init?: RequestInit): Promise<Blob> {
   const url = resolveApiUrl(path);
   const token = getAuthToken();
+  const activeCompanyId = getActiveCompanyId();
+  const companyHeader: Record<string, string> =
+    activeCompanyId && activeCompanyId !== "ALL" ? { "X-Company-Id": activeCompanyId } : {};
   const res = await fetch(url, {
     ...init,
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...companyHeader,
       ...(init?.headers || {}),
     },
     cache: "no-store",

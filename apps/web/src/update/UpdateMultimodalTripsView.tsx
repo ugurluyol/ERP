@@ -29,6 +29,7 @@ import {
   type StageSelection,
 } from "./UpdateTrackComponents";
 import { UpdateTripDetailView } from "./UpdateTripDetailView";
+import { useCompanyContext } from "@/erp/CompanyContext";
 
 /* ============================================================================
    UPDATE: REYSLƏRİ İDARƏ ETMƏK (1-Row Colored List -> Dedicated Details Page)
@@ -41,6 +42,7 @@ export function UpdateMultimodalTripsView({
   onNotify: (msg: string) => void;
 }) {
   const { state, loading, saving, reload, persist, copyFromLiveLogistics, loadDemoTestData } = useUpdateRoadState(onNotify);
+  const { companies, activeCompanyId, defaultCompany, getCompanyById } = useCompanyContext();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "pend" | "act" | "multi" | "debt" | "done">("all");
@@ -56,6 +58,12 @@ export function UpdateMultimodalTripsView({
   const filteredTrips = useMemo(() => {
     const q = search.trim().toLowerCase();
     return state.trips.filter((t) => {
+      // Multi-company filter (Holding "ALL" shows all; specific company shows its trips + legacy unassigned for default)
+      if (activeCompanyId && activeCompanyId !== "ALL") {
+        const tCid = t.companyId || defaultCompany?.id || "";
+        if (tCid && tCid !== activeCompanyId) return false;
+      }
+
       const done = getTripDoneCount(t);
       const fin = getTripFinancials(t);
       const legs = getTripLegs(t);
@@ -76,7 +84,7 @@ export function UpdateMultimodalTripsView({
       }
       return true;
     });
-  }, [state.trips, search, statusFilter]);
+  }, [state.trips, search, statusFilter, activeCompanyId, defaultCompany?.id]);
 
   const summary = useMemo(() => {
     let totalRev = 0;
@@ -300,6 +308,7 @@ export function UpdateMultimodalTripsView({
             const fin = getTripFinancials(trip);
             const legs = getTripLegs(trip);
             const isMultimodal = legs.length > 1;
+            const tripComp = getCompanyById(trip.companyId);
 
             return (
               <div
@@ -371,6 +380,20 @@ export function UpdateMultimodalTripsView({
                           <span className="px-2.5 py-0.5 rounded-[8px] bg-[#1E1E1E] text-[#DDF32C] font-mono text-[13px] font-extrabold">
                             {trip.id}
                           </span>
+                          {companies.length > 1 && tripComp && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-white border"
+                              style={{ borderColor: tripComp.color, color: "#1E1E1E" }}
+                              title={`Hüquqi şəxs: ${tripComp.name}`}
+                            >
+                              ● {tripComp.short_name || tripComp.code}
+                            </span>
+                          )}
+                          {trip.isIntercompany && (
+                            <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 border border-sky-200 text-[10px] font-extrabold">
+                              Inter-company
+                            </span>
+                          )}
                           <span className="text-[15px] font-extrabold text-[#1E1E1E]">
                             {trip.client || "—"} <span className="text-[#94A3B8] font-normal mx-1">·</span> {trip.from} → {trip.to}
                           </span>

@@ -25,6 +25,7 @@ import {
   YAxis,
 } from "recharts";
 import { financeFetch } from "@/lib/api";
+import { useCompanyContext } from "@/erp/CompanyContext";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
@@ -87,6 +88,7 @@ export function FinanceDashboardView({
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const { activeCompany, companies } = useCompanyContext();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -111,9 +113,43 @@ export function FinanceDashboardView({
 
   const k = data.kpis;
   const tr = data.treasury;
+  const ic = data.intercompany;
 
   return (
     <div className="space-y-4">
+      {/* Multi-Company Holding / Inter-company Elimination Indicator */}
+      {companies.length > 1 && ic && (
+        <div className="p-3.5 rounded-[12px] bg-[#F0F9FF] border border-[#BAE6FD] flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#0C4A6E]">
+          <div>
+            {activeCompany ? (
+              <>
+                <b>Tək Şirkət Görünüşü: {activeCompany.name} ({activeCompany.code})</b>
+                {(Number(ic.company_internal_revenue_azn || 0) > 0 || Number(ic.company_internal_cost_azn || 0) > 0) && (
+                  <span>
+                    {" "}· Daxili (Inter-company) gəlir: <b>{fmtMoney(ic.company_internal_revenue_azn)}</b> · xərc:{" "}
+                    <b>{fmtMoney(ic.company_internal_cost_azn)}</b>
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <b>🏢 Holdinq Konsolidə Görünüşü ({companies.length} hüquqi şəxs)</b>
+                {Number(ic.eliminated_azn || 0) > 0 && (
+                  <span>
+                    {" "}· Şirkətlərarası <b>{fmtMoney(ic.eliminated_azn)}</b> daxili dövriyyə avtomatik çıxılıb (Inter-company Elimination ✓)
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          {ic.entries_count > 0 && (
+            <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#7DD3FC] text-[#0369A1] font-bold text-[11px]">
+              {ic.entries_count} daxili əməliyyat
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Cash Gap & Low Margin Critical Alerts */}
       {tr?.visible && tr?.has_cash_gap && tr?.first_cash_gap && (
         <div className="p-4 rounded-[12px] bg-red-50 border border-red-300 flex flex-wrap items-center justify-between gap-3">
