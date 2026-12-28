@@ -437,3 +437,34 @@ class AdminLegalEntity(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class AdminUserCompanyMembership(Base):
+    """
+    Per-Company Access Pass & Independent Role/Permissions Matrix.
+    Allows an Owner to grant an employee access to work for multiple legal entities (MMCs),
+    with DIFFERENT roles, positions, and atomic permissions in each company.
+    """
+
+    __tablename__ = "admin_user_company_memberships"
+    __table_args__ = (
+        UniqueConstraint("user_id", "company_id", name="uq_user_company_membership"),
+        schema_args(),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("admin_user_accounts.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    company_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("admin_legal_entities.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    role_code: Mapped[str] = mapped_column(String(48), default="dispatcher")
+    position_title: Mapped[str] = mapped_column(String(120), default="")
+    extra_permissions: Mapped[list] = mapped_column(JSON, default=list)
+    revoked_permissions: Mapped[list] = mapped_column(JSON, default=list)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    granted_by_name: Mapped[str] = mapped_column(String(140), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

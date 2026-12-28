@@ -160,7 +160,12 @@ import {
   UpdateTripsStatsOverview,
 } from "@/update/UpdateHomeAndTripsViews";
 import { UniversalHomePageView } from "@/erp/UniversalHomePageView";
-import { CompanyProvider, CompanyScopedBoundary, TopbarCompanySwitcher } from "@/erp/CompanyContext";
+import {
+  CompanyProvider,
+  CompanyScopedBoundary,
+  TopbarCompanySwitcher,
+  useCompanyContext,
+} from "@/erp/CompanyContext";
 import { LegalEntitiesManagerView } from "@/admin/LegalEntitiesManagerView";
 import {
   UpdateFleetDriversView,
@@ -682,6 +687,25 @@ const TASK_PAGES: TaskPageDef[] = [
   },
 ];
 
+function CompanyAuthSyncBridge({
+  onCompanyActivated,
+}: {
+  onCompanyActivated: (companyName: string, isUserSwitch: boolean) => void;
+}) {
+  const { activeCompanyId, activeCompany, companySwitchTick } = useCompanyContext();
+  const lastSyncedRef = React.useRef<string>("");
+
+  useEffect(() => {
+    if (!activeCompanyId || activeCompanyId === "ALL") return;
+    if (lastSyncedRef.current === activeCompanyId && companySwitchTick === 0) return;
+    const isUserSwitch = companySwitchTick > 0 && lastSyncedRef.current !== "";
+    lastSyncedRef.current = activeCompanyId;
+    onCompanyActivated(activeCompany?.name || "", isUserSwitch);
+  }, [activeCompanyId, activeCompany?.name, companySwitchTick, onCompanyActivated]);
+
+  return null;
+}
+
 export default function UYolErpPlatformApp() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
@@ -765,7 +789,7 @@ export default function UYolErpPlatformApp() {
     }
   }, []);
 
-  const loadAuth = useCallback(async () => {
+  const loadAuth = useCallback(async (preserveLocation = false) => {
     const token = getAuthToken();
     if (!token) {
       router.replace("/login");
@@ -783,14 +807,29 @@ export default function UYolErpPlatformApp() {
       setCurrentUser(u);
       setAuthChecked(true);
 
-      // Default landing screen for EVERY role: Universal "Ana Səhifə"
-      setActiveArea("home");
-      setActiveTab("overview");
+      // Default landing screen for EVERY role on initial load: Universal "Ana Səhifə"
+      if (!preserveLocation) {
+        setActiveArea("home");
+        setActiveTab("overview");
+      }
     } catch {
       clearAuthToken();
       router.replace("/login");
     }
   }, [router]);
+
+  const handleCompanyActivated = useCallback(
+    async (companyName: string, isUserSwitch: boolean) => {
+      await loadAuth(true);
+      if (isUserSwitch) {
+        await loadBootstrap(false);
+        if (companyName) {
+          notify(`Aktiv şirkət dəyişdi: «${companyName}» — rol və icazələriniz bu şirkətə uyğun yeniləndi.`);
+        }
+      }
+    },
+    [loadAuth, loadBootstrap, notify]
+  );
 
   const handleLogout = async () => {
     try {
@@ -1019,6 +1058,26 @@ export default function UYolErpPlatformApp() {
       }),
     [canAccessService, hasAnyPerm, canViewTable]
   );
+
+  // Per-company live access guard: if switching companies revokes access to the currently open work/admin page, redirect cleanly to Home
+  useEffect(() => {
+    if (!authChecked || !currentUser) return;
+    if (activeArea === "work" && !activeTab.startsWith("custom:")) {
+      const stillAllowed = visibleTaskPages.some((tp) => tp.id === activeTab);
+      if (!stillAllowed) {
+        const lostPage = TASK_PAGES.find((tp) => tp.id === activeTab);
+        setActiveArea("home");
+        setActiveTab("overview");
+        if (lostPage) {
+          notify(`Seçilmiş şirkətdə «${lostPage.label}» bölməsinə icazəniz yoxdur — Ana səhifəyə yönləndirildiniz.`);
+        }
+      }
+    } else if (activeArea === "admin" && !canShowAdmin) {
+      setActiveArea("home");
+      setActiveTab("overview");
+      notify("Seçilmiş şirkətdə Admin bölməsinə icazəniz yoxdur — Ana səhifəyə yönləndirildiniz.");
+    }
+  }, [authChecked, currentUser, activeArea, activeTab, visibleTaskPages, canShowAdmin, notify]);
 
   // 5. Accessible DB tables (for embedded Cədvəl tabs & Logistics table links)
   const visibleTables = useMemo(
@@ -2106,6 +2165,7 @@ export default function UYolErpPlatformApp() {
 
   return (
     <CompanyProvider enabled={authChecked}>
+    <CompanyAuthSyncBridge onCompanyActivated={handleCompanyActivated} />
     <ErpNavigationContext.Provider value={navCtxValue}>
     <div className="min-h-screen flex bg-[#F2F2F7] text-[#333333]">
       {/* UYOL Dark Sidebar (#1E1E1E) — STRICTLY 6 CLEAN GROUPS */}
@@ -2546,7 +2606,7 @@ export default function UYolErpPlatformApp() {
                   operationsContent={
                     <AccountManagementView
                       currentUser={currentUser}
-                      onUserUpdated={loadAuth}
+                      onUserUpdated={() => loadAuth(true)}
                       onLogout={handleLogout}
                       onNotify={notify}
                     />

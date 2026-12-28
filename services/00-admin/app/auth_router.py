@@ -50,12 +50,15 @@ from app.models import (
     AdminAuditLog,
     AdminAuthSession,
     AdminEmailOutbox,
+    AdminLegalEntity,
     AdminNotification,
     AdminPasswordResetRequest,
     AdminPasswordToken,
     AdminRole,
     AdminUserAccount,
+    AdminUserCompanyMembership,
 )
+from uyol_sdk.company_context import get_requested_company_id
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth: Login, Logout, Dəvət Linkləri, Rollar & Hesablar"])
 
@@ -428,18 +431,87 @@ async def _broadcast_license_cache_clear(tenant_id: str | None = None, uid: str 
                 pass
 
 
+async def _resolve_company_membership_context(
+    db: AsyncSession,
+    user: AdminUserAccount,
+    base_role: AdminRole | None,
+    requested_company_id: Optional[str],
+) -> tuple[AdminRole | None, AdminUserCompanyMembership | None, Optional[str]]:
+    """
+    Resolves the employee's active per-company Role & Permission override for `X-Company-Id`.
+    - Owners & Super Admins always retain full access across every legal entity in their holding.
+    - Employees with `AdminUserCompanyMembership` rows receive the EXACT role + extra/revoked
+      permissions configured for the active company (e.g., Payroll enabled in Company A, disabled in Company B).
+    """
+    if (user.role_code or "").lower() in ("super_admin", "owner"):
+        return base_role, None, requested_company_id
+
+    rows = (
+        await db.execute(
+            select(AdminUserCompanyMembership)
+            .where(
+                AdminUserCompanyMembership.user_id == user.id,
+                AdminUserCompanyMembership.is_active.is_(True),
+            )
+            .order_by(AdminUserCompanyMembership.created_at.asc())
+        )
+    ).scalars().all()
+    if not rows:
+        return base_role, None, requested_company_id
+
+    chosen: AdminUserCompanyMembership | None = None
+    if requested_company_id:
+        chosen = next((r for r in rows if r.company_id == requested_company_id), None)
+    if chosen is None:
+        # Prefer the tenant's default legal entity if user has membership there, else first active membership
+        def_ent = (
+            await db.execute(
+                select(AdminLegalEntity.id).where(
+                    AdminLegalEntity.tenant_id == user.tenant_id,
+                    AdminLegalEntity.is_default.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if def_ent:
+            chosen = next((r for r in rows if r.company_id == def_ent), None)
+        if chosen is None:
+            chosen = rows[0]
+
+    eff_role = await _get_role(db, user.tenant_id, chosen.role_code or user.role_code)
+    return eff_role, chosen, chosen.company_id
+
+
 def _serialize_user(
     u: AdminUserAccount,
     role: AdminRole | None,
     *,
     entitlement: dict[str, Any] | None = None,
+    company_membership: AdminUserCompanyMembership | None = None,
+    active_company_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    tier = getattr(u, "account_tier", None) or (
-        "super_admin" if u.role_code == "super_admin" else "business" if u.role_code == "owner" else "user"
+    eff_role_code = (company_membership.role_code or u.role_code) if company_membership else u.role_code
+    eff_extra_perms = (
+        list(company_membership.extra_permissions or [])
+        if company_membership is not None
+        else list(getattr(u, "extra_permissions", None) or [])
     )
-    if u.role_code == "super_admin" or tier == "super_admin":
+    eff_revoked_perms = (
+        list(company_membership.revoked_permissions or [])
+        if company_membership is not None
+        else list(getattr(u, "revoked_permissions", None) or [])
+    )
+    eff_position = (
+        (company_membership.position_title or u.position)
+        if company_membership is not None
+        else u.position
+    )
+
+    tier = getattr(u, "account_tier", None) or (
+        "super_admin" if eff_role_code == "super_admin" else "business" if eff_role_code == "owner" else "user"
+    )
+    if eff_role_code == "super_admin" or tier == "super_admin":
         central_erp_role = "SUPER_ADMIN"
-    elif u.role_code == "owner" or tier == "business":
+    elif eff_role_code == "owner" or tier == "business":
         central_erp_role = "ERP_BUSINESS_ADMIN"
     else:
         central_erp_role = "ERP_USER"
@@ -456,53 +528,59 @@ def _serialize_user(
 
     # ONLY super_admin gets ALL_SERVICE_IDS unconditionally; owner (ERP_BUSINESS_ADMIN) & ERP_USER
     # strictly get active & unexpired services from serviceLicenses!
-    if u.role_code == "super_admin":
+    if eff_role_code == "super_admin":
         allowed = list(ALL_SERVICE_IDS)
     else:
         allowed = list(entitlement.get("allowed_services") or [])
 
     resolved_sections = resolve_allowed_sections(
         allowed_services=allowed,
-        role_code=u.role_code,
+        role_code=eff_role_code,
         custom_allowed_sections=getattr(u, "custom_allowed_sections", None),
         role_allowed_sections=getattr(role, "allowed_sections", None) if role else None,
     )
     role_perms_raw = getattr(role, "permissions_json", None) if role else None
     action_permissions = resolve_user_action_permissions(
-        role_code=u.role_code,
+        role_code=eff_role_code,
         allowed_services=allowed,
         role_permissions=role_perms_raw if isinstance(role_perms_raw, list) and len(role_perms_raw) > 0 else None,
-        extra_permissions=getattr(u, "extra_permissions", None),
-        revoked_permissions=getattr(u, "revoked_permissions", None),
+        extra_permissions=eff_extra_perms,
+        revoked_permissions=eff_revoked_perms,
         allowed_sections=resolved_sections,
     )
+    # When a per-company membership is active, also tighten allowed_services to services derived from its permissions + email
+    if company_membership is not None and eff_role_code not in ("super_admin", "owner"):
+        derived = set(derive_services_from_permissions(action_permissions)) | {"email"}
+        allowed = [s for s in allowed if s in derived or s == "email"]
+        if "email" not in allowed:
+            allowed.append("email")
     action_set = set(action_permissions)
-    is_admin_user = u.role_code in ("super_admin", "owner", "company_admin") or has_any_admin_permission(action_permissions)
+    is_admin_user = eff_role_code in ("super_admin", "owner", "company_admin") or has_any_admin_permission(action_permissions)
     if is_admin_user and "admin" not in allowed:
         allowed = ["admin", *allowed]
 
     perms = {
-        "can_manage_owners": bool(role.can_manage_owners) if role else (u.role_code == "super_admin"),
+        "can_manage_owners": bool(role.can_manage_owners) if role else (eff_role_code == "super_admin"),
         "can_manage_employees": (
-            u.role_code in ("super_admin", "owner")
+            eff_role_code in ("super_admin", "owner")
             or bool(role and role.can_manage_employees)
             or bool(action_set & {"admin.users.view", "admin.users.create", "admin.users.edit"})
         ),
         "can_manage_roles": (
-            u.role_code in ("super_admin", "owner")
+            eff_role_code in ("super_admin", "owner")
             or bool(role and role.can_manage_roles)
             or bool(action_set & {"admin.roles.view", "admin.roles.create", "admin.roles.edit", "admin.roles.assign"})
         ),
-        "can_assign_admins": u.role_code in ("super_admin", "owner") or ("admin.admins.assign" in action_set),
-        "can_view_balance": u.role_code == "owner" or ("admin.balance.view" in action_set),
-        "can_topup_balance": u.role_code == "owner" or ("admin.balance.topup" in action_set),
+        "can_assign_admins": eff_role_code in ("super_admin", "owner") or ("admin.admins.assign" in action_set),
+        "can_view_balance": eff_role_code == "owner" or ("admin.balance.view" in action_set),
+        "can_topup_balance": eff_role_code == "owner" or ("admin.balance.topup" in action_set),
         "can_view_audit_logs": (
-            u.role_code in ("super_admin", "owner")
+            eff_role_code in ("super_admin", "owner")
             or bool(role and role.can_view_audit_logs)
             or ("admin.audit_logs.view" in action_set)
         ),
         "can_export_data": bool(role.can_export_data) if role else True,
-        "can_manage_schema": bool(role.can_manage_schema) if role else (u.role_code in ("super_admin", "owner")),
+        "can_manage_schema": bool(role.can_manage_schema) if role else (eff_role_code in ("super_admin", "owner")),
         "can_view_trips_readonly": (
             bool(getattr(role, "can_view_trips_readonly", False))
             if role
@@ -514,6 +592,8 @@ def _serialize_user(
         "id": u.id,
         "central_account_uid": getattr(u, "central_account_uid", "") or "",
         "allowed_company_ids": list(getattr(u, "allowed_company_ids", None) or []),
+        "active_company_id": active_company_id or "",
+        "company_membership_active": company_membership is not None,
         "central_account_enabled": central_account_client.enabled,
         "central_account_url": central_account_client.base_url if central_account_client.enabled else "",
         "central_service_key_configured": central_account_client.has_service_key,
@@ -528,17 +608,17 @@ def _serialize_user(
         "primary_email": u.personal_email or u.email,
         "phone": u.phone,
         "department": u.department,
-        "position": u.position,
+        "position": eff_position,
         "avatar_url": getattr(u, "avatar_url", "") or "",
         "account_tier": tier,
-        "role_code": u.role_code,
-        "role_name": role.name if role else u.role_code,
+        "role_code": eff_role_code,
+        "role_name": role.name if role else eff_role_code,
         "mail_auth_host": config.mail_imap_host if config.mail_auth_enabled else "",
         "allowed_services": allowed,
         "allowed_sections": resolved_sections,
         "action_permissions": action_permissions,
-        "extra_permissions": sanitize_permission_keys(getattr(u, "extra_permissions", None)),
-        "revoked_permissions": sanitize_permission_keys(getattr(u, "revoked_permissions", None)),
+        "extra_permissions": sanitize_permission_keys(eff_extra_perms),
+        "revoked_permissions": sanitize_permission_keys(eff_revoked_perms),
         "is_admin": is_admin_user,
         "service_licenses": entitlement.get("service_licenses") or {},
         "custom_allowed_services": u.custom_allowed_services or [],
@@ -2489,30 +2569,42 @@ async def reject_password_reset_request(
 # 2. CURRENT USER PROFILE, LIVE ENTITLEMENTS, PASSWORD CHANGE, SESSIONS & LOGOUT
 # ============================================================================
 @router.get("/me")
-async def get_me(auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
-    user, role, sess = auth
-    entitlement = await _compute_user_entitlement(db, user, role, sess=sess, refresh_from_central=True)
-    serialized = _serialize_user(user, role, entitlement=entitlement)
+async def get_me(request: Request, auth=Depends(get_current_auth), db: AsyncSession = Depends(get_db)):
+    user, base_role, sess = auth
+    req_cid = get_requested_company_id(request)
+    eff_role, membership, eff_cid = await _resolve_company_membership_context(db, user, base_role, req_cid)
+    entitlement = await _compute_user_entitlement(db, user, eff_role, sess=sess, refresh_from_central=True)
+    serialized = _serialize_user(
+        user,
+        eff_role,
+        entitlement=entitlement,
+        company_membership=membership,
+        active_company_id=eff_cid,
+    )
     return {
         "user": serialized,
         "allowed_services": serialized["allowed_services"],
         "allowed_sections": serialized["allowed_sections"],
         "action_permissions": serialized["action_permissions"],
         "service_licenses": serialized["service_licenses"],
+        "active_company_id": serialized.get("active_company_id") or "",
         "session_id": sess.id,
     }
 
 
 @router.get("/internal/entitlement", include_in_schema=False)
 async def internal_resolve_entitlement(
+    request: Request,
     x_internal_sync_secret: Optional[str] = Header(default=None),
     auth=Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ):
-    """Internal endpoint called by sibling microservices (01-logistics..09-road) to resolve ERP Bearer token entitlements."""
+    """Internal endpoint called by sibling microservices to resolve ERP Bearer token entitlements (company-scoped)."""
     if config.internal_sync_secret and (x_internal_sync_secret or "").strip() != config.internal_sync_secret:
         raise HTTPException(status_code=403, detail="Invalid internal sync secret.")
-    user, role, sess = auth
+    user, base_role, sess = auth
+    req_cid = get_requested_company_id(request)
+    role, membership, eff_cid = await _resolve_company_membership_context(db, user, base_role, req_cid)
     roles = _central_roles_for_user(user)
     own_meta = getattr(user, "central_metadata_json", None) if isinstance(getattr(user, "central_metadata_json", None), dict) else {}
     is_emp = "ERP_USER" in roles or "ERP_DRIVER" in roles
@@ -2531,11 +2623,12 @@ async def internal_resolve_entitlement(
         if biz_owner and isinstance(getattr(biz_owner, "central_metadata_json", None), dict):
             effective_meta = dict(biz_owner.central_metadata_json)
 
+    eff_role_code = (membership.role_code or user.role_code) if membership else user.role_code
     action_perms = resolve_user_action_permissions(
-        role_code=user.role_code,
+        role_code=eff_role_code,
         role_permissions=getattr(role, "permissions_json", None) if role else None,
-        extra_permissions=getattr(user, "extra_permissions", None),
-        revoked_permissions=getattr(user, "revoked_permissions", None),
+        extra_permissions=list(membership.extra_permissions or []) if membership is not None else getattr(user, "extra_permissions", None),
+        revoked_permissions=list(membership.revoked_permissions or []) if membership is not None else getattr(user, "revoked_permissions", None),
         allowed_services=None,
     )
 
@@ -2543,8 +2636,9 @@ async def internal_resolve_entitlement(
         "uid": getattr(user, "central_account_uid", "") or user.id,
         "email": user.email,
         "full_name": user.full_name,
-        "role_code": user.role_code,
-        "is_owner_or_super": user.role_code in ("super_admin", "owner"),
+        "role_code": eff_role_code,
+        "active_company_id": eff_cid or "",
+        "is_owner_or_super": eff_role_code in ("super_admin", "owner"),
         "action_permissions": action_perms,
         "tenant_id": user.tenant_id,
         "roles": roles,
@@ -2988,11 +3082,39 @@ async def list_accounts(
     users = (await db.execute(stmt.order_by(desc(AdminUserAccount.created_at)))).scalars().all()
     assignable_services, _assignable_ids = await _get_assignable_services_for_actor(db, user, role)
 
+    # Preload per-company memberships for all listed users
+    user_ids = [u.id for u in users]
+    mb_by_user: dict[str, list[dict[str, Any]]] = {}
+    if user_ids:
+        mb_rows = (
+            await db.execute(
+                select(AdminUserCompanyMembership)
+                .where(
+                    AdminUserCompanyMembership.user_id.in_(user_ids),
+                    AdminUserCompanyMembership.is_active.is_(True),
+                )
+                .order_by(AdminUserCompanyMembership.created_at.asc())
+            )
+        ).scalars().all()
+        for mb in mb_rows:
+            mb_by_user.setdefault(mb.user_id, []).append(
+                {
+                    "id": mb.id,
+                    "company_id": mb.company_id,
+                    "role_code": mb.role_code or "dispatcher",
+                    "position_title": mb.position_title or "",
+                    "extra_permissions": list(mb.extra_permissions or []),
+                    "revoked_permissions": list(mb.revoked_permissions or []),
+                    "is_active": True,
+                }
+            )
+
     out = []
     for u in users:
         r = await _get_role(db, u.tenant_id, u.role_code)
         u_ent = await _compute_user_entitlement(db, u, r)
         item = _serialize_user(u, r, entitlement=u_ent)
+        item["company_memberships"] = mb_by_user.get(u.id, [])
         item["can_delete"] = bool(
             u.id != user.id
             and u.role_code != "super_admin"

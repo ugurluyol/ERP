@@ -13,7 +13,14 @@ from app.auth_router import get_current_auth
 from app.config import config
 from app.database import get_db
 from app.landing_router import _require_platform_admin
-from app.models import AdminAuditLog, AdminCompanyConfig, AdminLegalEntity, AdminUserAccount
+from app.models import (
+    AdminAuditLog,
+    AdminCompanyConfig,
+    AdminLegalEntity,
+    AdminUserAccount,
+    AdminUserCompanyMembership,
+)
+from uyol_sdk.permissions import sanitize_permission_keys
 
 router = APIRouter(prefix="/api/v1/admin/companies", tags=["Multi-Company: Legal Entities & Failover"])
 
@@ -79,6 +86,19 @@ class FailoverRequest(BaseModel):
 
 class UserCompanyScopePatch(BaseModel):
     allowed_company_ids: list[str] = Field(default_factory=list)
+
+
+class CompanyMembershipEntry(BaseModel):
+    company_id: str = Field(..., min_length=2, max_length=64)
+    is_active: bool = True
+    role_code: str = Field(default="dispatcher", max_length=48)
+    position_title: str = Field(default="", max_length=120)
+    extra_permissions: list[str] = Field(default_factory=list)
+    revoked_permissions: list[str] = Field(default_factory=list)
+
+
+class UserMembershipsSaveRequest(BaseModel):
+    memberships: list[CompanyMembershipEntry] = Field(default_factory=list)
 
 
 def _is_company_manager(user: AdminUserAccount, role: Any = None) -> bool:
@@ -216,8 +236,23 @@ async def list_legal_entities(
     all_rows = await ensure_default_legal_entity(db, tid, fallback_name=user.company_name or "")
 
     user_scope = [str(x) for x in (getattr(user, "allowed_company_ids", None) or []) if str(x).strip()]
-    is_restricted = len(user_scope) > 0 and (user.role_code or "").lower() not in ("super_admin", "owner")
-    visible = [r for r in all_rows if r.id in user_scope] if is_restricted else all_rows
+    membership_rows = (
+        await db.execute(
+            select(AdminUserCompanyMembership).where(
+                AdminUserCompanyMembership.user_id == user.id,
+                AdminUserCompanyMembership.is_active.is_(True),
+            )
+        )
+    ).scalars().all()
+    membership_by_cid = {m.company_id: m for m in membership_rows}
+
+    is_priv_owner = (user.role_code or "").lower() in ("super_admin", "owner")
+    if not is_priv_owner and membership_by_cid:
+        is_restricted = True
+        visible = [r for r in all_rows if r.id in membership_by_cid]
+    else:
+        is_restricted = len(user_scope) > 0 and not is_priv_owner
+        visible = [r for r in all_rows if r.id in user_scope] if is_restricted else all_rows
     if not visible and all_rows:
         visible = [all_rows[0]]
 
@@ -229,13 +264,18 @@ async def list_legal_entities(
     serialized = []
     for r in visible:
         rev = ytd_map.get(r.id, 0.0) + (unassigned_ytd if r.id == default_id else 0.0)
-        serialized.append(_serialize_entity(r, rev))
+        item = _serialize_entity(r, rev)
+        mb = membership_by_cid.get(r.id)
+        if mb:
+            item["my_role_code"] = mb.role_code
+            item["my_position_title"] = mb.position_title or ""
+        serialized.append(item)
 
     return {
         "companies": serialized,
         "default_company_id": default_id,
         "is_scope_restricted": is_restricted,
-        "allowed_company_ids": user_scope,
+        "allowed_company_ids": list(membership_by_cid.keys()) if membership_by_cid else user_scope,
     }
 
 
@@ -512,6 +552,172 @@ async def update_user_company_scope(
     )
     await db.commit()
     return {"ok": True, "user_id": target.id, "allowed_company_ids": cleaned}
+
+
+def _serialize_membership(m: AdminUserCompanyMembership) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "user_id": m.user_id,
+        "company_id": m.company_id,
+        "role_code": m.role_code or "dispatcher",
+        "position_title": m.position_title or "",
+        "extra_permissions": list(m.extra_permissions or []),
+        "revoked_permissions": list(m.revoked_permissions or []),
+        "is_active": bool(m.is_active),
+        "granted_by_name": m.granted_by_name or "",
+        "updated_at": m.updated_at.isoformat() if m.updated_at else "",
+    }
+
+
+@router.get("/memberships")
+async def list_company_memberships(
+    request: Request,
+    user_id: Optional[str] = None,
+    company_id: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns per-company access passes & independent role/permission overrides."""
+    actor, role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
+    tid = actor.tenant_id or config.default_tenant_id
+    stmt = select(AdminUserCompanyMembership)
+    if (actor.role_code or "").lower() not in ("super_admin", "erp_admin"):
+        stmt = stmt.where(AdminUserCompanyMembership.tenant_id == tid)
+    if not _is_company_manager(actor, role):
+        stmt = stmt.where(AdminUserCompanyMembership.user_id == actor.id)
+    elif user_id and user_id.strip():
+        stmt = stmt.where(AdminUserCompanyMembership.user_id == user_id.strip())
+    if company_id and company_id.strip():
+        stmt = stmt.where(AdminUserCompanyMembership.company_id == company_id.strip())
+    rows = (await db.execute(stmt.order_by(AdminUserCompanyMembership.created_at.asc()))).scalars().all()
+    return {"memberships": [_serialize_membership(r) for r in rows]}
+
+
+@router.put("/memberships/user/{user_id}")
+async def save_user_company_memberships(
+    user_id: str,
+    body: UserMembershipsSaveRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Sets all per-company access passes for a single employee (different role & permissions per company!).
+    Automatically syncs `allowed_company_ids` to the active companies list.
+    """
+    actor, role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
+    if not _is_company_manager(actor, role):
+        raise HTTPException(
+            status_code=403,
+            detail="Əməkdaşların şirkət girişlərini və şirkətə görə səlahiyyətlərini yalnız sahibkar/admin idarə edə bilər.",
+        )
+
+    tid = actor.tenant_id or config.default_tenant_id
+    u_stmt = select(AdminUserAccount).where(AdminUserAccount.id == user_id)
+    if (actor.role_code or "").lower() not in ("super_admin", "erp_admin"):
+        u_stmt = u_stmt.where(AdminUserAccount.tenant_id == tid)
+    target = (await db.execute(u_stmt)).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı.")
+    if (target.role_code or "").lower() in ("super_admin", "owner"):
+        raise HTTPException(status_code=400, detail="Sahibkar bütün şirkətlərdə tam səlahiyyətlidir.")
+
+    eff_tid = target.tenant_id or tid
+    tenant_companies = (
+        await db.execute(select(AdminLegalEntity).where(AdminLegalEntity.tenant_id == eff_tid))
+    ).scalars().all()
+    valid_cids = {c.id: c for c in tenant_companies}
+
+    existing_rows = (
+        await db.execute(
+            select(AdminUserCompanyMembership).where(AdminUserCompanyMembership.user_id == target.id)
+        )
+    ).scalars().all()
+    existing_map = {r.company_id: r for r in existing_rows}
+
+    submitted_by_cid: dict[str, CompanyMembershipEntry] = {}
+    for entry in body.memberships:
+        cid = entry.company_id.strip()
+        if cid in valid_cids:
+            submitted_by_cid[cid] = entry
+
+    active_cids: list[str] = []
+    summary_parts: list[str] = []
+
+    for cid, entry in submitted_by_cid.items():
+        clean_role = (entry.role_code or target.role_code or "dispatcher").strip()
+        if clean_role in ("super_admin", "owner"):
+            clean_role = "company_admin"
+        clean_extra = sanitize_permission_keys(entry.extra_permissions)
+        clean_revoked = sanitize_permission_keys(entry.revoked_permissions)
+        row = existing_map.get(cid)
+        if entry.is_active:
+            active_cids.append(cid)
+            cname = valid_cids[cid].name
+            summary_parts.append(f"{cname} ({clean_role})")
+            if row:
+                row.role_code = clean_role
+                row.position_title = (entry.position_title or "").strip()[:120]
+                row.extra_permissions = clean_extra
+                row.revoked_permissions = clean_revoked
+                row.is_active = True
+                row.granted_by_name = (actor.full_name or actor.email or "")[:140]
+            else:
+                db.add(
+                    AdminUserCompanyMembership(
+                        tenant_id=eff_tid,
+                        user_id=target.id,
+                        company_id=cid,
+                        role_code=clean_role,
+                        position_title=(entry.position_title or "").strip()[:120],
+                        extra_permissions=clean_extra,
+                        revoked_permissions=clean_revoked,
+                        is_active=True,
+                        granted_by_name=(actor.full_name or actor.email or "")[:140],
+                    )
+                )
+        else:
+            if row:
+                await db.delete(row)
+
+    # Remove any old memberships not included in the active submission
+    for old_cid, old_row in existing_map.items():
+        if old_cid not in submitted_by_cid:
+            await db.delete(old_row)
+
+    target.allowed_company_ids = active_cids
+    db.add(
+        AdminAuditLog(
+            tenant_id=eff_tid,
+            source_service="00-admin",
+            actor_name=actor.full_name or actor.email,
+            actor_email=actor.email,
+            actor_role=actor.role_code,
+            action="USER_COMPANY_MEMBERSHIPS_UPDATED",
+            entity_type="Şirkət Üzvlükləri",
+            entity_ref=target.email,
+            summary=(
+                f"{target.full_name} üçün şirkət girişləri yeniləndi: "
+                f"{', '.join(summary_parts) if summary_parts else 'Şirkət məhdudiyyəti sıfırlandı'}"
+            ),
+            http_method="PUT",
+            path=f"/api/v1/admin/companies/memberships/user/{user_id}",
+            details={"user_id": target.id, "active_company_ids": active_cids},
+        )
+    )
+    await db.commit()
+
+    fresh_rows = (
+        await db.execute(
+            select(AdminUserCompanyMembership)
+            .where(AdminUserCompanyMembership.user_id == target.id, AdminUserCompanyMembership.is_active.is_(True))
+            .order_by(AdminUserCompanyMembership.created_at.asc())
+        )
+    ).scalars().all()
+    return {
+        "ok": True,
+        "user_id": target.id,
+        "allowed_company_ids": active_cids,
+        "memberships": [_serialize_membership(r) for r in fresh_rows],
+    }
 
 
 @router.get("/platform/overview")

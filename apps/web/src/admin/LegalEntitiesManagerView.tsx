@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   Edit3,
+  KeyRound,
   Lock,
   Plus,
   RefreshCw,
@@ -24,6 +25,8 @@ import {
   type CompanyBankAccount,
   type LegalEntityItem,
 } from "@/erp/CompanyContext";
+import type { AtomicPermission, PermissionCategory } from "@/admin/RolesAndPermissionsPanel";
+import { UserCompanyAccessStudio } from "@/admin/UserCompanyAccessStudio";
 
 const COLOR_SWATCHES = ["#DDF32C", "#0284C7", "#10B981", "#8B5CF6", "#F59E0B", "#EC4899", "#0D9488", "#EF4444"];
 
@@ -66,18 +69,27 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
   const [failToId, setFailToId] = useState("");
   const [failReason, setFailReason] = useState("Hüquqi / bank təhlükəsizliyi üçün təcili ehtiyat şirkətə keçid");
 
-  // User Company Scope (Auditor / Single-Company Accountant Isolation)
+  // User Company Access Studio (Per-Company Roles & Permissions per Employee)
   const [users, setUsers] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
+  const [permissionCategories, setPermissionCategories] = useState<PermissionCategory[]>([]);
+  const [permissionsCatalog, setPermissionsCatalog] = useState<AtomicPermission[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [showScopes, setShowScopes] = useState(false);
-  const [scopeSavingUid, setScopeSavingUid] = useState<string | null>(null);
+  const [studioUser, setStudioUser] = useState<any | null>(null);
 
   const loadUsers = async () => {
     setUsersLoading(true);
     try {
-      const res = await apiFetch<any>("/api/v1/auth/accounts");
+      const [res, roleRes] = await Promise.all([
+        apiFetch<any>("/api/v1/auth/accounts"),
+        apiFetch<any>("/api/v1/auth/roles").catch(() => ({})),
+      ]);
       const list = Array.isArray(res?.accounts) ? res.accounts : Array.isArray(res?.users) ? res.users : [];
       setUsers(list.filter((u: any) => u.status !== "deleted"));
+      setRoles(Array.isArray(roleRes?.roles) ? roleRes.roles : []);
+      setPermissionCategories(Array.isArray(roleRes?.permission_categories) ? roleRes.permission_categories : []);
+      setPermissionsCatalog(Array.isArray(roleRes?.permissions_catalog) ? roleRes.permissions_catalog : []);
     } catch (err: any) {
       setUsers([]);
       onNotify(`İstifadəçilər yüklənmədi: ${err?.message || "xəta"}`);
@@ -232,33 +244,6 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
     }
   };
 
-  const toggleUserCompany = async (userId: string, currentList: string[], companyId: string | "ALL") => {
-    setScopeSavingUid(userId);
-    try {
-      let nextList: string[];
-      if (companyId === "ALL") {
-        nextList = [];
-      } else {
-        const set = new Set(currentList || []);
-        if (set.has(companyId)) set.delete(companyId);
-        else set.add(companyId);
-        nextList = Array.from(set);
-      }
-      await apiFetch(`/api/v1/admin/companies/user-scope/${encodeURIComponent(userId)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ allowed_company_ids: nextList }),
-      });
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, allowed_company_ids: nextList } : u))
-      );
-      onNotify("İstifadəçinin şirkət izolyasiya icazəsi yeniləndi ✓");
-    } catch (err: any) {
-      onNotify(`Xəta: ${err?.message || "yenilənmədi"}`);
-    } finally {
-      setScopeSavingUid(null);
-    }
-  };
-
   const activeCount = companies.filter((c) => c.status === "active").length;
   const standbyCount = companies.filter((c) => c.status === "standby").length;
   const frozenCount = companies.filter((c) => c.status === "frozen").length;
@@ -284,8 +269,8 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
             onClick={() => setShowScopes((v) => !v)}
             className="px-3.5 py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Users className="w-4 h-4 text-[#38BDF8]" />
-            <span>İstifadəçi İzolyasiyası</span>
+            <KeyRound className="w-4 h-4 text-[#DDF32C]" />
+            <span>Əməkdaşların Şirkət Girişləri</span>
           </button>
 
           {companies.length >= 2 && (
@@ -436,16 +421,16 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
         </form>
       )}
 
-      {/* USER COMPANY ISOLATION PANEL (FOR AUDITORS / SINGLE-ENTITY ACCOUNTANTS) */}
+      {/* PER-COMPANY EMPLOYEE ACCESS PASSES PANEL */}
       {showScopes && (
-        <div className="uyol-card p-5 border-2 border-[#0284C7] space-y-3">
+        <div className="uyol-card p-5 border-2 border-[#1E1E1E] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-[15px] font-extrabold text-[#1E1E1E] inline-flex items-center gap-1.5">
-                <Lock className="w-4 h-4 text-[#0284C7]" /> İstifadəçi Şirkət İzolyasiyası (Auditor / Tək-Şirkət Rejimi)
+                <KeyRound className="w-4 h-4 text-[#0284C7]" /> Əməkdaşların Şirkət Giriş Kartları &amp; Şirkətə Özəl Səlahiyyətlər
               </h3>
               <p className="text-[11.5px] text-[#64748B]">
-                Əməkdaş və ya xarici auditora konkret şirkət seçsəniz, o yalnız həmin şirkəti görəcək — digər şirkətlər onun üçün tam görünməz olacaq.
+                Hər əməkdaş üçün hansı şirkətlərdə işləyəcəyini və <b>hər şirkət daxilində ayrıca rol və modul icazələrini</b> (məs. A şirkətində Maaşlar açıq, B şirkətində bağlı) təyin edin.
               </p>
             </div>
             <button type="button" onClick={() => setShowScopes(false)} className="cursor-pointer">
@@ -453,67 +438,100 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
             </button>
           </div>
 
-          <div className="space-y-2 max-h-[360px] overflow-y-auto">
+          <div className="space-y-2 max-h-[380px] overflow-y-auto">
             {usersLoading ? (
               <div className="p-4 text-center text-[12px] text-[#64748B]">İstifadəçilər yüklənir...</div>
             ) : users.length === 0 ? (
               <div className="p-4 text-center text-[12px] text-[#64748B]">Aktiv istifadəçi tapılmadı.</div>
             ) : (
-            users.map((u) => {
-              const scope: string[] = Array.isArray(u.allowed_company_ids) ? u.allowed_company_ids : [];
-              const isAll = scope.length === 0;
-              const isPriv = u.role_code === "super_admin" || u.role_code === "owner";
-              return (
-                <div key={u.id} className="p-3 rounded-[10px] bg-[#F8F9FC] border border-[#E4E7F0] flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-[#1E1E1E]">
-                      {u.full_name} <span className="text-[11px] text-[#64748B]">({u.email})</span>
+              users.map((u) => {
+                const isPriv = u.role_code === "super_admin" || u.role_code === "owner";
+                const memberships: any[] = Array.isArray(u.company_memberships)
+                  ? u.company_memberships.filter((m: any) => m.is_active)
+                  : [];
+                return (
+                  <div
+                    key={u.id}
+                    className="p-3 rounded-[12px] bg-[#F8F9FC] border border-[#E4E7F0] flex flex-wrap items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#1E1E1E] flex items-center gap-1.5 flex-wrap">
+                        <span>{u.full_name}</span>
+                        <span className="text-[11px] font-normal text-[#64748B]">({u.email})</span>
+                      </div>
+                      <div className="text-[11px] text-[#64748B]">Əsas rol: {u.role_name || u.role_code}</div>
                     </div>
-                    <div className="text-[11px] text-[#64748B]">Rol: {u.role_name || u.role_code}</div>
+
+                    {isPriv ? (
+                      <span className="px-3 py-1 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[11px] font-bold">
+                        Sahibkar · Bütün şirkətlərə tam giriş
+                      </span>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {memberships.length > 0 ? (
+                          memberships.map((m) => {
+                            const co = companies.find((c) => c.id === m.company_id);
+                            const rLabel = roles.find((r) => r.code === m.role_code)?.name || m.role_code;
+                            const hasDiff =
+                              (m.extra_permissions?.length || 0) > 0 || (m.revoked_permissions?.length || 0) > 0;
+                            return (
+                              <span
+                                key={m.company_id}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#D8DCE6] text-[11px] font-semibold text-[#1E1E1E]"
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: co?.color || "#0284C7" }}
+                                />
+                                <span>{co?.name || m.company_id.slice(0, 6)}</span>
+                                <span className="text-[#64748B]">· {rLabel}</span>
+                                {hasDiff && (
+                                  <span className="px-1 rounded bg-amber-100 text-amber-900 text-[9.5px] font-bold">
+                                    Fərdi
+                                  </span>
+                                )}
+                              </span>
+                            );
+                          })
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-full bg-white border border-[#E4E7F0] text-[11px] text-[#64748B]">
+                            Hələ fərdi şirkət kartı təyin edilməyib
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setStudioUser(u)}
+                          className="px-3 py-1.5 rounded-[9px] bg-[#1E1E1E] text-[#DDF32C] hover:opacity-90 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Giriş Kartlarını Tənzimlə</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  {isPriv ? (
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">
-                      Sahibkar · Bütün şirkətlər
-                    </span>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={scopeSavingUid === u.id}
-                        onClick={() => toggleUserCompany(u.id, scope, "ALL")}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
-                          isAll ? "bg-[#1E1E1E] text-[#DDF32C] border-[#1E1E1E]" : "bg-white border-[#DDE1EE] text-[#475569]"
-                        }`}
-                      >
-                        Hamısı (Holdinq)
-                      </button>
-                      {companies.map((c) => {
-                        const checked = scope.includes(c.id);
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            disabled={scopeSavingUid === u.id}
-                            onClick={() => toggleUserCompany(u.id, scope, c.id)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
-                              checked
-                                ? "bg-sky-600 text-white border-sky-600"
-                                : "bg-white border-[#DDE1EE] text-[#334155]"
-                            }`}
-                          >
-                            {checked && <Check className="w-3 h-3" />}
-                            <span>{c.short_name || c.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })
+                );
+              })
             )}
           </div>
         </div>
+      )}
+
+      {studioUser && (
+        <UserCompanyAccessStudio
+          user={studioUser}
+          companies={companies}
+          roles={roles}
+          permissionCategories={permissionCategories}
+          permissionsCatalog={permissionsCatalog}
+          canAssignAdmins
+          onClose={() => setStudioUser(null)}
+          onSaved={async () => {
+            await loadUsers();
+            await reloadCompanies();
+          }}
+          onNotify={onNotify}
+        />
       )}
 
       {/* CREATE / EDIT FORM */}

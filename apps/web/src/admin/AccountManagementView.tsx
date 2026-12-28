@@ -39,6 +39,7 @@ import {
 } from "@/admin/ServiceSectionPermissionsEditor";
 import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 import { useCompanyContext } from "@/erp/CompanyContext";
+import { UserCompanyAccessStudio } from "@/admin/UserCompanyAccessStudio";
 
 export function AccountManagementView({
   currentUser,
@@ -143,10 +144,8 @@ export function AccountManagementView({
   const [editSvcSelection, setEditSvcSelection] = useState<string[]>(["email"]);
   const [editSvcSections, setEditSvcSections] = useState<Record<string, string[]>>({});
 
-  // Variant 3: User Company Scope Modal (İcazəli Şirkətlər / Tək-Şirkət İzolyasiyası)
+  // Per-Company Access Pass Studio (Multi-Company Independent Roles & Permissions)
   const [scopeTarget, setScopeTarget] = useState<any | null>(null);
-  const [scopeSelectedIds, setScopeSelectedIds] = useState<string[]>([]);
-  const [scopeSaving, setScopeSaving] = useState(false);
 
   // New Role form
   const [newRoleCode, setNewRoleCode] = useState("");
@@ -367,32 +366,6 @@ export function AccountManagementView({
       onNotify(`${acc.full_name} üçün rol yeniləndi: ${rName}`);
     } catch (e: any) {
       onNotify(`Xəta: ${e?.message}`);
-    }
-  };
-
-  const handleSaveCompanyScope = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!scopeTarget) return;
-    setScopeSaving(true);
-    try {
-      await apiFetch(`/api/v1/admin/companies/user-scope/${scopeTarget.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ allowed_company_ids: scopeSelectedIds }),
-      });
-      const label =
-        scopeSelectedIds.length === 0
-          ? "Holdinq (Bütün şirkətlər)"
-          : scopeSelectedIds
-              .map((cid) => companies.find((c) => c.id === cid)?.short_name || companies.find((c) => c.id === cid)?.code || cid)
-              .join(", ");
-      setScopeTarget(null);
-      await loadAll();
-      await reloadCompanies();
-      onNotify(`${scopeTarget.full_name} üçün şirkət giriş icazəsi yeniləndi: ${label} ✓`);
-    } catch (err: any) {
-      onNotify(`Şirkət icazəsi yenilənmədi: ${err?.message || "Naməlum xəta"}`);
-    } finally {
-      setScopeSaving(false);
     }
   };
 
@@ -931,28 +904,51 @@ export function AccountManagementView({
                       </div>
                       {companies.length > 0 && acc.role_code !== "super_admin" && acc.role_code !== "owner" && acc.status !== "deleted" && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                          {Array.isArray(acc.allowed_company_ids) && acc.allowed_company_ids.length > 0 ? (
+                          {Array.isArray(acc.company_memberships) && acc.company_memberships.length > 0 ? (
+                            acc.company_memberships
+                              .filter((m: any) => m.is_active)
+                              .map((m: any) => {
+                                const co = companies.find((c) => c.id === m.company_id);
+                                const roleLabel =
+                                  roles.find((r) => r.code === m.role_code)?.name || m.role_code || acc.role_name;
+                                const hasCustom =
+                                  (m.extra_permissions?.length || 0) > 0 || (m.revoked_permissions?.length || 0) > 0;
+                                return (
+                                  <span
+                                    key={m.company_id}
+                                    title={`${co?.name || m.company_id} — ${roleLabel}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white border border-[#D8DCE6] text-[#1E1E1E] text-[10px] font-semibold"
+                                  >
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: co?.color || "#0284C7" }}
+                                    />
+                                    <span className="max-w-[115px] truncate">{co?.name || m.company_id.slice(0, 6)}</span>
+                                    <span className="text-[#64748B]">· {roleLabel}</span>
+                                    {hasCustom && <span className="text-amber-700 font-bold">*</span>}
+                                  </span>
+                                );
+                              })
+                          ) : Array.isArray(acc.allowed_company_ids) && acc.allowed_company_ids.length > 0 ? (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
                               <Lock className="w-2.5 h-2.5" />
                               {acc.allowed_company_ids
-                                .map((cid: string) => companies.find((c) => c.id === cid)?.code || cid.slice(0, 6))
+                                .map((cid: string) => companies.find((c) => c.id === cid)?.name || cid.slice(0, 6))
                                 .join(", ")}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EFEFF5] text-[#555555] text-[10px] font-semibold">
-                              <Building2 className="w-2.5 h-2.5" /> Holdinq (Hamısı)
+                              <Building2 className="w-2.5 h-2.5" /> Əsas şirkət
                             </span>
                           )}
                           {(isOwnerOrSuper || canManageEmployees) && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setScopeTarget(acc);
-                                setScopeSelectedIds(Array.isArray(acc.allowed_company_ids) ? acc.allowed_company_ids : []);
-                              }}
-                              className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-bold hover:opacity-90 cursor-pointer"
+                              onClick={() => setScopeTarget(acc)}
+                              className="px-2 py-0.5 rounded-full bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-bold hover:opacity-90 inline-flex items-center gap-1 cursor-pointer"
                             >
-                              + MMC təyin et
+                              <KeyRound className="w-2.5 h-2.5" />
+                              <span>Şirkət Girişləri</span>
                             </button>
                           )}
                         </div>
@@ -1677,98 +1673,22 @@ export function AccountManagementView({
         </div>
       )}
 
-      {/* MODAL: VARIANT 3 USER COMPANY SCOPE (Single-Company Isolation / Holding Access) */}
+      {/* MODAL: PER-COMPANY EMPLOYEE ACCESS PASS STUDIO */}
       {scopeTarget && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveCompanyScope} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-md overflow-hidden">
-            <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
-              <h4 className="text-[14px] font-semibold inline-flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-[#DDF32C]" />
-                <span>İcazəli Şirkətlər (Company Scope)</span>
-              </h4>
-              <button type="button" onClick={() => setScopeTarget(null)} className="cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3.5 text-[12px]">
-              <div className="p-3 rounded-[10px] bg-[#F2F2F7]">
-                <div className="font-bold text-[#1E1E1E]">{scopeTarget.full_name}</div>
-                <div className="text-[11px] text-[#555555]">
-                  {scopeTarget.email} · {scopeTarget.role_name}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="flex items-start gap-2.5 p-2.5 rounded-[10px] border border-[#E6E6E6] bg-white cursor-pointer">
-                  <input
-                    type="radio"
-                    name="companyScopeMode"
-                    checked={scopeSelectedIds.length === 0}
-                    onChange={() => setScopeSelectedIds([])}
-                    className="mt-0.5"
-                  />
-                  <div>
-                    <div className="font-bold text-[#1E1E1E]">Holdinq Rejimi (Bütün Şirkətlər)</div>
-                    <div className="text-[11px] text-[#555555]">
-                      İstifadəçi bütün hüquqi şəxslər arasında keçid edə və vahid holdinq cədvəllərini görə bilər.
-                    </div>
-                  </div>
-                </label>
-
-                <div className="p-3 rounded-[10px] border border-amber-300 bg-amber-50/50 space-y-2">
-                  <div className="flex items-center gap-1.5 font-bold text-[#1E1E1E]">
-                    <Lock className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Konkret Şirkətlərlə Məhdudlaşdır (Yoxlama / İzolyasiya)</span>
-                  </div>
-                  <p className="text-[11px] text-[#555555]">
-                    Yalnız aşağıda seçilən şirkətlərin məlumatları bu istifadəçiyə görünəcək. Digər şirkətlər tam gizlənəcək!
-                  </p>
-                  <div className="space-y-1.5 max-h-[200px] overflow-y-auto pt-1">
-                    {companies.map((c) => {
-                      const checked = scopeSelectedIds.includes(c.id);
-                      return (
-                        <label
-                          key={c.id}
-                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] border cursor-pointer ${
-                            checked ? "bg-white border-[#1E1E1E]" : "bg-white/60 border-[#E6E6E6]"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setScopeSelectedIds((prev) => Array.from(new Set([...prev, c.id])));
-                                } else {
-                                  setScopeSelectedIds((prev) => prev.filter((id) => id !== c.id));
-                                }
-                              }}
-                            />
-                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                            <span className="font-semibold text-[#1E1E1E] truncate">{c.name}</span>
-                          </span>
-                          <span className="font-mono text-[10.5px] text-[#555555] shrink-0">
-                            {c.code}{c.voen ? ` · ${c.voen}` : ""}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setScopeTarget(null)} className="uyol-btn-secondary px-3.5 py-2 cursor-pointer">
-                  Ləğv et
-                </button>
-                <button type="submit" disabled={scopeSaving} className="uyol-btn-primary px-4 py-2 font-bold cursor-pointer">
-                  {scopeSaving ? "Saxlanılır..." : "Şirkət İcazəsini Saxla"}
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
+        <UserCompanyAccessStudio
+          user={scopeTarget}
+          companies={companies}
+          roles={roles}
+          permissionCategories={permissionCategories}
+          permissionsCatalog={permissionsCatalog}
+          canAssignAdmins={Boolean(isOwnerOrSuper || currentUser?.permissions?.can_assign_admins)}
+          onClose={() => setScopeTarget(null)}
+          onSaved={async () => {
+            await loadAll();
+            await reloadCompanies();
+          }}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );
