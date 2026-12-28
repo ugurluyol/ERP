@@ -503,7 +503,7 @@ export function HrEmployeesView({
                           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: ent.color }} />
                           <span>{ent.short_name || ent.code}</span>
                         </span>
-                        {companies.length > 1 && e.status !== "terminated" && (
+                        {companies.length > 0 && e.status !== "terminated" && (
                           <button
                             type="button"
                             onClick={() => {
@@ -514,7 +514,7 @@ export function HrEmployeesView({
                             }}
                             className="text-[10px] font-semibold text-[#1E1E1E] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
                           >
-                            <ArrowRightLeft className="w-2.5 h-2.5" /> Şirkətini Dəyiş
+                            <ArrowRightLeft className="w-2.5 h-2.5" /> {e.company_id ? "Şirkətini Dəyiş" : "MMC Təyin Et"}
                           </button>
                         )}
                       </div>

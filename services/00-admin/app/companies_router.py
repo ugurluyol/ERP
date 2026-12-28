@@ -481,9 +481,10 @@ async def update_user_company_scope(
     if not _is_company_manager(actor):
         raise HTTPException(status_code=403, detail="İstifadəçinin şirkət icazəsini yalnız sahibkar/admin dəyişə bilər.")
     tid = actor.tenant_id or config.default_tenant_id
-    target = (
-        await db.execute(select(AdminUserAccount).where(AdminUserAccount.id == user_id, AdminUserAccount.tenant_id == tid))
-    ).scalar_one_or_none()
+    stmt = select(AdminUserAccount).where(AdminUserAccount.id == user_id)
+    if (actor.role_code or "").lower() not in ("super_admin", "erp_admin"):
+        stmt = stmt.where(AdminUserAccount.tenant_id == tid)
+    target = (await db.execute(stmt)).scalar_one_or_none()
     if not target:
         raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı.")
     cleaned = [str(x).strip() for x in body.allowed_company_ids if str(x).strip()]

@@ -813,16 +813,16 @@ export function AccountManagementView({
                               <Building2 className="w-2.5 h-2.5" /> Holdinq (Hamısı)
                             </span>
                           )}
-                          {isOwnerOrSuper && (
+                          {(isOwnerOrSuper || canManageEmployees) && (
                             <button
                               type="button"
                               onClick={() => {
                                 setScopeTarget(acc);
                                 setScopeSelectedIds(Array.isArray(acc.allowed_company_ids) ? acc.allowed_company_ids : []);
                               }}
-                              className="text-[10px] font-bold text-[#1E1E1E] underline hover:opacity-80 cursor-pointer"
+                              className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-bold hover:opacity-90 cursor-pointer"
                             >
-                              Şirkət icazəsi
+                              + MMC təyin et
                             </button>
                           )}
                         </div>

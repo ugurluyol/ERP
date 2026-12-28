@@ -68,15 +68,21 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
 
   // User Company Scope (Auditor / Single-Company Accountant Isolation)
   const [users, setUsers] = useState<any[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
   const [showScopes, setShowScopes] = useState(false);
   const [scopeSavingUid, setScopeSavingUid] = useState<string | null>(null);
 
   const loadUsers = async () => {
+    setUsersLoading(true);
     try {
-      const res = await apiFetch<any>("/api/v1/auth/users");
-      setUsers(Array.isArray(res?.users) ? res.users : []);
-    } catch {
+      const res = await apiFetch<any>("/api/v1/auth/accounts");
+      const list = Array.isArray(res?.accounts) ? res.accounts : Array.isArray(res?.users) ? res.users : [];
+      setUsers(list.filter((u: any) => u.status !== "deleted"));
+    } catch (err: any) {
       setUsers([]);
+      onNotify(`İstifadəçilər yüklənmədi: ${err?.message || "xəta"}`);
+    } finally {
+      setUsersLoading(false);
     }
   };
 
@@ -447,8 +453,13 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
             </button>
           </div>
 
-          <div className="space-y-2 max-h-[300px] overflow-y-auto">
-            {users.map((u) => {
+          <div className="space-y-2 max-h-[360px] overflow-y-auto">
+            {usersLoading ? (
+              <div className="p-4 text-center text-[12px] text-[#64748B]">İstifadəçilər yüklənir...</div>
+            ) : users.length === 0 ? (
+              <div className="p-4 text-center text-[12px] text-[#64748B]">Aktiv istifadəçi tapılmadı.</div>
+            ) : (
+            users.map((u) => {
               const scope: string[] = Array.isArray(u.allowed_company_ids) ? u.allowed_company_ids : [];
               const isAll = scope.length === 0;
               const isPriv = u.role_code === "super_admin" || u.role_code === "owner";
@@ -499,7 +510,8 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
                   )}
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </div>
       )}
