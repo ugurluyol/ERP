@@ -134,6 +134,7 @@ class AdminUserAccount(Base):
     phone: Mapped[str] = mapped_column(String(48), default="")
     department: Mapped[str] = mapped_column(String(100), default="Əməliyyat")
     position: Mapped[str] = mapped_column(String(120), default="")
+    avatar_url: Mapped[str] = mapped_column(Text, default="")
     # Platform tier from mail.uyol.app / main admin panel: super_admin | business | user
     account_tier: Mapped[str] = mapped_column(String(24), index=True, default="user")
     # Job-position RBAC role inside ERP (AdminRole.code): super_admin | owner | dispatcher | accountant | custom...

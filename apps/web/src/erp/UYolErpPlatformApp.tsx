@@ -2327,15 +2327,18 @@ export default function UYolErpPlatformApp() {
                       onClick={() => setUserMenuOpen((v) => !v)}
                       aria-expanded={userMenuOpen}
                       aria-haspopup="menu"
-                      className="pl-2 pr-2.5 py-1 rounded-[12px] border border-[#E2E5F0] bg-[#FCFCFC] hover:bg-[#F2F2F7] text-[#1E1E1E] inline-flex items-center gap-2.5 transition-colors cursor-pointer"
+                      className="pl-2.5 pr-2 py-1 rounded-full border border-[#E2E5F0] bg-[#FCFCFC] hover:bg-[#F2F2F7] text-[#1E1E1E] inline-flex items-center gap-2 transition-colors cursor-pointer"
                       title="Profil menyusu"
                     >
+                      <span className="text-[12.5px] font-bold text-[#1E1E1E] max-w-[150px] truncate">
+                        {fullName}
+                      </span>
                       <div className="relative shrink-0">
                         {avatarUrl ? (
                           <img
                             src={avatarUrl}
                             alt={fullName}
-                            className="w-8 h-8 rounded-full object-cover border border-[#1E1E1E]/15"
+                            className="w-8 h-8 rounded-full object-cover border border-[#1E1E1E]/20"
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-[#1E1E1E] text-[#DDF32C] font-bold text-[12px] flex items-center justify-center border border-[#1E1E1E]/20">
@@ -2343,10 +2346,6 @@ export default function UYolErpPlatformApp() {
                           </div>
                         )}
                         <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
-                      </div>
-                      <div className="text-left leading-tight hidden sm:block max-w-[140px]">
-                        <div className="text-[12px] font-bold text-[#1E1E1E] truncate">{fullName}</div>
-                        {roleLabel && <div className="text-[10px] text-[#64748B] truncate">{roleLabel}</div>}
                       </div>
                       <ChevronDown
                         className={`w-3.5 h-3.5 text-[#64748B] transition-transform ${userMenuOpen ? "rotate-180" : ""}`}
@@ -2511,6 +2510,7 @@ export default function UYolErpPlatformApp() {
               onLogout={handleLogout}
               onNotify={notify}
               initialTab="profile"
+              profileOnly
             />
           ) : activeArea === "admin" ? (
             <>

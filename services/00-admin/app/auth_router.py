@@ -529,6 +529,7 @@ def _serialize_user(
         "phone": u.phone,
         "department": u.department,
         "position": u.position,
+        "avatar_url": getattr(u, "avatar_url", "") or "",
         "account_tier": tier,
         "role_code": u.role_code,
         "role_name": role.name if role else u.role_code,
@@ -1327,6 +1328,7 @@ class ProfilePatchRequest(BaseModel):
     personal_email: Optional[str] = None
     phone: Optional[str] = None
     position: Optional[str] = None
+    avatar_url: Optional[str] = None
 
 
 class CreateOwnerRequest(BaseModel):
@@ -2568,6 +2570,11 @@ async def update_me(body: ProfilePatchRequest, auth=Depends(get_current_auth), d
         user.phone = body.phone.strip()
     if body.position is not None:
         user.position = body.position.strip()
+    if body.avatar_url is not None:
+        av = body.avatar_url.strip()
+        if len(av) > 600_000:
+            raise HTTPException(status_code=400, detail="Profil şəkli çox böyükdür (maksimum 500 KB).")
+        user.avatar_url = av
     await db.commit()
     await db.refresh(user)
     if central_account_client.enabled and getattr(sess, "central_access_token", ""):

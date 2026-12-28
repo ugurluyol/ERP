@@ -1,7 +1,7 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Building2, Lock, Unlock } from "lucide-react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Building2, Check, ChevronDown } from "lucide-react";
 import { apiFetch, getActiveCompanyId, setActiveCompanyIdStorage } from "@/lib/api";
 
 export interface CompanyBankAccount {
@@ -109,14 +109,14 @@ export function CompanyProvider({
       setIsScopeRestricted(restricted);
 
       const saved = getActiveCompanyId();
-      if (restricted && list.length === 1) {
-        setActiveCompanyIdStorage(list[0].id);
-        setActiveCompanyIdState(list[0].id);
-        setIsolationModeState(true);
-      } else if (saved !== "ALL" && !list.some((c) => c.id === saved)) {
-        const nextId = restricted ? list[0]?.id || "ALL" : "ALL";
+      const defEntity = list.find((c) => c.is_default) || list.find((c) => c.status === "active") || list[0];
+      // Strict single-company mode: user always works inside 1 active legal entity (never "ALL")
+      if (list.length > 0) {
+        const validSaved = saved && saved !== "ALL" && list.some((c) => c.id === saved) ? saved : null;
+        const nextId = validSaved || defEntity?.id || list[0].id;
         setActiveCompanyIdStorage(nextId);
         setActiveCompanyIdState(nextId);
+        setIsolationModeState(true);
       }
     } catch {
       // Keep existing state if admin service temporarily unreachable
@@ -131,18 +131,14 @@ export function CompanyProvider({
 
   const setActiveCompanyId = useCallback(
     (nextId: string) => {
-      if (isScopeRestricted && nextId === "ALL" && companies.length === 1) {
-        return;
-      }
-      const clean = nextId || "ALL";
-      setActiveCompanyIdStorage(clean);
-      setActiveCompanyIdState(clean);
-      if (clean === "ALL") {
-        setIsolationModeState(false);
-      }
+      if (!nextId || nextId === "ALL") return;
+      if (companies.length > 0 && !companies.some((c) => c.id === nextId)) return;
+      setActiveCompanyIdStorage(nextId);
+      setActiveCompanyIdState(nextId);
+      setIsolationModeState(true);
       setCompanySwitchTick((t) => t + 1);
     },
-    [isScopeRestricted, companies.length]
+    [companies]
   );
 
   const setIsolationMode = useCallback(
@@ -203,131 +199,124 @@ export function CompanyProvider({
 }
 
 /**
- * Compact Topbar Company Name & Switcher (placed right to the left of the User Profile menu):
- * - Single company: clean pill displaying the company name (no unnecessary dropdown)
- * - Multiple companies (> 1): interactive switcher ("Bütün Şirkətlər" vs single MMC) + Variant 3 Isolation lock
+ * Minimal Topbar Company Name & Single-Company Dropdown Switcher
+ * (placed right to the left of the User Profile block):
+ * - Displays ONLY the active company name.
+ * - Strictly 1 active company at a time (no "All companies" mode).
+ * - If > 1 company exists, clicking opens a clean dropdown list to switch to another company.
  */
 export function TopbarCompanySwitcher({
   fallbackCompanyName,
-  onOpenCompaniesManager,
 }: {
   fallbackCompanyName?: string;
   onOpenCompaniesManager?: () => void;
 }) {
-  const {
-    companies,
-    activeCompanyId,
-    activeCompany,
-    defaultCompany,
-    isScopeRestricted,
-    isolationMode,
-    taxAlerts,
-    setActiveCompanyId,
-    setIsolationMode,
-  } = useCompanyContext();
+  const { companies, activeCompany, defaultCompany, setActiveCompanyId } = useCompanyContext();
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
 
-  const singleEntity = activeCompany || defaultCompany;
-  const displayName = singleEntity?.short_name || singleEntity?.name || fallbackCompanyName || "UYOL ERP";
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
-  // 0 or 1 company -> display company name cleanly (no switcher dropdown)
-  if (companies.length <= 1) {
+  const currentEntity = activeCompany || defaultCompany;
+  const displayName = currentEntity?.name || currentEntity?.short_name || fallbackCompanyName || "UYOL ERP";
+  const canSwitch = companies.length > 1;
+
+  if (!canSwitch) {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#E2E5F0] bg-[#F6F7FB] px-2.5 py-1.5 text-[12px]">
+      <div className="inline-flex items-center gap-2 rounded-[10px] border border-[#E2E5F0] bg-[#F6F7FB] px-3 py-1.5 text-[12px]">
         <span
-          className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#1E1E1E]/25"
-          style={{ backgroundColor: singleEntity?.color || "#1E1E1E" }}
+          className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#1E1E1E]/20"
+          style={{ backgroundColor: currentEntity?.color || "#1E1E1E" }}
         />
-        <Building2 className="w-3.5 h-3.5 text-[#475569] shrink-0" />
-        {onOpenCompaniesManager && !isScopeRestricted ? (
-          <button
-            type="button"
-            onClick={onOpenCompaniesManager}
-            title="Şirkətlərim bölməsinə keç"
-            className="font-bold text-[#1E1E1E] hover:underline max-w-[170px] truncate cursor-pointer"
-          >
-            {displayName}
-          </button>
-        ) : (
-          <span className="font-bold text-[#1E1E1E] max-w-[170px] truncate">{displayName}</span>
-        )}
-        {taxAlerts.length > 0 && onOpenCompaniesManager && (
-          <button
-            type="button"
-            onClick={onOpenCompaniesManager}
-            title="Vergi / dövriyyə limiti xəbərdarlığı"
-            className="px-1.5 py-0.5 rounded-[6px] bg-amber-400 text-[#1E1E1E] font-extrabold text-[10px] cursor-pointer"
-          >
-            ⚠ Limit
-          </button>
-        )}
+        <span className="font-bold text-[#1E1E1E] max-w-[190px] truncate">{displayName}</span>
       </div>
     );
   }
 
-  // > 1 company -> interactive company switcher
   return (
-    <div className="inline-flex items-center gap-1 rounded-[10px] border border-[#DCE0EC] bg-[#F6F7FB] p-0.5 text-[11.5px]">
-      <div className="inline-flex items-center gap-1.5 pl-2 pr-1">
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className="inline-flex items-center gap-2 rounded-[10px] border border-[#DCE0EC] bg-[#F6F7FB] hover:bg-[#ECEEF6] px-3 py-1.5 text-[12px] transition-colors cursor-pointer"
+        title="Şirkəti dəyiş"
+      >
         <span
-          className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#1E1E1E]/25"
-          style={{ backgroundColor: activeCompany?.color || "#1E1E1E" }}
+          className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#1E1E1E]/20"
+          style={{ backgroundColor: currentEntity?.color || "#1E1E1E" }}
         />
-        <select
-          value={activeCompanyId}
-          onChange={(e) => {
-            if (e.target.value === "__manage__") {
-              onOpenCompaniesManager?.();
-              return;
-            }
-            setActiveCompanyId(e.target.value);
-          }}
-          aria-label="Aktiv şirkət seçimi"
-          className="bg-transparent font-bold text-[#1E1E1E] focus:outline-none cursor-pointer pr-1 py-1 max-w-[190px] truncate"
-        >
-          {(!isScopeRestricted || companies.length > 1) && (
-            <option value="ALL">🏢 Bütün Şirkətlər ({companies.length})</option>
-          )}
-          {companies.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.status === "frozen" ? "❄ " : c.is_default ? "★ " : "● "}
-              {c.short_name || c.name} ({c.code})
-            </option>
-          ))}
-          {onOpenCompaniesManager && !isScopeRestricted && (
-            <option value="__manage__">⚙ Şirkətləri İdarə Et...</option>
-          )}
-        </select>
-      </div>
+        <span className="font-bold text-[#1E1E1E] max-w-[190px] truncate">{displayName}</span>
+        <ChevronDown className={`w-3.5 h-3.5 text-[#64748B] shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
 
-      {activeCompanyId !== "ALL" && (
-        <button
-          type="button"
-          onClick={() => setIsolationMode(!isolationMode)}
-          title={
-            isolationMode
-              ? "Yoxlama / İzolyasiya Rejimi aktivdir (yalnız bu şirkət görünür)"
-              : "Yoxlama / Tək-şirkət İzolyasiya Rejimini aç"
-          }
-          className={`px-2 py-1 rounded-[8px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-            isolationMode
-              ? "bg-[#0F172A] text-[#38BDF8]"
-              : "bg-white text-[#475569] hover:text-[#1E1E1E]"
-          }`}
+      {open && (
+        <div
+          role="listbox"
+          className="absolute right-0 mt-2 w-72 rounded-[13px] bg-white border border-[#E4E7F0] shadow-xl overflow-hidden z-50"
         >
-          {isolationMode ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-          <span className="hidden xl:inline">{isolationMode ? "İzolyasiya" : "Tək şirkət"}</span>
-        </button>
-      )}
-
-      {taxAlerts.length > 0 && onOpenCompaniesManager && (
-        <button
-          type="button"
-          onClick={onOpenCompaniesManager}
-          title={`${taxAlerts.length} şirkətdə vergi/dövriyyə limiti xəbərdarlığı var!`}
-          className="px-2 py-1 rounded-[8px] bg-amber-400 text-[#1E1E1E] font-extrabold text-[10.5px] cursor-pointer"
-        >
-          ⚠ Limit ({taxAlerts.length})
-        </button>
+          <div className="px-3.5 py-2.5 bg-[#F8F9FC] border-b border-[#ECECF2] flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <Building2 className="w-3.5 h-3.5 text-[#1E1E1E]" />
+            <span>Aktiv Şirkəti Seçin ({companies.length})</span>
+          </div>
+          <div className="p-1.5 max-h-[280px] overflow-y-auto space-y-0.5">
+            {companies.map((c) => {
+              const isSelected = currentEntity?.id === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    setActiveCompanyId(c.id);
+                    setOpen(false);
+                  }}
+                  className={`w-full px-3 py-2 rounded-[9px] text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    isSelected ? "bg-[#1E1E1E] text-white" : "hover:bg-[#F2F2F7] text-[#1E1E1E]"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/30"
+                      style={{ backgroundColor: c.color || "#DDF32C" }}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-bold truncate">{c.name}</div>
+                      <div
+                        className={`text-[10.5px] truncate ${
+                          isSelected ? "text-[#CFCFD8]" : "text-[#64748B]"
+                        }`}
+                      >
+                        {c.code}
+                        {c.voen ? ` · VÖEN: ${c.voen}` : ""}
+                        {c.status === "frozen" ? " · Dondurulub" : c.is_default ? " · Əsas" : ""}
+                      </div>
+                    </div>
+                  </div>
+                  {isSelected && <Check className="w-4 h-4 text-[#DDF32C] shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       )}
     </div>
   );

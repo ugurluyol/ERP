@@ -298,7 +298,10 @@ async def lifespan(_app: FastAPI):
     await ensure_columns_exist(
         engine,
         {
-            "admin_user_accounts": [("allowed_company_ids", "JSON DEFAULT '[]'")],
+            "admin_user_accounts": [
+                ("allowed_company_ids", "JSON DEFAULT '[]'"),
+                ("avatar_url", "TEXT DEFAULT ''"),
+            ],
         },
     )
     await init_dynamic_columns_schema(engine)

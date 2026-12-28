@@ -47,6 +47,7 @@ export function AccountManagementView({
   onNotify,
   sectionMode,
   initialTab,
+  profileOnly,
 }: {
   currentUser: any;
   onUserUpdated: () => void;
@@ -54,10 +55,13 @@ export function AccountManagementView({
   onNotify: (msg: string) => void;
   sectionMode?: "operations" | "table";
   initialTab?: "accounts" | "roles" | "outbox" | "profile";
+  profileOnly?: boolean;
 }) {
   const split = usePageSplitMode();
   const { companies, reloadCompanies } = useCompanyContext();
-  const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
+  const effectiveSection = profileOnly
+    ? "all"
+    : sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
   const isOpsOnly = effectiveSection === "operations";
   const isTableOnly = effectiveSection === "table";
 
@@ -69,15 +73,17 @@ export function AccountManagementView({
   );
 
   const [tab, setTab] = useState<"accounts" | "roles" | "outbox" | "profile">(
-    initialTab
-      ? initialTab
-      : isTableOnly
-        ? "accounts"
-        : canManageEmployees
-          ? isOpsOnly
-            ? "roles"
-            : "accounts"
-          : "profile"
+    profileOnly
+      ? "profile"
+      : initialTab
+        ? initialTab
+        : isTableOnly
+          ? "accounts"
+          : canManageEmployees
+            ? isOpsOnly
+              ? "roles"
+              : "accounts"
+            : "profile"
   );
   const [accounts, setAccounts] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
@@ -153,6 +159,8 @@ export function AccountManagementView({
   const [profPersonalEmail, setProfPersonalEmail] = useState(currentUser?.personal_email || "");
   const [profPhone, setProfPhone] = useState(currentUser?.phone || "");
   const [profPos, setProfPos] = useState(currentUser?.position || "");
+  const [profAvatar, setProfAvatar] = useState<string>(currentUser?.avatar_url || "");
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [curPass, setCurPass] = useState("");
   const [newPass, setNewPass] = useState("");
   const [resetReason, setResetReason] = useState("");
@@ -524,10 +532,57 @@ export function AccountManagementView({
         personal_email: profPersonalEmail,
         phone: profPhone,
         position: profPos,
+        avatar_url: profAvatar,
       }),
     });
     onUserUpdated();
-    onNotify("Profil məlumatlarınız (şəxsi e-poçt daxil) yeniləndi.");
+    onNotify("Profil məlumatlarınız (şəkil və şəxsi e-poçt daxil) yeniləndi ✓");
+  };
+
+  const handleAvatarFileSelected = (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      onNotify("Zəhmət olmasa şəkil faylı (JPG, PNG, WebP) seçin.");
+      return;
+    }
+    setAvatarBusy(true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          const size = 200;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            const minDim = Math.min(img.width, img.height);
+            const sx = (img.width - minDim) / 2;
+            const sy = (img.height - minDim) / 2;
+            ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+            setProfAvatar(dataUrl);
+            await apiFetch("/api/v1/auth/me", {
+              method: "PATCH",
+              body: JSON.stringify({ avatar_url: dataUrl }),
+            });
+            onUserUpdated();
+            onNotify("Profil şəkliniz yeniləndi ✓");
+          }
+        } catch (err: any) {
+          onNotify(`Şəkil yadda saxlanılmadı: ${err?.message || "xəta"}`);
+        } finally {
+          setAvatarBusy(false);
+        }
+      };
+      img.onerror = () => {
+        setAvatarBusy(false);
+        onNotify("Şəkil oxuna bilmədi.");
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleRequestPasswordReset = async (e: React.FormEvent) => {
@@ -615,7 +670,7 @@ export function AccountManagementView({
   return (
     <div className="space-y-4">
       {/* Header Banner */}
-      {!isTableOnly && (
+      {!isTableOnly && !profileOnly && (
       <div className="rounded-[14px] bg-[#1E1E1E] text-[#F2F2F2] p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#DDF32C] uppercase">
@@ -677,7 +732,7 @@ export function AccountManagementView({
       )}
 
       {/* Sub-Tabs */}
-      {!isTableOnly && (
+      {!isTableOnly && !profileOnly && (
       <div className="uyol-card p-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {canManageEmployees && (
@@ -1097,6 +1152,58 @@ export function AccountManagementView({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <form onSubmit={handleSaveProfile} className="uyol-card p-5 space-y-3.5 text-[12.5px]">
             <h3 className="text-[15px] font-semibold text-[#1E1E1E]">Şəxsi Profil Məlumatları</h3>
+            {/* Profile Photo Uploader */}
+            <div className="flex flex-wrap items-center gap-3.5 p-3 rounded-[12px] bg-[#F8F9FC] border border-[#E6E8F0]">
+              {profAvatar ? (
+                <img
+                  src={profAvatar}
+                  alt={profName || "Profil"}
+                  className="w-14 h-14 rounded-full object-cover border-2 border-[#1E1E1E]"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-full bg-[#1E1E1E] text-[#DDF32C] font-extrabold text-[18px] flex items-center justify-center shrink-0">
+                  {(profName || currentUser?.email || "U")
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((w: string) => w[0])
+                    .join("")
+                    .toUpperCase()}
+                </div>
+              )}
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="text-[12px] font-bold text-[#1E1E1E]">Profil Şəkli</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] font-semibold cursor-pointer">
+                    {avatarBusy ? "Yüklənir..." : profAvatar ? "Şəkli Dəyiş" : "Şəkil Yüklə"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      disabled={avatarBusy}
+                      onChange={(e) => handleAvatarFileSelected(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  {profAvatar && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setProfAvatar("");
+                        await apiFetch("/api/v1/auth/me", {
+                          method: "PATCH",
+                          body: JSON.stringify({ avatar_url: "" }),
+                        });
+                        onUserUpdated();
+                        onNotify("Profil şəkli silindi.");
+                      }}
+                      className="px-2.5 py-1.5 rounded-[8px] text-[11.5px] font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                    >
+                      Şəkli Sil
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
             <div>
               <label className="block text-[11.5px] font-semibold mb-1">Ad Soyad</label>
               <input value={profName} onChange={(e) => setProfName(e.target.value)} className="uyol-input w-full px-3 py-2" required />
