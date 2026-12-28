@@ -308,6 +308,9 @@ async def lifespan(_app: FastAPI):
             "admin_company_config": [
                 ("recycle_bin_retention_days", "INTEGER DEFAULT 7"),
             ],
+            "admin_legal_entities": [
+                ("doc_prefixes", "JSON DEFAULT '{}'"),
+            ],
         },
     )
     await init_dynamic_columns_schema(engine)

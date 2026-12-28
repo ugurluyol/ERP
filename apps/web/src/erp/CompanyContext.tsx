@@ -12,6 +12,48 @@ export interface CompanyBankAccount {
   account_no: string;
 }
 
+export interface DocPrefixesConfig {
+  invoice: string;
+  credit_note: string;
+  legal_contract: string;
+  hr_contract: string;
+  customs: string;
+  trip: string;
+  tracking: string;
+  act: string;
+  separator: "-" | "/" | ".";
+  include_year: boolean;
+}
+
+export const DEFAULT_DOC_PREFIXES: DocPrefixesConfig = {
+  invoice: "INV",
+  credit_note: "CN",
+  legal_contract: "MUQ",
+  hr_contract: "EM",
+  customs: "DGK",
+  trip: "ORD",
+  tracking: "UY",
+  act: "AKT",
+  separator: "-",
+  include_year: true,
+};
+
+export function formatDocNumberPreview(
+  companyPrefix: string,
+  typePrefix: string,
+  separator: string = "-",
+  includeYear: boolean = true,
+  sampleSeq: string = "0001"
+): string {
+  const sep = separator === "/" || separator === "." ? separator : "-";
+  const parts: string[] = [];
+  if (companyPrefix.trim()) parts.push(companyPrefix.trim().toUpperCase());
+  if (typePrefix.trim()) parts.push(typePrefix.trim().toUpperCase());
+  if (includeYear) parts.push(String(new Date().getFullYear()));
+  parts.push(sampleSeq);
+  return parts.join(sep);
+}
+
 export interface LegalEntityItem {
   id: string;
   tenant_id: string;
@@ -27,6 +69,7 @@ export interface LegalEntityItem {
   annual_tax_limit_azn: number;
   tax_alert_threshold_pct: number;
   doc_prefix: string;
+  doc_prefixes?: DocPrefixesConfig;
   bank_accounts: CompanyBankAccount[];
   stamp_data_url: string;
   signature_data_url: string;

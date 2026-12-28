@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -35,6 +36,36 @@ class BankAccountItem(BaseModel):
     account_no: str = ""
 
 
+DEFAULT_DOC_PREFIXES: dict[str, Any] = {
+    "invoice": "INV",
+    "credit_note": "CN",
+    "legal_contract": "MUQ",
+    "hr_contract": "EM",
+    "customs": "DGK",
+    "trip": "ORD",
+    "tracking": "UY",
+    "act": "AKT",
+    "separator": "-",
+    "include_year": True,
+}
+
+
+def _normalize_doc_prefixes(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
+    out = dict(DEFAULT_DOC_PREFIXES)
+    if not isinstance(raw, dict):
+        return out
+    for k in ("invoice", "credit_note", "legal_contract", "hr_contract", "customs", "trip", "tracking", "act"):
+        if k in raw and raw[k] is not None:
+            cleaned = re.sub(r"[^A-Za-z0-9_]+", "", str(raw[k]).strip().upper())[:16]
+            if cleaned:
+                out[k] = cleaned
+    sep = str(raw.get("separator") or "-").strip()
+    out["separator"] = sep if sep in ("-", "/", ".") else "-"
+    if "include_year" in raw:
+        out["include_year"] = bool(raw["include_year"])
+    return out
+
+
 class LegalEntityCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=180)
     short_name: str = Field(default="", max_length=80)
@@ -48,6 +79,7 @@ class LegalEntityCreate(BaseModel):
     annual_tax_limit_azn: float = Field(default=200000.0, ge=0)
     tax_alert_threshold_pct: int = Field(default=85, ge=10, le=100)
     doc_prefix: str = Field(default="", max_length=24)
+    doc_prefixes: Optional[dict[str, Any]] = None
     bank_accounts: list[BankAccountItem] = Field(default_factory=list)
     stamp_data_url: str = ""
     signature_data_url: str = ""
@@ -69,6 +101,7 @@ class LegalEntityPatch(BaseModel):
     annual_tax_limit_azn: Optional[float] = Field(default=None, ge=0)
     tax_alert_threshold_pct: Optional[int] = Field(default=None, ge=10, le=100)
     doc_prefix: Optional[str] = Field(default=None, max_length=24)
+    doc_prefixes: Optional[dict[str, Any]] = None
     bank_accounts: Optional[list[BankAccountItem]] = None
     stamp_data_url: Optional[str] = None
     signature_data_url: Optional[str] = None
@@ -209,6 +242,7 @@ def _serialize_entity(e: AdminLegalEntity, ytd_azn: float = 0.0) -> dict[str, An
         "annual_tax_limit_azn": limit_val,
         "tax_alert_threshold_pct": threshold_pct,
         "doc_prefix": e.doc_prefix or e.code,
+        "doc_prefixes": _normalize_doc_prefixes(getattr(e, "doc_prefixes", None)),
         "bank_accounts": e.bank_accounts if isinstance(e.bank_accounts, list) else [],
         "stamp_data_url": e.stamp_data_url or "",
         "signature_data_url": e.signature_data_url or "",
@@ -315,6 +349,7 @@ async def create_legal_entity(
         annual_tax_limit_azn=body.annual_tax_limit_azn,
         tax_alert_threshold_pct=body.tax_alert_threshold_pct,
         doc_prefix=prefix,
+        doc_prefixes=_normalize_doc_prefixes(body.doc_prefixes),
         bank_accounts=[b.model_dump() for b in body.bank_accounts],
         stamp_data_url=body.stamp_data_url,
         signature_data_url=body.signature_data_url,
@@ -383,6 +418,10 @@ async def update_legal_entity(
     for k, v in updates.items():
         if k == "bank_accounts":
             setattr(ent, k, [b.model_dump() if hasattr(b, "model_dump") else b for b in v])
+        elif k == "doc_prefixes":
+            setattr(ent, k, _normalize_doc_prefixes(v))
+        elif k == "doc_prefix":
+            setattr(ent, k, re.sub(r"[^A-Za-z0-9_]+", "", str(v).strip().upper())[:24] or ent.code)
         else:
             setattr(ent, k, v)
 
@@ -400,6 +439,59 @@ async def update_legal_entity(
             http_method="PATCH",
             path=f"/api/v1/admin/companies/{company_id}",
             details={"company_id": ent.id, "fields": list(updates.keys())},
+        )
+    )
+    await db.commit()
+    await db.refresh(ent)
+    return _serialize_entity(ent, 0.0)
+
+
+class DocPrefixesPatch(BaseModel):
+    doc_prefix: str = Field(default="", max_length=24)
+    doc_prefixes: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.patch("/{company_id}/doc-prefixes")
+async def update_company_doc_prefixes(
+    company_id: str,
+    body: DocPrefixesPatch,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Dedicated endpoint to configure company master document numbering prefix & per-document-type prefixes."""
+    user, role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
+    if not _is_company_manager(user, role):
+        raise HTTPException(status_code=403, detail="Sənəd nömrələmə prefikslərini dəyişmək üçün icazəniz yoxdur.")
+
+    tid = user.tenant_id or config.default_tenant_id
+    ent = (
+        await db.execute(
+            select(AdminLegalEntity).where(AdminLegalEntity.id == company_id, AdminLegalEntity.tenant_id == tid)
+        )
+    ).scalar_one_or_none()
+    if ent is None:
+        raise HTTPException(status_code=404, detail="Hüquqi şəxs tapılmadı.")
+
+    cleaned_master = re.sub(r"[^A-Za-z0-9_]+", "", (body.doc_prefix or "").strip().upper())[:24]
+    if cleaned_master:
+        ent.doc_prefix = cleaned_master
+    normalized = _normalize_doc_prefixes(body.doc_prefixes)
+    ent.doc_prefixes = normalized
+
+    db.add(
+        AdminAuditLog(
+            tenant_id=tid,
+            source_service="00-admin",
+            actor_name=user.full_name or user.email,
+            actor_email=user.email,
+            actor_role=user.role_code,
+            action="COMPANY_DOC_PREFIXES_UPDATED",
+            entity_type="Sənəd Nömrələmə Prefiksləri",
+            entity_ref=ent.code,
+            summary=f"«{ent.name}» sənəd prefiksləri yeniləndi (Ana prefiks: {ent.doc_prefix})",
+            http_method="PATCH",
+            path=f"/api/v1/admin/companies/{company_id}/doc-prefixes",
+            details={"company_id": ent.id, "doc_prefix": ent.doc_prefix, "doc_prefixes": normalized},
         )
     )
     await db.commit()

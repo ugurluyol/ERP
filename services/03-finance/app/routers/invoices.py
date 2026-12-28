@@ -41,6 +41,9 @@ class InvoiceLineInput(BaseModel):
 class InvoiceCreate(BaseModel):
     company_id: str = ""
     doc_prefix: str = ""
+    type_prefix: str = ""
+    separator: str = "-"
+    include_year: bool = True
     is_intercompany: bool = False
     counter_company_id: str = ""
     doc_type: str = Field(default="sales_invoice", pattern="^(sales_invoice|vendor_bill|service_act)$")
@@ -287,9 +290,20 @@ async def create_invoice(
         )
 
     resolved_cid = (body.company_id or get_requested_company_id(request) or "").strip()[:64]
-    base_prefix = "INV" if body.doc_type == "sales_invoice" else "ACT" if body.doc_type == "service_act" else "BILL"
-    prefix = f"{body.doc_prefix.strip().upper()}-{base_prefix}" if body.doc_prefix.strip() else base_prefix
-    inv_no = f"{prefix}-{body.issue_date.strftime('%Y%m')}-{str(uuid4())[:5].upper()}"
+    sep = body.separator if body.separator in ("-", "/", ".") else "-"
+    base_prefix = (
+        body.type_prefix.strip().upper()[:16]
+        if body.type_prefix.strip()
+        else ("INV" if body.doc_type == "sales_invoice" else "ACT" if body.doc_type == "service_act" else "BILL")
+    )
+    parts: list[str] = []
+    if body.doc_prefix.strip():
+        parts.append(body.doc_prefix.strip().upper()[:16])
+    parts.append(base_prefix)
+    if body.include_year:
+        parts.append(body.issue_date.strftime("%Y%m"))
+    parts.append(str(uuid4())[:5].upper())
+    inv_no = sep.join(parts)
     inv = FinanceInvoice(
         tenant_id=tid,
         company_id=resolved_cid,

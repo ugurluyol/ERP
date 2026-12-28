@@ -6,10 +6,12 @@ import {
   Building2,
   Check,
   Edit3,
+  Hash,
   KeyRound,
   Lock,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   Snowflake,
   Star,
@@ -20,9 +22,12 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import {
+  DEFAULT_DOC_PREFIXES,
   TAX_REGIME_LABELS,
+  formatDocNumberPreview,
   useCompanyContext,
   type CompanyBankAccount,
+  type DocPrefixesConfig,
   type LegalEntityItem,
 } from "@/erp/CompanyContext";
 import type { AtomicPermission, PermissionCategory } from "@/admin/RolesAndPermissionsPanel";
@@ -35,6 +40,17 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   standby: { label: "Ehtiyatda", cls: "bg-sky-100 text-sky-900 border-sky-200" },
   frozen: { label: "Dondurulub", cls: "bg-red-100 text-red-900 border-red-200" },
 };
+
+const DOC_PREFIX_FIELDS: { key: keyof Omit<DocPrefixesConfig, "separator" | "include_year">; label: string; hint: string }[] = [
+  { key: "invoice", label: "Faktura / e-Qaimə", hint: "Satış fakturaları və e-Qaimə" },
+  { key: "credit_note", label: "Kredit / Debet Notası", hint: "Düzəliş və storno notaları" },
+  { key: "legal_contract", label: "Kommersiya Müqaviləsi", hint: "Müştəri və daşıyıcı müqavilələri" },
+  { key: "hr_contract", label: "Əmək Müqaviləsi (HR)", hint: "İşçilərlə bağlanan müqavilələr" },
+  { key: "customs", label: "Gömrük Bəyannaməsi", hint: "DGK idxal / ixrac / tranzit" },
+  { key: "trip", label: "Reys / Daşıma №", hint: "Yeni açılan reys nömrələri" },
+  { key: "tracking", label: "Yük İzləmə Kodu", hint: "track.uyol.app müştəri kodu" },
+  { key: "act", label: "Təhvil / Zərər Aktı", hint: "Xidmət və CMR zərər aktları" },
+];
 
 export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string) => void }) {
   const { companies, loading, reloadCompanies, setActiveCompanyId } = useCompanyContext();
@@ -68,6 +84,44 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
   const [failFromId, setFailFromId] = useState("");
   const [failToId, setFailToId] = useState("");
   const [failReason, setFailReason] = useState("Hüquqi / bank təhlükəsizliyi üçün təcili ehtiyat şirkətə keçid");
+
+  // Dedicated Document Numbering Prefix Editor state
+  const [showPrefixEditor, setShowPrefixEditor] = useState(false);
+  const [prefixCompanyId, setPrefixCompanyId] = useState<string>("");
+  const [prefixMaster, setPrefixMaster] = useState<string>("");
+  const [prefixMap, setPrefixMap] = useState<DocPrefixesConfig>({ ...DEFAULT_DOC_PREFIXES });
+  const [prefixSaving, setPrefixSaving] = useState(false);
+
+  const openPrefixEditorFor = (c?: LegalEntityItem) => {
+    const target = c || companies.find((x) => x.is_default) || companies[0];
+    if (!target) return;
+    setPrefixCompanyId(target.id);
+    setPrefixMaster(target.doc_prefix || target.code || "UY");
+    setPrefixMap({ ...DEFAULT_DOC_PREFIXES, ...(target.doc_prefixes || {}) });
+    setShowPrefixEditor(true);
+  };
+
+  const handleSaveDocPrefixes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prefixCompanyId) return;
+    setPrefixSaving(true);
+    try {
+      await apiFetch(`/api/v1/admin/companies/${encodeURIComponent(prefixCompanyId)}/doc-prefixes`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          doc_prefix: prefixMaster.trim().toUpperCase(),
+          doc_prefixes: prefixMap,
+        }),
+      });
+      await reloadCompanies();
+      const cname = companies.find((c) => c.id === prefixCompanyId)?.name || "Şirkət";
+      onNotify(`«${cname}» sənəd nömrələmə prefiksləri yadda saxlanıldı ✓`);
+    } catch (err: any) {
+      onNotify(`Prefikslər saxlanılmadı: ${err?.message || "xəta"}`);
+    } finally {
+      setPrefixSaving(false);
+    }
+  };
 
   // User Company Access Studio (Per-Company Roles & Permissions per Employee)
   const [users, setUsers] = useState<any[]>([]);
@@ -264,6 +318,21 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {companies.length > 0 && (
+            <button
+              type="button"
+              onClick={() => (showPrefixEditor ? setShowPrefixEditor(false) : openPrefixEditorFor())}
+              className={`px-3.5 py-2 rounded-[10px] text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                showPrefixEditor
+                  ? "bg-[#DDF32C] text-[#1E1E1E]"
+                  : "bg-white/10 hover:bg-white/20 text-white"
+              }`}
+            >
+              <Hash className="w-4 h-4 text-[#DDF32C]" />
+              <span>Sənəd Prefiksləri</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowScopes((v) => !v)}
@@ -340,6 +409,150 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
           <div className="text-[11px] text-[#555555]">Yeni sənədlər avtomatik bu adla çıxır</div>
         </div>
       </div>
+
+      {/* DEDICATED DOCUMENT NUMBERING PREFIX EDITOR */}
+      {showPrefixEditor && companies.length > 0 && (
+        <form
+          onSubmit={handleSaveDocPrefixes}
+          className="uyol-card p-5 border-2 border-[#1E1E1E] space-y-4 bg-[#FCFCFE]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[16px] font-extrabold text-[#1E1E1E] inline-flex items-center gap-1.5">
+                <Hash className="w-4 h-4 text-[#0284C7]" /> Sənəd Nömrələmə Prefiksləri Redaktoru
+              </h3>
+              <p className="text-[11.5px] text-[#64748B]">
+                Hər hüquqi şəxs (MMC) üçün sənədlərin avtomatik nömrələnmə formatını və prefiksini təyin edin.
+              </p>
+            </div>
+            <button type="button" onClick={() => setShowPrefixEditor(false)} className="cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* COMPANY SELECTOR PILLS */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {companies.map((c) => {
+              const active = c.id === prefixCompanyId;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => openPrefixEditorFor(c)}
+                  className={`px-3 py-1.5 rounded-full text-[11.5px] font-bold border inline-flex items-center gap-1.5 cursor-pointer ${
+                    active
+                      ? "bg-[#1E1E1E] text-[#DDF32C] border-[#1E1E1E]"
+                      : "bg-white text-[#334155] border-[#DDE1EE] hover:border-[#1E1E1E]"
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color || "#0284C7" }} />
+                  <span>{c.name}</span>
+                  <span className="font-mono opacity-75">({c.doc_prefix})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* MASTER PREFIX + FORMAT CONTROLS */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-[12px] bg-[#F2F4FA] border border-[#E2E6F0]">
+            <div>
+              <label className="block text-[11px] font-extrabold text-[#1E1E1E] mb-1">
+                Şirkət Ana Prefiksi (Bütün sənədlərin başlığı)
+              </label>
+              <input
+                value={prefixMaster}
+                onChange={(e) => setPrefixMaster(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 16))}
+                placeholder="məs: AZL"
+                required
+                className="uyol-input w-full px-3 py-2 font-mono font-extrabold uppercase bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-extrabold text-[#1E1E1E] mb-1">Ayırıcı Simvol</label>
+              <select
+                value={prefixMap.separator}
+                onChange={(e) => setPrefixMap((p) => ({ ...p, separator: e.target.value as any }))}
+                className="uyol-input w-full px-3 py-2 bg-white font-bold cursor-pointer"
+              >
+                <option value="-">Tire (-) — məs: {prefixMaster || "UY"}-INV-2026-0001</option>
+                <option value="/">Çəp xətt (/) — məs: {prefixMaster || "UY"}/INV/2026/0001</option>
+                <option value=".">Nöqtə (.) — məs: {prefixMaster || "UY"}.INV.2026.0001</option>
+              </select>
+            </div>
+            <div className="flex items-end">
+              <label className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[9px] bg-white border border-[#DDE1EE] cursor-pointer">
+                <div>
+                  <div className="text-[11.5px] font-extrabold text-[#1E1E1E]">İli nömrəyə daxil et</div>
+                  <div className="text-[10.5px] text-[#64748B]">Cari il ({new Date().getFullYear()}) avtomatik əlavə olunur</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefixMap.include_year}
+                  onChange={(e) => setPrefixMap((p) => ({ ...p, include_year: e.target.checked }))}
+                  className="w-4 h-4 accent-[#1E1E1E]"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* PER-DOCUMENT-TYPE PREFIXES GRID */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {DOC_PREFIX_FIELDS.map((f) => {
+              const val = String(prefixMap[f.key] || "");
+              const preview = formatDocNumberPreview(prefixMaster, val, prefixMap.separator, prefixMap.include_year);
+              return (
+                <div key={f.key} className="p-3 rounded-[12px] bg-white border border-[#E2E6F0] space-y-1.5">
+                  <div className="font-extrabold text-[12px] text-[#1E1E1E]">{f.label}</div>
+                  <div className="text-[10.5px] text-[#64748B]">{f.hint}</div>
+                  <input
+                    value={val}
+                    onChange={(e) =>
+                      setPrefixMap((p) => ({
+                        ...p,
+                        [f.key]: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 12),
+                      }))
+                    }
+                    className="uyol-input w-full px-2.5 py-1.5 font-mono font-bold uppercase text-[12px]"
+                  />
+                  <div className="pt-0.5 flex items-center justify-between text-[10.5px]">
+                    <span className="text-[#64748B]">Nümunə:</span>
+                    <span className="px-2 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] font-mono font-bold">
+                      {preview}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECECF2]">
+            <button
+              type="button"
+              onClick={() => setPrefixMap({ ...DEFAULT_DOC_PREFIXES })}
+              className="uyol-btn-secondary px-3.5 py-2 text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Standart Prefikslərə Qaytar
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPrefixEditor(false)}
+                className="uyol-btn-secondary px-4 py-2 cursor-pointer"
+              >
+                Bağla
+              </button>
+              <button
+                type="submit"
+                disabled={prefixSaving}
+                className="uyol-btn-primary px-6 py-2 font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                {prefixSaving ? "Saxlanılır..." : "Prefiksləri Yadda Saxla ✓"}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
 
       {/* EMERGENCY FAILOVER MODAL */}
       {showFailover && (
@@ -547,16 +760,22 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="sm:col-span-2 lg:col-span-3">
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-bold text-[#555555] mb-1">Tam Hüquqi Ad (Topbarda görünəcək) *</label>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="məs: AzLogistika Trans MMC" required className="uyol-input w-full px-3 py-2 font-bold" />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-[#555555] mb-1">Kod &amp; Sənəd Prefiksi</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="AZL" className="uyol-input px-2.5 py-2 font-mono uppercase" />
-                <input value={docPrefix} onChange={(e) => setDocPrefix(e.target.value)} placeholder="Prefiks" className="uyol-input px-2.5 py-2 font-mono uppercase" />
-              </div>
+              <label className="block text-[11px] font-bold text-[#555555] mb-1">Şirkət Kodu</label>
+              <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="AZL" className="uyol-input w-full px-3 py-2 font-mono uppercase" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#555555] mb-1 flex items-center justify-between">
+                <span>Sənəd Nömrələmə Prefiksi</span>
+                <span className="font-mono text-[10px] text-[#0284C7]">
+                  {(docPrefix || code || "UY").toUpperCase()}-INV-{new Date().getFullYear()}-0001
+                </span>
+              </label>
+              <input value={docPrefix} onChange={(e) => setDocPrefix(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ""))} placeholder="məs: AZL" className="uyol-input w-full px-3 py-2 font-mono font-bold uppercase" />
             </div>
 
             <div>
@@ -712,11 +931,19 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
                       {stMeta.label}
                     </span>
                   </div>
-                  <div className="text-[11.5px] text-[#64748B] flex flex-wrap gap-x-3 gap-y-0.5">
+                  <div className="text-[11.5px] text-[#64748B] flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span>VÖEN: <b className="font-mono text-[#1E1E1E]">{c.voen || "—"}</b></span>
                     <span>Direktor: <b>{c.director_name || "—"}</b></span>
                     <span>{TAX_REGIME_LABELS[c.tax_regime] || c.tax_regime}</span>
-                    <span>Prefiks: <b className="font-mono">{c.doc_prefix}</b></span>
+                    <button
+                      type="button"
+                      onClick={() => openPrefixEditorFor(c)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F2F4FA] hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[#1E1E1E] text-[10.5px] font-bold transition-colors cursor-pointer"
+                      title="Bu şirkətin sənəd nömrələmə prefikslərini redaktə et"
+                    >
+                      <Hash className="w-3 h-3" />
+                      <span>Prefiks: <b className="font-mono">{c.doc_prefix}</b> · Redaktə et</span>
+                    </button>
                   </div>
                 </div>
 

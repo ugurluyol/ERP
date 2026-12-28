@@ -25,6 +25,7 @@ import {
 import { fmtMoney } from "./FinanceDashboardAndTrips";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
+import { DEFAULT_DOC_PREFIXES, useCompanyContext } from "@/erp/CompanyContext";
 
 const EQAIME_LABELS: Record<string, string> = {
   draft: "Qaralama",
@@ -53,6 +54,7 @@ export function FinanceInvoicesView({
   sectionMode?: "operations" | "table";
 }) {
   const split = usePageSplitMode();
+  const { activeCompany } = useCompanyContext();
   const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
   const isOpsOnly = effectiveSection === "operations";
   const isTableOnly = effectiveSection === "table";
@@ -115,9 +117,17 @@ export function FinanceInvoicesView({
       return;
     }
     try {
+      const pf = { ...DEFAULT_DOC_PREFIXES, ...(activeCompany?.doc_prefixes || {}) };
+      const typePrefix =
+        docType === "sales_invoice" ? pf.invoice : docType === "service_act" ? pf.act : "BILL";
       const created = await financeFetch<any>("/api/v1/finance/invoices", role, {
         method: "POST",
         body: JSON.stringify({
+          company_id: activeCompany?.id || "",
+          doc_prefix: activeCompany?.doc_prefix || "",
+          type_prefix: typePrefix,
+          separator: pf.separator || "-",
+          include_year: pf.include_year !== false,
           doc_type: docType,
           counterparty_id: cpId,
           trip_card_id: tripId,
@@ -526,6 +536,7 @@ export function FinanceArApView({
   initialSubTab?: "balances" | "aging" | "reconciliation" | "notes";
 }) {
   const split = usePageSplitMode();
+  const { activeCompany } = useCompanyContext();
   const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
   const isOpsOnly = effectiveSection === "operations";
   const isTableOnly = effectiveSection === "table";

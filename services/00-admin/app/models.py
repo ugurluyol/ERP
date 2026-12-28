@@ -426,6 +426,7 @@ class AdminLegalEntity(Base):
     annual_tax_limit_azn: Mapped[float] = mapped_column(Numeric(16, 2), default=200000)
     tax_alert_threshold_pct: Mapped[int] = mapped_column(Integer, default=85)
     doc_prefix: Mapped[str] = mapped_column(String(24), default="UY")
+    doc_prefixes: Mapped[dict] = mapped_column(JSON, default=dict)
     # [{bank_name, currency, iban, swift, account_no}]
     bank_accounts: Mapped[list] = mapped_column(JSON, default=list)
     stamp_data_url: Mapped[str] = mapped_column(Text, default="")
