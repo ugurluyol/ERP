@@ -290,7 +290,7 @@ export function AccountManagementView({
       setEmpSectionOverrides({});
       await loadAll();
 
-      if (res.otp_required) {
+      if (res.otp_required || res.account?.status === "pending_otp" || !res.account?.email_verified) {
         setOtpError(null);
         setOtpCode("");
         setOtpTarget({
@@ -658,9 +658,18 @@ export function AccountManagementView({
       const res = await apiFetch<any>(`/api/v1/auth/accounts/${acc.id}/resend-otp`, {
         method: "POST",
       });
+      setOtpError(null);
+      setOtpCode("");
+      setOtpTarget({
+        id: acc.id,
+        full_name: acc.full_name || acc.email,
+        email: acc.email,
+        personal_email: acc.primary_email || acc.personal_email || acc.email,
+        position: acc.position,
+      });
       onNotify(
         res?.message ||
-          `Yeni 6 rəqəmli qeydiyyat OTP kodu ${acc.primary_email || acc.personal_email || acc.email} ünvanına göndərildi (köhnə OTP ləğv edildi).`
+          `Yeni 6 rəqəmli qeydiyyat OTP kodu ${acc.primary_email || acc.personal_email || acc.email} ünvanına göndərildi — kodu açılan pəncərədə daxil edin.`
       );
     } catch (e: any) {
       onNotify(`OTP xətası: ${e?.message}`);
@@ -730,6 +739,68 @@ export function AccountManagementView({
           </button>
         </div>
       )}
+
+      {/* PENDING OTP VERIFICATION BANNER — ALWAYS VISIBLE IN BOTH OPERATIONS & TABLE MODES */}
+      {!profileOnly && canManageEmployees && (() => {
+        const pendingOtpUsers = accounts.filter(
+          (a) => a.status === "pending_otp" || (a.status === "pending_password" && !a.email_verified)
+        );
+        if (pendingOtpUsers.length === 0) return null;
+        return (
+          <div className="p-4 rounded-[14px] bg-[#1E1E1E] text-white border-2 border-[#DDF32C] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[13px] font-bold text-[#DDF32C]">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>OTP Təsdiqi Gözləyən Hesablar ({pendingOtpUsers.length})</span>
+              </div>
+              <span className="text-[11px] text-[#CFCFD8]">
+                6 rəqəmli OTP kodunu daxil edib təsdiqlədikdən sonra şifrə təyin etmə linki göndərilir.
+              </span>
+            </div>
+            <div className="space-y-2">
+              {pendingOtpUsers.map((u) => (
+                <div
+                  key={u.id}
+                  className="p-3 rounded-[10px] bg-white/10 flex flex-wrap items-center justify-between gap-2.5 text-[12px]"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-white">{u.full_name}</div>
+                    <div className="text-[11px] text-[#CFCFD8] font-mono truncate">
+                      {u.email} · Şəxsi e-poçt: {u.primary_email || u.personal_email || u.email}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpError(null);
+                        setOtpCode("");
+                        setOtpTarget({
+                          id: u.id,
+                          full_name: u.full_name,
+                          email: u.email,
+                          personal_email: u.primary_email || u.personal_email || u.email,
+                          position: u.position,
+                        });
+                      }}
+                      className="uyol-btn-primary px-3.5 py-1.5 text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" /> OTP Kodunu Daxil Et &amp; Təsdiqlə
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleResendOtp(u)}
+                      className="px-3 py-1.5 rounded-[9px] bg-white/15 hover:bg-white/25 text-white text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Send className="w-3 h-3" /> Yenidən OTP Göndər
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Sub-Tabs */}
       {!isTableOnly && !profileOnly && (
@@ -993,7 +1064,7 @@ export function AccountManagementView({
                           </button>
                         ) : (
                           <>
-                            {acc.status === "pending_otp" && (
+                            {(acc.status === "pending_otp" || (acc.status === "pending_password" && !acc.email_verified)) && (
                               <>
                                 <button
                                   onClick={() => {

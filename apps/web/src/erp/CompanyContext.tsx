@@ -234,7 +234,7 @@ export function TopbarCompanySwitcher({
   }, [open]);
 
   const currentEntity = activeCompany || defaultCompany;
-  const displayName = currentEntity?.name || currentEntity?.short_name || fallbackCompanyName || "UYOL ERP";
+  const displayName = currentEntity?.name || fallbackCompanyName || "UYOL ERP";
   const canSwitch = companies.length > 1;
 
   if (!canSwitch) {
@@ -244,7 +244,7 @@ export function TopbarCompanySwitcher({
           className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#1E1E1E]/20"
           style={{ backgroundColor: currentEntity?.color || "#1E1E1E" }}
         />
-        <span className="font-bold text-[#1E1E1E] max-w-[190px] truncate">{displayName}</span>
+        <span className="font-bold text-[#1E1E1E] max-w-[280px] truncate">{displayName}</span>
       </div>
     );
   }
@@ -263,7 +263,7 @@ export function TopbarCompanySwitcher({
           className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#1E1E1E]/20"
           style={{ backgroundColor: currentEntity?.color || "#1E1E1E" }}
         />
-        <span className="font-bold text-[#1E1E1E] max-w-[190px] truncate">{displayName}</span>
+        <span className="font-bold text-[#1E1E1E] max-w-[280px] truncate">{displayName}</span>
         <ChevronDown className={`w-3.5 h-3.5 text-[#64748B] shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 

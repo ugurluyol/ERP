@@ -142,7 +142,7 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
     try {
       const payload = {
         name: name.trim(),
-        short_name: shortName.trim(),
+        short_name: name.trim(),
         code: code.trim().toUpperCase(),
         color,
         voen: voen.trim(),
@@ -529,13 +529,9 @@ export function LegalEntitiesManagerView({ onNotify }: { onNotify: (msg: string)
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold text-[#555555] mb-1">Tam Hüquqi Ad *</label>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="block text-[11px] font-bold text-[#555555] mb-1">Tam Hüquqi Ad (Topbarda görünəcək) *</label>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="məs: AzLogistika Trans MMC" required className="uyol-input w-full px-3 py-2 font-bold" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-[#555555] mb-1">Qısa Ad (Topbar üçün)</label>
-              <input value={shortName} onChange={(e) => setShortName(e.target.value)} placeholder="məs: AzLogistika" className="uyol-input w-full px-3 py-2" />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-[#555555] mb-1">Kod &amp; Sənəd Prefiksi</label>

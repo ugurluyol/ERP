@@ -607,10 +607,19 @@ class CentralAccountClient:
             data = res["data"]
             acc = data.get("account") or data
             cb = acc.get("createdBy") if isinstance(acc.get("createdBy"), dict) else {}
+            is_active_res = bool(acc.get("isActive", False))
+            is_verified_res = acc.get("isVerified")
+            email_verified_res = acc.get("emailVerified")
+            otp_required_res = (
+                (not is_active_res)
+                or (is_verified_res is False)
+                or (email_verified_res is False)
+                or bool(data.get("otpRequired") or data.get("otpSent") or data.get("requiresOtp") or acc.get("otpRequired"))
+            )
             return {
                 "synced": True,
                 "uid": str(acc.get("uid") or ""),
-                "otp_required": not bool(acc.get("isActive", False)),
+                "otp_required": otp_required_res,
                 "primary_email": str(acc.get("primaryEmail") or eff_primary),
                 "created_by_uid": str(acc.get("createdByUid") or cb.get("uid") or ""),
                 "created_by_email": str(acc.get("createdByEmail") or cb.get("email") or ""),
@@ -622,7 +631,12 @@ class CentralAccountClient:
             if existing and existing.get("uid"):
                 uid = str(existing["uid"])
                 await self.admin_assign_role(uid, central_role, tenant_id or "", actor_bearer_token=actor_bearer_token)
-                return {"synced": True, "uid": uid, "existing_linked": True, "otp_required": False}
+                ex_otp_req = (
+                    (existing.get("isActive") is False)
+                    or (existing.get("isVerified") is False)
+                    or (existing.get("emailVerified") is False)
+                )
+                return {"synced": True, "uid": uid, "existing_linked": True, "otp_required": ex_otp_req}
         return {"synced": False, "status_code": res.get("status_code"), "error": res.get("error")}
 
     async def admin_assign_role(
