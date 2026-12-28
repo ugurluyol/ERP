@@ -33,13 +33,13 @@ export interface UserCompanyMembershipItem {
   revoked_permissions: string[];
 }
 
-interface QuickModuleToggle {
+export interface QuickModuleToggle {
   id: string;
   label: string;
   keys: string[];
 }
 
-const QUICK_MODULE_TOGGLES: QuickModuleToggle[] = [
+export const QUICK_MODULE_TOGGLES: QuickModuleToggle[] = [
   {
     id: "payroll",
     label: "Maaşlar (Payroll)",

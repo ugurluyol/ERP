@@ -167,6 +167,7 @@ import {
   useCompanyContext,
 } from "@/erp/CompanyContext";
 import { LegalEntitiesManagerView } from "@/admin/LegalEntitiesManagerView";
+import { CompanyAccessPassesPage } from "@/admin/CompanyAccessPassesPage";
 import {
   UpdateFleetDriversView,
   UpdateFleetStatsOverview,
@@ -980,6 +981,9 @@ export default function UYolErpPlatformApp() {
           : []),
         ...(isPrivilegedOwner || hasPerm("admin.companies.manage")
           ? [{ id: "companies", label: "Şirkətlərim", icon: Building2 }]
+          : []),
+        ...(isPrivilegedOwner || hasPerm("admin.companies.user_scope") || hasPerm("admin.companies.manage") || canManageAccounts
+          ? [{ id: "company_access", label: "Şirkət Giriş Kartları", icon: IdCard }]
           : []),
         ...(canViewBalance ? [{ id: "balance", label: "Balans", icon: Wallet }] : []),
         ...(isPrivilegedOwner || hasPerm("admin.services.view")
@@ -2566,7 +2570,7 @@ export default function UYolErpPlatformApp() {
             <AccountManagementView
               key="user-profile-page"
               currentUser={currentUser}
-              onUserUpdated={loadAuth}
+              onUserUpdated={() => loadAuth(true)}
               onLogout={handleLogout}
               onNotify={notify}
               initialTab="profile"
@@ -2615,6 +2619,17 @@ export default function UYolErpPlatformApp() {
               )}
               {activeTab === "companies" && (
                 <LegalEntitiesManagerView onNotify={notify} />
+              )}
+              {activeTab === "company_access" && (
+                <CompanyAccessPassesPage
+                  currentUser={currentUser}
+                  onNotify={notify}
+                  onOpenCompanies={
+                    isPrivilegedOwner || hasPerm("admin.companies.manage")
+                      ? () => setActiveTab("companies")
+                      : undefined
+                  }
+                />
               )}
               {activeTab === "balance" && canViewBalance && (
                 <PageOperationsTablesSplit
