@@ -583,13 +583,33 @@ cmd_first_run() {
   ok "Initial deployment complete! Run './scripts/deploy.sh status' to inspect."
 }
 
-cmd_deploy() {
-  local raw_target="${1:-}"
-  local requested_tag="${2:-}"
-  [[ -n "$raw_target" ]] || die "Usage: ./scripts/deploy.sh deploy <service|all> [image-tag]"
+is_known_service() {
+  case "$1" in
+    all|caddy|00-admin|admin|admin-service|01-logistics|logistics|logistics-service|02-tasks|tasks|tasks-service|03-finance|finance|finance-service|04-hr|hr|hr-service|05-crm|crm|crm-service|06-legal|legal|legal-service|07-analytics|analytics|analytics-service|08-email|email|email-service|10-webpage|webpage|webpage-service|12-documents|documents|documents-service|13-telegram|telegram|telegram-service|14-tracking|tracking|tracking-service|15-studio|studio|studio-service|16-update|update|update-service|web|frontend)
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
 
-  local target
-  target="$(normalize_service "$raw_target")"
+cmd_deploy() {
+  [[ $# -ge 1 && -n "${1:-}" ]] || die "Usage: ./scripts/deploy.sh deploy <service1 [service2 ...]|all> [image-tag]"
+
+  local requested_tag=""
+  local raw_targets=()
+  if [[ $# -eq 2 ]] && is_known_service "$1" && ! is_known_service "$2"; then
+    raw_targets=("$1")
+    requested_tag="$2"
+  else
+    raw_targets=("$@")
+  fi
+
+  local targets=()
+  local rt norm
+  for rt in "${raw_targets[@]}"; do
+    norm="$(normalize_service "$rt")"
+    targets+=("$norm")
+  done
 
   load_env_file
   ensure_state_files
@@ -598,18 +618,20 @@ cmd_deploy() {
   fetch_git_refs
   ghcr_login_if_needed
 
-  # One pre-deploy pg_dump for all 8 databases before recreating any service in this session
+  # One pre-deploy pg_dump for all databases before recreating any service in this session
   run_pre_deploy_backup
 
-  if [[ "$target" == "all" ]]; then
-    local svc
-    for svc in "${APP_SERVICES[@]}"; do
-      deploy_single_service "$svc" "$requested_tag" "deploy"
-    done
-    deploy_single_service "caddy" "" "deploy"
-  else
-    deploy_single_service "$target" "$requested_tag" "deploy"
-  fi
+  local target svc
+  for target in "${targets[@]}"; do
+    if [[ "$target" == "all" ]]; then
+      for svc in "${APP_SERVICES[@]}"; do
+        deploy_single_service "$svc" "$requested_tag" "deploy"
+      done
+      deploy_single_service "caddy" "" "deploy"
+    else
+      deploy_single_service "$target" "$requested_tag" "deploy"
+    fi
+  done
 
   ok "Deploy finished cleanly."
 }
@@ -710,7 +732,7 @@ main() {
   local cmd="${positional[0]}"
   case "$cmd" in
     first-run) cmd_first_run "${positional[1]:-}" ;;
-    deploy)    cmd_deploy "${positional[1]:-}" "${positional[2]:-}" ;;
+    deploy)    cmd_deploy "${positional[@]:1}" ;;
     rollback)  cmd_rollback "${positional[1]:-}" ;;
     status)    cmd_status ;;
     logs)      cmd_logs "${positional[1]:-}" "${positional[2]:-100}" ;;
