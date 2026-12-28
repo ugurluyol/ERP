@@ -35,6 +35,65 @@ export interface TransportLeg {
   note?: string;
 }
 
+export interface CustomTripStage {
+  id: string;
+  name: string;
+  short: string;
+  /** Position in the 1-row track: after prep (0..3), inside a specific leg (`leg:<legId>`), or before payment (`before_pay`) */
+  anchor: "after_prep" | "before_pay" | string;
+  color: string;
+  done: boolean;
+  date?: string;
+  time?: string;
+  place?: string;
+  note?: string;
+}
+
+export const STAGE_CHECKLIST_DOCS: Record<number, Array<{ key: string; label: string; required?: boolean }>> = {
+  0: [
+    { key: "req", label: "Müştəri sorğusu / Tələbnamə", required: true },
+    { key: "zay", label: "Sifariş forması (Zayavka)" },
+  ],
+  1: [
+    { key: "veh_ok", label: "Dartıcı / Qoşqu / Sürücü pasportları", required: true },
+    { key: "carr_ok", label: "Daşıyıcı təsdiqi (kənar maşın üçün)" },
+  ],
+  2: [
+    { key: "price", label: "Qiymət və ödəniş şərtləri razılaşması", required: true },
+  ],
+  3: [
+    { key: "muq", label: "Daşıma Müqaviləsi", required: true },
+    { key: "sif", label: "İmzalı Sifariş Forması", required: true },
+    { key: "cmr1", label: "CMR / Konosament / Dəmiryolu qaiməsi", required: true },
+    { key: "cinv", label: "Kommersiya İnvoice & Packing List", required: true },
+    { key: "tir", label: "TIR Carnet / DOZVOL icazələri" },
+  ],
+  7: [
+    { key: "cmr2", label: "Möhürlü / İmzalı CMR (POD)", required: true },
+    { key: "inv", label: "Yekun Müştəri İnvoice-u", required: true },
+    { key: "akt", label: "Təhvil-Qəbul Aktı" },
+  ],
+  8: [
+    { key: "bank", label: "Ödəniş qəbzi / Bank çıxarışı", required: true },
+  ],
+};
+
+export function getTripCustomStages(trip: any): CustomTripStage[] {
+  if (!Array.isArray(trip?.customStages)) return [];
+  return trip.customStages.map((s: any, idx: number) => ({
+    id: String(s.id || `cst-${idx + 1}`),
+    name: String(s.name || "Əlavə etap"),
+    short: String(s.short || s.name || "Etap").slice(0, 14),
+    anchor: String(s.anchor || "before_pay"),
+    color: typeof s.color === "string" && /^#[0-9A-Fa-f]{6}$/.test(s.color) ? s.color : "#0D9488",
+    done: Boolean(s.done),
+    date: s.date || "",
+    time: s.time || "",
+    place: s.place || "",
+    note: s.note || "",
+  }));
+}
+
 export const LEG_COLOR_PALETTE: Array<{ hex: string; name: string }> = [
   { hex: "#DDF32C", name: "UYOL Lime" },
   { hex: "#0284C7", name: "Göy" },
