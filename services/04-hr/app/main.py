@@ -19,6 +19,7 @@ from app.routers.employees import router as employees_router
 from app.routers.operations import router as operations_router
 from app.routers.payroll_extended import router as payroll_extended_router
 from app.seed import seed_hr_data
+from uyol_sdk.company_context import ensure_columns_exist
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import attach_service_license_guard
 
@@ -40,6 +41,15 @@ HR_ENTITY_TABLES = {
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await ensure_columns_exist(
+        engine,
+        {
+            "hr_employees": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "hr_payroll_records": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "hr_stored_documents": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "hr_contracts": [("company_id", "VARCHAR(64) DEFAULT ''")],
+        },
+    )
     await init_dynamic_columns_schema(engine)
     async with AsyncSessionLocal() as db:
         await seed_hr_data(db)

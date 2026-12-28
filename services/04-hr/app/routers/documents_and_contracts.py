@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -19,6 +19,7 @@ from app.config import SERVICE_DIR, config
 from app.database import get_db
 from app.decimal_utils import ZERO, money_str, q_money
 from app.models import HrContract, HrDriverProfile, HrEmployee, HrStoredDocument
+from uyol_sdk.company_context import get_requested_company_id
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
 
 router = APIRouter(prefix="/api/v1/hr", tags=["HR: Sənəd Arxivi (Fayllar) & Müqavilələr"])
@@ -123,6 +124,7 @@ def _serialize_doc(d: HrStoredDocument) -> dict[str, Any]:
     )
     return {
         "id": d.id,
+        "company_id": getattr(d, "company_id", "") or "",
         "employee_id": d.employee_id,
         "employee_name": d.employee_name,
         "vehicle_plate": d.vehicle_plate,
@@ -156,6 +158,7 @@ def _serialize_contract(c: HrContract) -> dict[str, Any]:
     )
     return {
         "id": c.id,
+        "company_id": getattr(c, "company_id", "") or "",
         "contract_number": c.contract_number,
         "employee_id": c.employee_id,
         "employee_name": c.employee_name,
@@ -194,12 +197,16 @@ async def get_documents_meta():
 
 @router.get("/documents")
 async def list_hr_documents(
+    request: Request,
     employee_id: Optional[str] = None,
     doc_category: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(HrStoredDocument).where(HrStoredDocument.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(HrStoredDocument.company_id == req_cid)
     if employee_id:
         stmt = stmt.where(HrStoredDocument.employee_id == employee_id)
     if doc_category:
@@ -216,6 +223,7 @@ async def list_hr_documents(
 
 @router.post("/documents")
 async def upload_hr_document(
+    request: Request,
     employee_id: str = Form(...),
     doc_category: str = Form("driver_license"),
     title: str = Form(...),
@@ -277,6 +285,7 @@ async def upload_hr_document(
 
     doc = HrStoredDocument(
         tenant_id=tid,
+        company_id=(getattr(emp, "company_id", "") or get_requested_company_id(request) or "").strip(),
         employee_id=emp.id,
         employee_name=f"{emp.first_name} {emp.last_name}",
         vehicle_plate=vehicle_plate,
@@ -402,13 +411,17 @@ async def export_hr_contracts(db: AsyncSession = Depends(get_db)):
 
 @router.get("/contracts")
 async def list_hr_contracts(
+    request: Request,
     employee_id: Optional[str] = None,
     contract_type: Optional[str] = None,
     status: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(HrContract).where(HrContract.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(HrContract.company_id == req_cid)
     if employee_id:
         stmt = stmt.where(HrContract.employee_id == employee_id)
     if contract_type:
@@ -428,7 +441,7 @@ async def list_hr_contracts(
 
 
 @router.post("/contracts")
-async def create_hr_contract(body: ContractCreate, db: AsyncSession = Depends(get_db)):
+async def create_hr_contract(body: ContractCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
     emp = (
         await db.execute(select(HrEmployee).where(HrEmployee.id == body.employee_id, HrEmployee.tenant_id == tid))
@@ -460,6 +473,7 @@ async def create_hr_contract(body: ContractCreate, db: AsyncSession = Depends(ge
 
     c = HrContract(
         tenant_id=tid,
+        company_id=(getattr(emp, "company_id", "") or get_requested_company_id(request) or "").strip(),
         contract_number=c_no,
         employee_id=emp.id,
         employee_name=f"{emp.first_name} {emp.last_name}",

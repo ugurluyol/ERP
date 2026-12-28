@@ -27,6 +27,7 @@ class HrEmployee(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     employee_code: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
 
     first_name: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -156,6 +157,7 @@ class HrPayrollRecord(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     employee_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("hr_employees.id", ondelete="CASCADE"), index=True, nullable=False
     )
@@ -258,6 +260,7 @@ class HrStoredDocument(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     employee_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("hr_employees.id", ondelete="CASCADE"), index=True, nullable=False
     )
@@ -286,6 +289,7 @@ class HrContract(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     contract_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     employee_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("hr_employees.id", ondelete="CASCADE"), index=True, nullable=False

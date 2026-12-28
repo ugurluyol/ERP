@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -24,6 +24,7 @@ from app.esign_adapter import (
     render_template_body,
 )
 from app.models import LegalDocument, LegalDocumentTemplate
+from uyol_sdk.company_context import get_requested_company_id
 
 router = APIRouter(prefix="/api/v1/legal", tags=["Hüquq: Sənəd Arxivi, Şablon Yaradıcı & E-İmza Hazırlığı"])
 
@@ -97,6 +98,7 @@ def _serialize_template(t: LegalDocumentTemplate) -> dict[str, Any]:
 def _serialize_doc(d: LegalDocument) -> dict[str, Any]:
     return {
         "id": d.id,
+        "company_id": getattr(d, "company_id", "") or "",
         "doc_number": d.doc_number,
         "title": d.title,
         "category": d.category,
@@ -205,12 +207,16 @@ async def delete_template(template_id: str, db: AsyncSession = Depends(get_db)):
 
 @router.get("/documents")
 async def list_legal_documents(
+    request: Request,
     category: Optional[str] = None,
     shipment_code: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(LegalDocument).where(LegalDocument.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(LegalDocument.company_id == req_cid)
     if category:
         stmt = stmt.where(LegalDocument.category == category)
     if shipment_code:
@@ -220,8 +226,13 @@ async def list_legal_documents(
 
 
 @router.post("/documents/generate-from-template")
-async def generate_document_from_template(body: GenerateFromTemplateRequest, db: AsyncSession = Depends(get_db)):
+async def generate_document_from_template(
+    body: GenerateFromTemplateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     tpl = (await db.execute(select(LegalDocumentTemplate).where(LegalDocumentTemplate.id == body.template_id))).scalar_one_or_none()
     if not tpl:
         raise HTTPException(status_code=404, detail="Şablon tapılmadı.")
@@ -235,6 +246,7 @@ async def generate_document_from_template(body: GenerateFromTemplateRequest, db:
 
     doc = LegalDocument(
         tenant_id=tid,
+        company_id=resolved_cid,
         doc_number=doc_no,
         title=body.title.strip(),
         category=tpl.category if tpl.category in {c["key"] for c in DOC_CATEGORIES} else "other",
@@ -261,6 +273,7 @@ async def generate_document_from_template(body: GenerateFromTemplateRequest, db:
 
 @router.post("/documents/upload")
 async def upload_legal_document(
+    request: Request,
     title: str = Form(...),
     category: str = Form("cmr"),
     shipment_code: str = Form(""),
@@ -271,6 +284,7 @@ async def upload_legal_document(
     db: AsyncSession = Depends(get_db),
 ):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Fayl boşdur.")
@@ -281,6 +295,7 @@ async def upload_legal_document(
 
     doc = LegalDocument(
         tenant_id=tid,
+        company_id=resolved_cid,
         doc_number=doc_no,
         title=title.strip(),
         category=category,

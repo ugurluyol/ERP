@@ -3,7 +3,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   Award,
+  Building2,
   CheckCircle2,
   Download,
   Edit3,
@@ -38,6 +40,7 @@ import {
 import { HrDocumentVaultPanel } from "./HrDocumentsAndContractsViews";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
 import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
+import { useCompanyContext } from "@/erp/CompanyContext";
 
 function fmtAzn(v: string | number | undefined) {
   return `${Number(v ?? 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
@@ -192,6 +195,7 @@ export function HrEmployeesView({
   sectionMode?: "operations" | "table";
 }) {
   const split = usePageSplitMode();
+  const { companies, activeCompany, defaultCompany, getCompanyById } = useCompanyContext();
   const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
   const isOpsOnly = effectiveSection === "operations";
   const isTableOnly = effectiveSection === "table";
@@ -201,6 +205,10 @@ export function HrEmployeesView({
   const [meta, setMeta] = useState<{ departments: string[]; system_roles: any[] }>({ departments: [], system_roles: [] });
   const [deptFilter, setDeptFilter] = useState("");
   const [showModal, setShowModal] = useState(false);
+  const [transferEmp, setTransferEmp] = useState<any | null>(null);
+  const [transferTargetId, setTransferTargetId] = useState("");
+  const [transferReason, setTransferReason] = useState("");
+  const [transferBusy, setTransferBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   // Add Employee form (supports both office staff & TIR drivers + ERP System Account!)
@@ -213,6 +221,7 @@ export function HrEmployeesView({
   const [birthDate, setBirthDate] = useState("");
   const [department, setDepartment] = useState("Əməliyyat / Dispetçer");
   const [position, setPosition] = useState("");
+  const [employerCompanyId, setEmployerCompanyId] = useState("");
   const [contractType, setContractType] = useState("indefinite");
   const [baseSalary, setBaseSalary] = useState("1500");
   const [hasSystemAccount, setHasSystemAccount] = useState(true);
@@ -270,6 +279,7 @@ export function HrEmployeesView({
           email,
           department,
           position,
+          company_id: employerCompanyId || activeCompany?.id || defaultCompany?.id || "",
           contract_type: contractType,
           base_salary_azn: baseSalary,
           has_system_account: hasSystemAccount,
@@ -332,6 +342,34 @@ export function HrEmployeesView({
       await load();
     } catch (e: any) {
       onNotify(`Xəta: ${e.message}`);
+    }
+  };
+
+  const handleTransferCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferEmp || !transferTargetId) return;
+    const targetEnt = companies.find((c) => c.id === transferTargetId);
+    setTransferBusy(true);
+    try {
+      const res = await apiFetch<any>(`/api/v1/hr/employees/${transferEmp.id}/transfer-company`, {
+        method: "POST",
+        body: JSON.stringify({
+          target_company_id: transferTargetId,
+          target_company_name: targetEnt?.name || "",
+          reason: transferReason.trim(),
+          update_active_contracts: true,
+        }),
+      });
+      setTransferEmp(null);
+      setTransferReason("");
+      await load();
+      onNotify(
+        `${transferEmp.full_name} rəsmi olaraq «${targetEnt?.short_name || targetEnt?.name || "yeni şirkət"}» şirkətinə köçürüldü (${res.contracts_updated || 0} aktiv müqavilə yeniləndi) ✓`
+      );
+    } catch (err: any) {
+      onNotify(`Köçürmə xətası: ${err?.message || "Naməlum xəta"}`);
+    } finally {
+      setTransferBusy(false);
     }
   };
 
@@ -427,6 +465,7 @@ export function HrEmployeesView({
           <thead className="bg-[#1E1E1E] text-[#F2F2F2] text-[11px]">
             <tr>
               <th className="px-3.5 py-3">Əməkdaş / FİN</th>
+              <th className="px-3.5 py-3">Rəsmi Şirkət</th>
               <th className="px-3.5 py-3">Şöbə &amp; Vəzifə</th>
               <th className="px-3.5 py-3">Əlaqə</th>
               <th className="px-3.5 py-3 text-right">Əsas Maaş</th>
@@ -445,6 +484,42 @@ export function HrEmployeesView({
                     {e.is_driver && <span className="px-1.5 py-0.5 rounded bg-[#DDF32C] text-[#1E1E1E] text-[9.5px] font-bold">TIR</span>}
                   </div>
                   <div className="text-[10.5px] font-mono text-[#3A3A3A]">{e.employee_code} · FİN: {e.fin_code || "—"}</div>
+                </td>
+                <td className="px-3.5 py-3">
+                  {(() => {
+                    const ent = getCompanyById(e.company_id);
+                    if (!ent) return <span className="text-[11px] text-[#777777]">—</span>;
+                    return (
+                      <div className="flex flex-col items-start gap-1">
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold border"
+                          style={{
+                            borderColor: `${ent.color}66`,
+                            backgroundColor: `${ent.color}18`,
+                            color: "#1E1E1E",
+                          }}
+                          title={ent.name}
+                        >
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: ent.color }} />
+                          <span>{ent.short_name || ent.code}</span>
+                        </span>
+                        {companies.length > 1 && e.status !== "terminated" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTransferEmp(e);
+                              const alt = companies.find((c) => c.id !== (e.company_id || defaultCompany?.id));
+                              setTransferTargetId(alt?.id || companies[0]?.id || "");
+                              setTransferReason("");
+                            }}
+                            className="text-[10px] font-semibold text-[#1E1E1E] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <ArrowRightLeft className="w-2.5 h-2.5" /> Şirkətini Dəyiş
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </td>
                 <td className="px-3.5 py-3">
                   <div className="font-medium">{e.position}</div>
@@ -529,6 +604,25 @@ export function HrEmployeesView({
                 <input type="number" step="0.01" value={baseSalary} onChange={(e) => setBaseSalary(e.target.value)} placeholder="Əsas aylıq maaş (AZN)" className="uyol-input px-3 py-2" required />
               </div>
 
+              {companies.length > 0 && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#1E1E1E] mb-1">
+                    Rəsmi İşəgötürən Şirkət (Hüquqi Şəxs / MMC)
+                  </label>
+                  <select
+                    value={employerCompanyId || activeCompany?.id || defaultCompany?.id || ""}
+                    onChange={(e) => setEmployerCompanyId(e.target.value)}
+                    className="uyol-input w-full px-3 py-2 bg-white"
+                  >
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.code}){c.voen ? ` · VÖEN: ${c.voen}` : ""}{c.is_default ? " ★" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* System Account Section */}
               <div className="p-3.5 rounded-[10px] bg-[#F2F2F7] space-y-2.5">
                 <label className="flex items-center gap-2 font-semibold text-[#1E1E1E] cursor-pointer">
@@ -604,6 +698,64 @@ export function HrEmployeesView({
               <button type="submit" className="uyol-btn-primary w-full py-2.5 text-[13px] cursor-pointer">
                 Əməkdaşı Sistemə Əlavə Edin
               </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 1-Click Legal Employer Company Transfer Modal */}
+      {transferEmp && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleTransferCompany} className="bg-[#FCFCFC] rounded-[14px] border border-[#E6E6E6] w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 bg-[#1E1E1E] text-[#F2F2F2] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ArrowRightLeft className="w-4 h-4 text-[#DDF32C]" />
+                <h4 className="text-[14px] font-semibold">Rəsmi İşəgötürən Şirkəti Dəyiş</h4>
+              </div>
+              <button type="button" onClick={() => setTransferEmp(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-3 text-[12px]">
+              <div className="p-3 rounded-[10px] bg-[#F2F2F7]">
+                <div className="font-bold text-[#1E1E1E]">{transferEmp.full_name}</div>
+                <div className="text-[11px] text-[#555555]">
+                  {transferEmp.position} · Hazırkı şirkət: <b>{getCompanyById(transferEmp.company_id)?.name || "Əsas şirkət"}</b>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#1E1E1E] mb-1">Yeni Rəsmi Şirkət (MMC) *</label>
+                <select
+                  value={transferTargetId}
+                  onChange={(e) => setTransferTargetId(e.target.value)}
+                  className="uyol-input w-full px-3 py-2 bg-white"
+                  required
+                >
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.code}){c.voen ? ` · VÖEN: ${c.voen}` : ""}{c.status === "frozen" ? " [Dondurulub]" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#1E1E1E] mb-1">Köçürmə səbəbi (Audit loquna düşür)</label>
+                <input
+                  value={transferReason}
+                  onChange={(e) => setTransferReason(e.target.value)}
+                  placeholder="məs: Hüquqi köçürmə / yeni əmək müqaviləsi"
+                  className="uyol-input w-full px-3 py-2"
+                />
+              </div>
+              <p className="text-[11px] text-[#555555]">
+                Qeyd: Əməkdaşın komandadakı sistem girişi və tarixçəsi qorunur; yalnız rəsmi işəgötürən MMC etiketi və aktiv HR müqavilələri yeni şirkətə köçürülür.
+              </p>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setTransferEmp(null)} className="uyol-btn-secondary px-3.5 py-2 cursor-pointer">
+                  Ləğv et
+                </button>
+                <button type="submit" disabled={transferBusy} className="uyol-btn-primary px-4 py-2 font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                  <Building2 className="w-3.5 h-3.5" /> {transferBusy ? "Köçürülür..." : "1 Kliklə Köçür"}
+                </button>
+              </div>
             </div>
           </form>
         </div>

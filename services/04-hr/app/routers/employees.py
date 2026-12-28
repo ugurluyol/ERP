@@ -6,7 +6,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,8 +15,9 @@ from app.audit import record_hr_audit, sync_employee_account_to_tasks
 from app.config import config
 from app.database import get_db
 from app.decimal_utils import money_str, q_money
-from app.models import HrDriverProfile, HrEmployee
+from app.models import HrContract, HrDriverProfile, HrEmployee
 from app.payroll_engine import evaluate_driver_compliance
+from uyol_sdk.company_context import get_requested_company_id
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
 
 router = APIRouter(prefix="/api/v1/hr", tags=["HR: Əməkdaşlar, Sistem Hesabları & Sürücü Kadrları"])
@@ -87,6 +88,7 @@ class EmployeeCreate(BaseModel):
     username: str = ""
     system_role: str = "dispatcher"
     sync_to_tasks: bool = True
+    company_id: str = ""
     notes: str = ""
     driver_profile: Optional[DriverProfileInput] = None
 
@@ -94,6 +96,7 @@ class EmployeeCreate(BaseModel):
 class EmployeePatch(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
+    company_id: Optional[str] = None
     birth_date: Optional[date] = None
     phone: Optional[str] = None
     email: Optional[str] = None
@@ -182,6 +185,7 @@ def _serialize_employee(e: HrEmployee, drv: HrDriverProfile | None = None) -> di
     bmeta = _birthday_metrics(e.birth_date)
     out: dict[str, Any] = {
         "id": e.id,
+        "company_id": getattr(e, "company_id", "") or "",
         "employee_code": e.employee_code,
         "first_name": e.first_name,
         "last_name": e.last_name,
@@ -290,13 +294,17 @@ async def export_employees(db: AsyncSession = Depends(get_db)):
 
 @router.get("/employees")
 async def list_employees(
+    request: Request,
     department: Optional[str] = None,
     status: Optional[str] = None,
     drivers_only: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(HrEmployee).where(HrEmployee.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(HrEmployee.company_id == req_cid)
     if department:
         stmt = stmt.where(HrEmployee.department == department)
     if status:
@@ -313,8 +321,9 @@ async def list_employees(
 
 
 @router.post("/employees")
-async def create_employee(body: EmployeeCreate, db: AsyncSession = Depends(get_db)):
+async def create_employee(body: EmployeeCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    resolved_cid = (body.company_id or get_requested_company_id(request) or "").strip()
     code = f"EMP-{str(uuid4().int)[:5]}"
     full_name = f"{body.first_name.strip()} {body.last_name.strip()}"
     username = body.username.strip() or (
@@ -333,6 +342,7 @@ async def create_employee(body: EmployeeCreate, db: AsyncSession = Depends(get_d
 
     emp = HrEmployee(
         tenant_id=tid,
+        company_id=resolved_cid,
         employee_code=code,
         first_name=body.first_name.strip(),
         last_name=body.last_name.strip(),
@@ -444,20 +454,85 @@ async def terminate_or_delete_employee(employee_id: str, hard: bool = False, db:
     return {"ok": True, "hard_deleted": hard, "employee_code": emp.employee_code}
 
 
+class EmployeeCompanyTransferRequest(BaseModel):
+    target_company_id: str = Field(..., max_length=64)
+    target_company_name: str = Field(default="", max_length=180)
+    reason: str = Field(default="", max_length=300)
+    update_active_contracts: bool = True
+
+
+@router.post("/employees/{employee_id}/transfer-company")
+async def transfer_employee_company(
+    employee_id: str,
+    body: EmployeeCompanyTransferRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """1-click official legal employer transfer (e.g. A MMC -> B MMC) within the same Holding team."""
+    tid = config.default_tenant_id
+    emp = (
+        await db.execute(select(HrEmployee).where(HrEmployee.id == employee_id, HrEmployee.tenant_id == tid))
+    ).scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Əməkdaş tapılmadı.")
+    prev_cid = getattr(emp, "company_id", "") or ""
+    new_cid = body.target_company_id.strip()
+    emp.company_id = new_cid
+
+    contracts_updated = 0
+    if body.update_active_contracts:
+        active_contracts = (
+            await db.execute(
+                select(HrContract).where(
+                    HrContract.tenant_id == tid,
+                    HrContract.employee_id == emp.id,
+                    HrContract.status == "active",
+                )
+            )
+        ).scalars().all()
+        for c in active_contracts:
+            c.company_id = new_cid
+            contracts_updated += 1
+
+    target_label = body.target_company_name.strip() or (new_cid or "Holdinq (Ümumi)")
+    full_name = f"{emp.first_name} {emp.last_name}".strip()
+    await record_hr_audit(
+        db,
+        action="TRANSFER_COMPANY",
+        entity_type="Şirkət Dəyişimi",
+        entity_ref=emp.employee_code,
+        summary=(
+            f"{full_name} rəsmi işəgötürən şirkəti dəyişdirildi → «{target_label}»"
+            f"{f' (Səbəb: {body.reason.strip()})' if body.reason.strip() else ''}"
+            f" · {contracts_updated} aktiv müqavilə yeniləndi"
+        ),
+        http_method="POST",
+        path=f"/api/v1/hr/employees/{employee_id}/transfer-company",
+    )
+    await db.commit()
+    drv = (await db.execute(select(HrDriverProfile).where(HrDriverProfile.employee_id == emp.id))).scalar_one_or_none()
+    return {
+        "ok": True,
+        "previous_company_id": prev_cid,
+        "target_company_id": new_cid,
+        "contracts_updated": contracts_updated,
+        "employee": _serialize_employee(emp, drv),
+    }
+
+
 # ---------- Drivers Compliance & Live Feed for 01-logistics ----------
 
 @router.get("/drivers")
-async def list_hr_drivers(db: AsyncSession = Depends(get_db)):
+async def list_hr_drivers(request: Request, db: AsyncSession = Depends(get_db)):
     """
     Central Driver Master & Compliance Matrix (CE License, ADR, Tachograph, Medical, Passport, Visa).
     Also consumed via HTTP by Servis 1 (01-logistics) Vehicles dropdown when hr_service_enabled=True!
     """
     tid = config.default_tenant_id
-    emps = (
-        await db.execute(
-            select(HrEmployee).where(HrEmployee.tenant_id == tid, HrEmployee.is_driver == True, HrEmployee.status != "terminated")  # noqa: E712
-        )
-    ).scalars().all()
+    req_cid = get_requested_company_id(request)
+    emp_stmt = select(HrEmployee).where(HrEmployee.tenant_id == tid, HrEmployee.is_driver == True, HrEmployee.status != "terminated")  # noqa: E712
+    if req_cid:
+        emp_stmt = emp_stmt.where(HrEmployee.company_id == req_cid)
+    emps = (await db.execute(emp_stmt)).scalars().all()
     drvs = (await db.execute(select(HrDriverProfile).where(HrDriverProfile.tenant_id == tid))).scalars().all()
     drv_map = {d.employee_id: d for d in drvs}
 

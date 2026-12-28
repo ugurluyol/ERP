@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,7 @@ from app.models import (
     LegalDocumentTemplate,
     LegalPermitLicense,
 )
+from uyol_sdk.company_context import get_requested_company_id
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
 
 router = APIRouter(prefix="/api/v1/legal", tags=["Hüquq: Gömrük, Kommersiya Müqavilələri, İddialar & DOZVOL İcazələri"])
@@ -125,15 +126,28 @@ def _calc_customs_taxes(val_azn: Decimal, duty_pct: Decimal, fee_azn: Decimal, r
 # ---------- 1. Dashboard & Admin Statistics ----------
 
 @router.get("/dashboard")
-async def get_legal_dashboard(db: AsyncSession = Depends(get_db)):
+async def get_legal_dashboard(request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     today = date.today()
-    decls = (await db.execute(select(CustomsDeclaration).where(CustomsDeclaration.tenant_id == tid))).scalars().all()
-    docs = (await db.execute(select(LegalDocument).where(LegalDocument.tenant_id == tid))).scalars().all()
+    decl_q = select(CustomsDeclaration).where(CustomsDeclaration.tenant_id == tid)
+    doc_q = select(LegalDocument).where(LegalDocument.tenant_id == tid)
+    con_q = select(CommercialContract).where(CommercialContract.tenant_id == tid)
+    clm_q = select(LegalClaimCase).where(LegalClaimCase.tenant_id == tid)
+    prm_q = select(LegalPermitLicense).where(LegalPermitLicense.tenant_id == tid)
+    if req_cid:
+        decl_q = decl_q.where(CustomsDeclaration.company_id == req_cid)
+        doc_q = doc_q.where(LegalDocument.company_id == req_cid)
+        con_q = con_q.where(CommercialContract.company_id == req_cid)
+        clm_q = clm_q.where(LegalClaimCase.company_id == req_cid)
+        prm_q = prm_q.where(LegalPermitLicense.company_id == req_cid)
+
+    decls = (await db.execute(decl_q)).scalars().all()
+    docs = (await db.execute(doc_q)).scalars().all()
     tpls = (await db.execute(select(LegalDocumentTemplate).where(LegalDocumentTemplate.tenant_id == tid))).scalars().all()
-    contracts = (await db.execute(select(CommercialContract).where(CommercialContract.tenant_id == tid))).scalars().all()
-    claims = (await db.execute(select(LegalClaimCase).where(LegalClaimCase.tenant_id == tid))).scalars().all()
-    permits = (await db.execute(select(LegalPermitLicense).where(LegalPermitLicense.tenant_id == tid))).scalars().all()
+    contracts = (await db.execute(con_q)).scalars().all()
+    claims = (await db.execute(clm_q)).scalars().all()
+    permits = (await db.execute(prm_q)).scalars().all()
 
     open_claims = [c for c in claims if c.stage != "closed"]
     open_claims_azn = q_money(sum((c.claim_amount_azn for c in open_claims), ZERO))
@@ -175,8 +189,8 @@ async def get_legal_dashboard(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/statistics")
-async def get_legal_stats_for_admin(db: AsyncSession = Depends(get_db)):
-    dash = await get_legal_dashboard(db)
+async def get_legal_stats_for_admin(request: Request, db: AsyncSession = Depends(get_db)):
+    dash = await get_legal_dashboard(request, db)
     return {"service": "06-legal", "kpis": dash["kpis"]}
 
 
@@ -215,9 +229,12 @@ async def export_customs(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/customs")
-async def list_customs(regime: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+async def list_customs(request: Request, regime: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(CustomsDeclaration).where(CustomsDeclaration.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(CustomsDeclaration.company_id == req_cid)
     if regime:
         stmt = stmt.where(CustomsDeclaration.regime == regime)
     rows = (await db.execute(stmt.order_by(desc(CustomsDeclaration.submitted_date), desc(CustomsDeclaration.created_at)))).scalars().all()
@@ -226,6 +243,7 @@ async def list_customs(regime: Optional[str] = None, db: AsyncSession = Depends(
         "declarations": [
             {
                 "id": r.id,
+                "company_id": getattr(r, "company_id", "") or "",
                 "declaration_number": r.declaration_number,
                 "regime": r.regime,
                 "shipment_code": r.shipment_code,
@@ -255,8 +273,9 @@ async def list_customs(regime: Optional[str] = None, db: AsyncSession = Depends(
 
 
 @router.post("/customs")
-async def create_customs_declaration(body: CustomsCreate, db: AsyncSession = Depends(get_db)):
+async def create_customs_declaration(body: CustomsCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     val_o = q_money(body.customs_value_orig)
     val_azn = to_azn(val_o, body.currency)
     duty, vat, total = _calc_customs_taxes(val_azn, body.duty_rate_pct, body.customs_fee_azn, body.regime)
@@ -264,6 +283,7 @@ async def create_customs_declaration(body: CustomsCreate, db: AsyncSession = Dep
 
     d = CustomsDeclaration(
         tenant_id=tid,
+        company_id=resolved_cid,
         declaration_number=decl_no,
         regime=body.regime,
         shipment_code=body.shipment_code.strip(),
@@ -313,15 +333,20 @@ async def patch_customs_status(decl_id: str, body: CustomsStatusPatch, db: Async
 # ---------- 3. Commercial Contracts ----------
 
 @router.get("/contracts")
-async def list_commercial_contracts(db: AsyncSession = Depends(get_db)):
+async def list_commercial_contracts(request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     today = date.today()
-    rows = (await db.execute(select(CommercialContract).where(CommercialContract.tenant_id == tid).order_by(desc(CommercialContract.start_date)))).scalars().all()
+    stmt = select(CommercialContract).where(CommercialContract.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(CommercialContract.company_id == req_cid)
+    rows = (await db.execute(stmt.order_by(desc(CommercialContract.start_date)))).scalars().all()
     return {
         "total": len(rows),
         "contracts": [
             {
                 "id": c.id,
+                "company_id": getattr(c, "company_id", "") or "",
                 "contract_number": c.contract_number,
                 "contract_type": c.contract_type,
                 "counterparty_name": c.counterparty_name,
@@ -343,11 +368,13 @@ async def list_commercial_contracts(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/contracts")
-async def create_commercial_contract(body: CommercialContractCreate, db: AsyncSession = Depends(get_db)):
+async def create_commercial_contract(body: CommercialContractCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     c_no = f"LG-{body.contract_type[:3].upper()}-{date.today().strftime('%y%m')}-{str(uuid4().int)[:4]}"
     c = CommercialContract(
         tenant_id=tid,
+        company_id=resolved_cid,
         contract_number=c_no,
         contract_type=body.contract_type,
         counterparty_name=body.counterparty_name.strip(),
@@ -422,14 +449,19 @@ async def delete_commercial_contract(contract_id: str, db: AsyncSession = Depend
 # ---------- 4. Claims & Legal Disputes ----------
 
 @router.get("/claims")
-async def list_claims(db: AsyncSession = Depends(get_db)):
+async def list_claims(request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
-    rows = (await db.execute(select(LegalClaimCase).where(LegalClaimCase.tenant_id == tid).order_by(desc(LegalClaimCase.incident_date)))).scalars().all()
+    req_cid = get_requested_company_id(request)
+    stmt = select(LegalClaimCase).where(LegalClaimCase.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(LegalClaimCase.company_id == req_cid)
+    rows = (await db.execute(stmt.order_by(desc(LegalClaimCase.incident_date)))).scalars().all()
     return {
         "total": len(rows),
         "claims": [
             {
                 "id": r.id,
+                "company_id": getattr(r, "company_id", "") or "",
                 "case_number": r.case_number,
                 "claim_type": r.claim_type,
                 "shipment_code": r.shipment_code,
@@ -449,11 +481,13 @@ async def list_claims(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/claims")
-async def create_claim(body: ClaimCreate, db: AsyncSession = Depends(get_db)):
+async def create_claim(body: ClaimCreate, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     case_no = f"CLM-{date.today().strftime('%Y')}-{str(uuid4().int)[:4]}"
     r = LegalClaimCase(
         tenant_id=tid,
+        company_id=resolved_cid,
         case_number=case_no,
         claim_type=body.claim_type,
         shipment_code=body.shipment_code.strip(),
@@ -489,15 +523,20 @@ async def patch_claim(claim_id: str, body: ClaimStagePatch, db: AsyncSession = D
 # ---------- 5. International Permits (DOZVOL, TIR Carnet, CEMT, CMR Insurance) ----------
 
 @router.get("/permits")
-async def list_permits(db: AsyncSession = Depends(get_db)):
+async def list_permits(request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     today = date.today()
-    rows = (await db.execute(select(LegalPermitLicense).where(LegalPermitLicense.tenant_id == tid).order_by(LegalPermitLicense.expiry_date.asc()))).scalars().all()
+    stmt = select(LegalPermitLicense).where(LegalPermitLicense.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(LegalPermitLicense.company_id == req_cid)
+    rows = (await db.execute(stmt.order_by(LegalPermitLicense.expiry_date.asc()))).scalars().all()
     return {
         "total": len(rows),
         "permits": [
             {
                 "id": p.id,
+                "company_id": getattr(p, "company_id", "") or "",
                 "permit_type": p.permit_type,
                 "title": p.title,
                 "permit_number": p.permit_number,
@@ -517,8 +556,9 @@ async def list_permits(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/permits")
-async def create_permit(body: PermitCreate, db: AsyncSession = Depends(get_db)):
-    p = LegalPermitLicense(tenant_id=config.default_tenant_id, **body.model_dump())
+async def create_permit(body: PermitCreate, request: Request, db: AsyncSession = Depends(get_db)):
+    resolved_cid = (get_requested_company_id(request) or "").strip()
+    p = LegalPermitLicense(tenant_id=config.default_tenant_id, company_id=resolved_cid, **body.model_dump())
     db.add(p)
     await record_legal_audit(
         db, action="CREATE_PERMIT", entity_type="DOZVOL / İcazə", entity_ref=p.permit_number or p.title, summary=f"Yeni icazə/lisenziya əlavə edildi: {p.title}", path="/api/v1/legal/permits"

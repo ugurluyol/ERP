@@ -25,6 +25,7 @@ class DocumentFolder(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     parent_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     color: Mapped[str] = mapped_column(String(24), default="#DDF32C")
@@ -40,6 +41,7 @@ class StoredDocument(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     folder_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     original_filename: Mapped[str] = mapped_column(String(240), nullable=False)
     stored_filename: Mapped[str] = mapped_column(String(300), nullable=False)

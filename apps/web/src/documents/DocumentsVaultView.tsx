@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Building2,
   Check,
   ChevronRight,
   Copy,
@@ -17,6 +18,7 @@ import {
   FolderPlus,
   HardDrive,
   Image as ImageIcon,
+  Lock,
   Music,
   Pin,
   Plus,
@@ -34,6 +36,7 @@ import {
 } from "lucide-react";
 import { apiFetch, resolveDocumentMediaUrl } from "@/lib/api";
 import { ErpLinkButton, useErpNav } from "@/erp/ErpNavigationContext";
+import { useCompanyContext } from "@/erp/CompanyContext";
 
 const CATEGORIES = [
   { id: "all", label: "Hamısı" },
@@ -122,6 +125,7 @@ export function DocumentsVaultView({
   const isScoped = Boolean(scopedRootFolderId);
   const rootId = scopedRootFolderId || "";
   const { navigateTo, canNavigateTo } = useErpNav();
+  const { companies, activeCompany, getCompanyById } = useCompanyContext();
   const canRead = permissions?.canRead ?? true;
   const canUpload = permissions?.canUpload ?? true;
   const canEdit = permissions?.canEdit ?? true;
@@ -548,6 +552,21 @@ export function DocumentsVaultView({
                 ? "Bu qovluq «Sənədlər & Fayllar» (UYOL Drive) daxilində saxlanılır — burada yüklədiyiniz fayllar və alt-qovluqlar həm burada, həm də UYOL Drive-da görünür."
                 : "PDF, şəkil, Word, Excel, CSV, mətn və səsli faylları endirmədən birbaşa burada açıb oxuyun və icazəniz varsa redaktə edin."}
             </p>
+            {companies.length > 0 && (
+              <div className="pt-1.5 flex flex-wrap items-center gap-2 text-[10.5px]">
+                {activeCompany ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 font-semibold">
+                    <Lock className="w-3 h-3" />
+                    Yalnız «{activeCompany.name}» ({activeCompany.code}) sənədləri — İzolyasiya aktivdir
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-[#E5E7EB] font-semibold">
+                    <Building2 className="w-3 h-3 text-[#DDF32C]" />
+                    Holdinq Rejimi · Bütün Şirkətlərin Sənədləri ({companies.length})
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -888,8 +907,26 @@ export function DocumentsVaultView({
                             >
                               <FIcon className="w-4 h-4 text-[#1E1E1E] shrink-0 mt-0.5" />
                               <div className="min-w-0">
-                                <div className="font-semibold text-[#1E1E1E] group-hover:underline truncate max-w-[260px]">
-                                  {doc.filename}
+                                <div className="font-semibold text-[#1E1E1E] group-hover:underline truncate max-w-[260px] flex items-center gap-1.5">
+                                  <span className="truncate">{doc.filename}</span>
+                                  {companies.length > 1 && !activeCompany && doc.company_id && (() => {
+                                    const ent = getCompanyById(doc.company_id);
+                                    if (!ent) return null;
+                                    return (
+                                      <span
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold border shrink-0"
+                                        style={{
+                                          borderColor: `${ent.color}55`,
+                                          backgroundColor: `${ent.color}18`,
+                                          color: "#1E1E1E",
+                                        }}
+                                        title={ent.name}
+                                      >
+                                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: ent.color }} />
+                                        {ent.code}
+                                      </span>
+                                    );
+                                  })()}
                                 </div>
                                 {doc.description && (
                                   <div className="text-[11px] text-[#666666] truncate max-w-[260px]">

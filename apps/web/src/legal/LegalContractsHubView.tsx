@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Briefcase,
+  Building2,
   CheckCircle2,
   Download,
   Eye,
@@ -20,6 +21,7 @@ import {
 import { HR_API_BASE, LEGAL_API_BASE, apiFetch, downloadApiFile } from "@/lib/api";
 import { LegalTemplatesBuilderView } from "./LegalDocsAndTemplatesViews";
 import { ErpLinkButton } from "@/erp/ErpNavigationContext";
+import { useCompanyContext } from "@/erp/CompanyContext";
 import { SplitTableRedirectCard, usePageSplitMode } from "@/erp/PageOperationsTablesSplit";
 import {
   DynamicTargetInputs,
@@ -82,6 +84,7 @@ export function LegalContractsHubView({
   sectionMode?: "operations" | "table";
 }) {
   const split = usePageSplitMode();
+  const { companies, activeCompany, defaultCompany, getCompanyById } = useCompanyContext();
   const effectiveSection = sectionMode || (split.isSplitPage ? (split.mode === "tables" ? "table" : "operations") : "all");
   const isOpsOnly = effectiveSection === "operations";
   const isTableOnly = effectiveSection === "table";
@@ -310,6 +313,16 @@ export function LegalContractsHubView({
           <p className="text-[12px] text-[#CFCFD8]">
             Kommersiya, daşıyıcı, əmək (HR) və şablondan yaradılan bütün müqavilələr bir mərkəzdə idarə olunur.
           </p>
+          {companies.length > 0 && (
+            <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-white font-semibold">
+                <Building2 className="w-3.5 h-3.5 text-[#DDF32C]" />
+                {activeCompany
+                  ? `Aktiv şirkət: ${activeCompany.name}${activeCompany.voen ? ` · VÖEN: ${activeCompany.voen}` : ""}`
+                  : `Holdinq Rejimi · Bütün Şirkətlər (${companies.length})${defaultCompany ? ` · Əsas: ${defaultCompany.short_name || defaultCompany.name}` : ""}`}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -484,9 +497,29 @@ export function LegalContractsHubView({
                       className={row.daysLeft !== null && row.daysLeft <= 30 ? "bg-amber-50/50" : "hover:bg-[#FAFAFC]"}
                     >
                       <td className="px-3.5 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sourceBadge.cls}`}>
-                          {sourceBadge.label}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sourceBadge.cls}`}>
+                            {sourceBadge.label}
+                          </span>
+                          {companies.length > 1 && (() => {
+                            const ent = getCompanyById(row.raw?.company_id);
+                            if (!ent) return null;
+                            return (
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border"
+                                style={{
+                                  borderColor: `${ent.color}55`,
+                                  backgroundColor: `${ent.color}18`,
+                                  color: "#1E1E1E",
+                                }}
+                                title={ent.name}
+                              >
+                                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: ent.color }} />
+                                {ent.code}
+                              </span>
+                            );
+                          })()}
+                        </div>
                         <div className="font-mono font-semibold text-[#1E1E1E] mt-1">{row.number}</div>
                       </td>
                       <td className="px-3.5 py-3">

@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +27,7 @@ from app.models import (
     HrTrainingRecord,
 )
 from app.payroll_engine import calculate_az_payroll, evaluate_driver_compliance
+from uyol_sdk.company_context import get_requested_company_id
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
 
 router = APIRouter(prefix="/api/v1/hr", tags=["HR: İcmal, Davamiyyət (AETR), Məzuniyyət, Əməkhaqqı, İşə Qəbul & SƏTƏM"])
@@ -123,13 +124,26 @@ class TrainingCreate(BaseModel):
 # ---------- 1. HR Dashboard & Admin Statistics ----------
 
 @router.get("/dashboard")
-async def get_hr_dashboard(db: AsyncSession = Depends(get_db)):
+async def get_hr_dashboard(request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
-    emps = (await db.execute(select(HrEmployee).where(HrEmployee.tenant_id == tid))).scalars().all()
+    req_cid = get_requested_company_id(request)
+    emp_stmt = select(HrEmployee).where(HrEmployee.tenant_id == tid)
+    pay_stmt = select(HrPayrollRecord).where(HrPayrollRecord.tenant_id == tid)
+    if req_cid:
+        emp_stmt = emp_stmt.where(HrEmployee.company_id == req_cid)
+        pay_stmt = pay_stmt.where(HrPayrollRecord.company_id == req_cid)
+    emps = (await db.execute(emp_stmt)).scalars().all()
+    emp_ids = {e.id for e in emps}
     drvs = (await db.execute(select(HrDriverProfile).where(HrDriverProfile.tenant_id == tid))).scalars().all()
+    if req_cid:
+        drvs = [d for d in drvs if d.employee_id in emp_ids]
     leaves = (await db.execute(select(HrLeaveRequest).where(HrLeaveRequest.tenant_id == tid))).scalars().all()
-    payrolls = (await db.execute(select(HrPayrollRecord).where(HrPayrollRecord.tenant_id == tid))).scalars().all()
+    if req_cid:
+        leaves = [l for l in leaves if l.employee_id in emp_ids]
+    payrolls = (await db.execute(pay_stmt)).scalars().all()
     att = (await db.execute(select(HrAttendanceRecord).where(HrAttendanceRecord.tenant_id == tid))).scalars().all()
+    if req_cid:
+        att = [a for a in att if a.employee_id in emp_ids]
     vacancies = (await db.execute(select(HrJobVacancy).where(HrJobVacancy.tenant_id == tid, HrJobVacancy.status == "open"))).scalars().all()
 
     active_emps = [e for e in emps if e.status != "terminated"]
@@ -191,8 +205,8 @@ async def get_hr_dashboard(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/statistics")
-async def get_hr_statistics_for_admin(db: AsyncSession = Depends(get_db)):
-    dash = await get_hr_dashboard(db)
+async def get_hr_statistics_for_admin(request: Request, db: AsyncSession = Depends(get_db)):
+    dash = await get_hr_dashboard(request, db)
     return {"service": "04-hr", "kpis": dash["kpis"]}
 
 
@@ -413,9 +427,12 @@ async def export_payroll(period_month: Optional[str] = None, db: AsyncSession = 
 
 
 @router.get("/payroll")
-async def list_payroll(period_month: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+async def list_payroll(request: Request, period_month: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     stmt = select(HrPayrollRecord).where(HrPayrollRecord.tenant_id == tid)
+    if req_cid:
+        stmt = stmt.where(HrPayrollRecord.company_id == req_cid)
     if period_month:
         stmt = stmt.where(HrPayrollRecord.period_month == period_month)
     rows = (await db.execute(stmt.order_by(desc(HrPayrollRecord.period_month), HrPayrollRecord.employee_name.asc()))).scalars().all()
@@ -428,6 +445,7 @@ async def list_payroll(period_month: Optional[str] = None, db: AsyncSession = De
         "records": [
             {
                 "id": r.id,
+                "company_id": getattr(r, "company_id", "") or "",
                 "employee_id": r.employee_id,
                 "employee_name": r.employee_name,
                 "department": r.department,
@@ -452,11 +470,13 @@ async def list_payroll(period_month: Optional[str] = None, db: AsyncSession = De
 
 
 @router.post("/payroll/generate")
-async def generate_monthly_payroll(body: PayrollGenerateRequest, db: AsyncSession = Depends(get_db)):
+async def generate_monthly_payroll(body: PayrollGenerateRequest, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
-    emps = (
-        await db.execute(select(HrEmployee).where(HrEmployee.tenant_id == tid, HrEmployee.status != "terminated"))
-    ).scalars().all()
+    req_cid = get_requested_company_id(request)
+    emp_stmt = select(HrEmployee).where(HrEmployee.tenant_id == tid, HrEmployee.status != "terminated")
+    if req_cid:
+        emp_stmt = emp_stmt.where(HrEmployee.company_id == req_cid)
+    emps = (await db.execute(emp_stmt)).scalars().all()
     existing_ids = set(
         (
             await db.execute(
@@ -474,6 +494,7 @@ async def generate_monthly_payroll(body: PayrollGenerateRequest, db: AsyncSessio
         db.add(
             HrPayrollRecord(
                 tenant_id=tid,
+                company_id=getattr(e, "company_id", "") or "",
                 employee_id=e.id,
                 employee_name=f"{e.first_name} {e.last_name}",
                 department=e.department,

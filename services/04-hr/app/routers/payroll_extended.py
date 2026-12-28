@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from app.config import config
 from app.database import get_db
 from app.decimal_utils import ZERO, to_decimal
 from app.models import HrEmployee, HrPayrollRecord
+from uyol_sdk.company_context import get_requested_company_id
 
 router = APIRouter(prefix="/api/v1/hr/payroll-settlements", tags=["HR Manager Share, Driver Trip Pay & Partial Payments"])
 
@@ -48,9 +49,12 @@ def _recalc_remaining(rec: HrPayrollRecord, is_driver_trip_based: bool) -> None:
 
 
 @router.get("")
-async def list_payroll_settlements(period_month: str = Query(""), db: AsyncSession = Depends(get_db)):
+async def list_payroll_settlements(request: Request, period_month: str = Query(""), db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
+    req_cid = get_requested_company_id(request)
     q = select(HrPayrollRecord).where(HrPayrollRecord.tenant_id == tid).order_by(desc(HrPayrollRecord.period_month))
+    if req_cid:
+        q = q.where(HrPayrollRecord.company_id == req_cid)
     if period_month:
         q = q.where(HrPayrollRecord.period_month == period_month)
     recs = (await db.execute(q)).scalars().all()
@@ -72,6 +76,7 @@ async def list_payroll_settlements(period_month: str = Query(""), db: AsyncSessi
         rows.append(
             {
                 "id": r.id,
+                "company_id": getattr(r, "company_id", "") or "",
                 "employee_id": r.employee_id,
                 "employee_name": r.employee_name,
                 "department": r.department,

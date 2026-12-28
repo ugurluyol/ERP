@@ -18,6 +18,7 @@ from app.routers.customs_and_cases import router as customs_cases_router
 from app.routers.damage_and_signing import router as damage_signing_router
 from app.routers.documents_and_templates import router as docs_templates_router
 from app.seed import seed_legal_data
+from uyol_sdk.company_context import ensure_columns_exist
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import attach_service_license_guard
 
@@ -35,6 +36,17 @@ LEGAL_ENTITY_TABLES = {
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await ensure_columns_exist(
+        engine,
+        {
+            "legal_documents": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "legal_customs_declarations": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "legal_commercial_contracts": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "legal_claims": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "legal_permits": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "legal_damage_protocols": [("company_id", "VARCHAR(64) DEFAULT ''")],
+        },
+    )
     await init_dynamic_columns_schema(engine)
     async with AsyncSessionLocal() as db:
         await seed_legal_data(db)

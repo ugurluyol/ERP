@@ -47,6 +47,7 @@ class LegalDocument(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     doc_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(220), nullable=False)
     category: Mapped[str] = mapped_column(String(48), index=True, default="cmr")  # cmr|bol|awb|invoice|packing_list|origin_cert|phytosanitary|contract|poa|claim|insurance|other
@@ -84,6 +85,7 @@ class CustomsDeclaration(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     declaration_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     regime: Mapped[str] = mapped_column(String(24), default="IM-40")  # IM-40 (İdxal)|EX-10 (İxrac)|TR-80 (Tranzit)|TEMP (Müvəqqəti)
     shipment_code: Mapped[str] = mapped_column(String(48), index=True, default="")
@@ -126,6 +128,7 @@ class CommercialContract(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     contract_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     contract_type: Mapped[str] = mapped_column(String(32), default="forwarding")  # forwarding|carrier|foreign_agent|insurance|warehouse_lease|nda
     counterparty_name: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -155,6 +158,7 @@ class LegalClaimCase(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     case_number: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
     claim_type: Mapped[str] = mapped_column(String(32), default="cargo_damage")  # cargo_damage|shortage|delay_demurrage|reefer_temp|customs_fine
     shipment_code: Mapped[str] = mapped_column(String(48), default="")
@@ -178,6 +182,7 @@ class LegalPermitLicense(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     permit_type: Mapped[str] = mapped_column(String(32), default="dozvol")  # dozvol|cemt|tir_carnet|carrier_license|cmr_insurance|adr_permit
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     permit_number: Mapped[str] = mapped_column(String(64), default="")
@@ -217,6 +222,7 @@ class LegalDamageProtocol(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
     protocol_number: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
     shipment_code: Mapped[str] = mapped_column(String(48), index=True, default="")
     contract_ref: Mapped[str] = mapped_column(String(80), default="")

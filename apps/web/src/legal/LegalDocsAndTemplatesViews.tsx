@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Building2,
   Download,
   Eye,
   FilePlus2,
@@ -19,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { LEGAL_API_BASE, apiFetch, downloadApiFile } from "@/lib/api";
+import { useCompanyContext, type LegalEntityItem } from "@/erp/CompanyContext";
 import { SchemaManageButton, SchemaTdCells, SchemaThCells, useDynamicColumns } from "@/components/data-grid/UniversalDynamicColumns";
 
 function fmtAzn(v: string | number | undefined) {
@@ -381,13 +383,50 @@ export function LegalTemplatesBuilderView({
   onNotify: (msg: string) => void;
   onGenerated?: (doc: any) => void;
 }) {
+  const { companies, activeCompany, defaultCompany } = useCompanyContext();
   const [templates, setTemplates] = useState<any[]>([]);
   const [showCreateTpl, setShowCreateTpl] = useState(false);
   const [useTpl, setUseTpl] = useState<any>(null);
+  const [genEntityId, setGenEntityId] = useState("");
   const [genTitle, setGenTitle] = useState("");
   const [genShip, setGenShip] = useState("");
   const [genCp, setGenCp] = useState("");
   const [genValues, setGenValues] = useState<Record<string, string>>({});
+
+  const buildAutoFilledValues = useCallback(
+    (placeholders: string[], entity: LegalEntityItem | null): Record<string, string> => {
+      const vals: Record<string, string> = { tarix: new Date().toISOString().slice(0, 10) };
+      if (!entity) return vals;
+      const primaryBank = entity.bank_accounts?.[0];
+      for (const ph of placeholders || []) {
+        const k = ph.toLowerCase();
+        if (k.includes("tarix") || k === "date") {
+          vals[ph] = new Date().toISOString().slice(0, 10);
+        } else if (
+          (k.includes("dasiyici") || k.includes("icraci") || k.includes("sirket") || k.includes("shirket") || k.includes("company")) &&
+          !k.includes("voen") &&
+          !k.includes("unvan") &&
+          !k.includes("direktor") &&
+          !k.includes("musteri") &&
+          !k.includes("sifarisci")
+        ) {
+          vals[ph] = entity.name;
+        } else if ((k.includes("voen") || k.includes("tin")) && !k.includes("musteri") && !k.includes("sifarisci")) {
+          if (entity.voen) vals[ph] = entity.voen;
+        } else if (k.includes("direktor") || k.includes("director") || k.includes("rehber")) {
+          if (entity.director_name) vals[ph] = entity.director_name;
+        } else if ((k.includes("unvan") || k.includes("address")) && !k.includes("musteri")) {
+          if (entity.legal_address) vals[ph] = entity.legal_address;
+        } else if (k.includes("iban") && primaryBank?.iban) {
+          vals[ph] = primaryBank.iban;
+        } else if (k.includes("bank") && primaryBank?.bank_name) {
+          vals[ph] = primaryBank.bank_name;
+        }
+      }
+      return vals;
+    },
+    []
+  );
 
   // Custom Template Builder form
   const [tplName, setTplName] = useState("");
@@ -483,9 +522,11 @@ export function LegalTemplatesBuilderView({
             <div className="flex gap-2 pt-2 border-t border-[#E6E6E6]">
               <button
                 onClick={() => {
+                  const chosenEntity = activeCompany || defaultCompany;
                   setUseTpl(t);
-                  setGenTitle(`${t.name} (${new Date().toISOString().slice(0, 10)})`);
-                  setGenValues({ tarix: new Date().toISOString().slice(0, 10) });
+                  setGenEntityId(chosenEntity?.id || "");
+                  setGenTitle(`${t.name}${chosenEntity ? ` · ${chosenEntity.code}` : ""} (${new Date().toISOString().slice(0, 10)})`);
+                  setGenValues(buildAutoFilledValues(t.placeholders || [], chosenEntity));
                 }}
                 className="uyol-btn-primary flex-1 py-1.5 text-[11.5px] inline-flex items-center justify-center gap-1 cursor-pointer"
               >
@@ -543,6 +584,45 @@ export function LegalTemplatesBuilderView({
               <button type="button" onClick={() => setUseTpl(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-3 text-[12px]">
+              {companies.length > 0 && (
+                <div className="p-3 rounded-[10px] bg-[#1E1E1E] text-white space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#DDF32C]">
+                      <Building2 className="w-3.5 h-3.5" /> Rekvizitləri Avtomatik Dolduran Şirkət (MMC)
+                    </span>
+                    <select
+                      value={genEntityId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setGenEntityId(nextId);
+                        const ent = companies.find((c) => c.id === nextId) || null;
+                        setGenValues((prev) => ({
+                          ...prev,
+                          ...buildAutoFilledValues(useTpl.placeholders || [], ent),
+                        }));
+                      }}
+                      className="rounded-[8px] bg-white/15 border border-white/20 text-white px-2.5 py-1 text-[11.5px] font-semibold"
+                    >
+                      {companies.map((c) => (
+                        <option key={c.id} value={c.id} className="text-[#1E1E1E]">
+                          {c.name} ({c.code}){c.voen ? ` · VÖEN: ${c.voen}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {(() => {
+                    const ent = companies.find((c) => c.id === genEntityId);
+                    if (!ent) return null;
+                    return (
+                      <div className="text-[10.5px] text-[#CFCFD8] flex flex-wrap gap-x-3 gap-y-0.5">
+                        <span><b>VÖEN:</b> {ent.voen || "—"}</span>
+                        <span><b>Direktor:</b> {ent.director_name || "—"}</span>
+                        {ent.bank_accounts?.[0]?.iban && <span><b>IBAN:</b> {ent.bank_accounts[0].iban}</span>}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
               <input value={genTitle} onChange={(e) => setGenTitle(e.target.value)} placeholder="Sənədin adı" className="uyol-input w-full px-3 py-2" required />
               <div className="grid grid-cols-2 gap-2">
                 <input value={genShip} onChange={(e) => setGenShip(e.target.value)} placeholder="Bağlı daşıma kodu (məs: UY-2026-001)" className="uyol-input px-3 py-2" />

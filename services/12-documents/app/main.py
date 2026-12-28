@@ -27,6 +27,7 @@ from app.config import STORAGE_ROOT, config
 from app.database import engine, get_db, init_db
 from app.models import DocumentFolder, DocumentTableLink, PageFolderBinding, StoredDocument
 from app.viewer_parser import render_document_preview_payload
+from uyol_sdk.company_context import ensure_columns_exist, get_requested_company_id
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.service_licenses import _verify_token_identity, attach_service_license_guard
 
@@ -72,6 +73,7 @@ def _serialize_folder(f: DocumentFolder) -> dict[str, Any]:
     return {
         "id": f.id,
         "tenant_id": f.tenant_id,
+        "company_id": getattr(f, "company_id", "") or "",
         "parent_id": f.parent_id or "",
         "name": f.name,
         "color": f.color or "#DDF32C",
@@ -109,6 +111,7 @@ def _serialize_doc(doc: StoredDocument, links: list[DocumentTableLink] | None = 
     return {
         "id": doc.id,
         "tenant_id": doc.tenant_id,
+        "company_id": getattr(doc, "company_id", "") or "",
         "folder_id": doc.folder_id or "",
         "filename": doc.original_filename,
         "original_filename": doc.original_filename,
@@ -203,6 +206,13 @@ def _require_perm(actor: dict[str, Any], perm_key: str, detail: str) -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    await ensure_columns_exist(
+        engine,
+        {
+            "document_folders": [("company_id", "VARCHAR(64) DEFAULT ''")],
+            "stored_documents": [("company_id", "VARCHAR(64) DEFAULT ''")],
+        },
+    )
     await init_dynamic_columns_schema(engine)
     yield
 
@@ -249,6 +259,7 @@ class FolderCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=160)
     parent_id: str = Field(default="", max_length=64)
     color: str = Field(default="#DDF32C", max_length=24)
+    company_id: str = Field(default="", max_length=64)
 
 
 class FolderUpdateRequest(BaseModel):
@@ -263,6 +274,7 @@ class CreateTextDocumentRequest(BaseModel):
     folder_id: str = Field(default="", max_length=64)
     category: str = Field(default="general", max_length=40)
     description: str = Field(default="", max_length=600)
+    company_id: str = Field(default="", max_length=64)
 
 
 class DocumentUpdateRequest(BaseModel):
@@ -336,13 +348,11 @@ async def list_folders(
 ):
     actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
     _require_perm(actor, "documents.vault.view", "Qovluqları görmək üçün «documents.vault.view» icazəsi tələb olunur.")
-    rows = (
-        await db.execute(
-            select(DocumentFolder)
-            .where(DocumentFolder.tenant_id == actor["tenant_id"])
-            .order_by(DocumentFolder.name.asc())
-        )
-    ).scalars().all()
+    req_cid = get_requested_company_id(request)
+    folder_stmt = select(DocumentFolder).where(DocumentFolder.tenant_id == actor["tenant_id"])
+    if req_cid:
+        folder_stmt = folder_stmt.where(DocumentFolder.company_id == req_cid)
+    rows = (await db.execute(folder_stmt.order_by(DocumentFolder.name.asc()))).scalars().all()
     bindings = (
         await db.execute(
             select(PageFolderBinding).where(PageFolderBinding.tenant_id == actor["tenant_id"])
@@ -480,6 +490,7 @@ async def set_page_folder_binding(
                 parent_id = ""
         folder = DocumentFolder(
             tenant_id=tid,
+            company_id=(get_requested_company_id(request) or "").strip(),
             parent_id=parent_id,
             name=fname,
             color=body.color.strip() or "#DDF32C",
@@ -571,8 +582,10 @@ async def create_folder(
 ):
     actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
     _require_perm(actor, "documents.folders.manage", "Qovluq yaratmaq üçün «documents.folders.manage» icazəsi tələb olunur.")
+    resolved_cid = (body.company_id or get_requested_company_id(request) or "").strip()
     f = DocumentFolder(
         tenant_id=actor["tenant_id"],
+        company_id=resolved_cid,
         parent_id=body.parent_id.strip(),
         name=body.name.strip()[:160],
         color=body.color.strip() or "#DDF32C",
@@ -723,9 +736,11 @@ async def upload_document(
     (STORAGE_ROOT / stored_rel).write_bytes(raw_bytes)
 
     tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()][:20]
+    resolved_cid = (get_requested_company_id(request) or "").strip()
     doc = StoredDocument(
         id=doc_id,
         tenant_id=eff_tid,
+        company_id=resolved_cid,
         folder_id=folder_id.strip()[:64],
         original_filename=orig_name,
         stored_filename=stored_rel,
@@ -794,9 +809,11 @@ async def create_text_document(
     if cat not in VALID_CATEGORIES:
         cat = "general"
 
+    resolved_cid = (body.company_id or get_requested_company_id(request) or "").strip()
     doc = StoredDocument(
         id=doc_id,
         tenant_id=eff_tid,
+        company_id=resolved_cid,
         folder_id=body.folder_id.strip()[:64],
         original_filename=orig_name,
         stored_filename=stored_rel,
@@ -837,6 +854,7 @@ async def list_documents(
     actor = await _resolve_actor(request, authorization, x_internal_sync_secret, x_tenant_id)
     _require_perm(actor, "documents.vault.view", "Sənədləri görmək üçün «documents.vault.view» icazəsi tələb olunur.")
     eff_tid = actor["tenant_id"]
+    req_cid = get_requested_company_id(request)
 
     if table_id.strip():
         lk_stmt = select(DocumentTableLink).where(
@@ -849,17 +867,14 @@ async def list_documents(
         doc_ids = list({l.document_id for l in links})
         if not doc_ids:
             return {"total": 0, "documents": []}
-        docs = (
-            await db.execute(
-                select(StoredDocument)
-                .where(
-                    StoredDocument.tenant_id == eff_tid,
-                    StoredDocument.is_deleted.is_(False),
-                    StoredDocument.id.in_(doc_ids),
-                )
-                .order_by(desc(StoredDocument.created_at))
-            )
-        ).scalars().all()
+        doc_q = select(StoredDocument).where(
+            StoredDocument.tenant_id == eff_tid,
+            StoredDocument.is_deleted.is_(False),
+            StoredDocument.id.in_(doc_ids),
+        )
+        if req_cid:
+            doc_q = doc_q.where(StoredDocument.company_id == req_cid)
+        docs = (await db.execute(doc_q.order_by(desc(StoredDocument.created_at)))).scalars().all()
         links_by_doc: dict[str, list[DocumentTableLink]] = {}
         for l in links:
             links_by_doc.setdefault(l.document_id, []).append(l)
@@ -869,6 +884,8 @@ async def list_documents(
         StoredDocument.tenant_id == eff_tid,
         StoredDocument.is_deleted.is_(True if trash else False),
     )
+    if req_cid:
+        stmt = stmt.where(StoredDocument.company_id == req_cid)
     if root_folder_id and root_folder_id.strip():
         allowed_folder_ids = await _collect_descendant_folder_ids(db, eff_tid, root_folder_id.strip())
         stmt = stmt.where(StoredDocument.folder_id.in_(list(allowed_folder_ids)))
