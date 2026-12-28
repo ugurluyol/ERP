@@ -68,6 +68,8 @@ SKIP_ALL_PREFIXES = (
     "/api/v1/tracking/public",
     "/api/v1/admin/logs/ingest",
     "/api/v1/admin/logs/track",
+    "/api/v1/admin/recycle-bin/internal",
+    "/api/v1/internal/recycle-bin",
     "/api/v1/public/landing/events",
 )
 

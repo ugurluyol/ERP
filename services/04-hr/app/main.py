@@ -101,3 +101,31 @@ app.include_router(
         entity_table_map=HR_ENTITY_TABLES,
     )
 )
+
+from app.models import HrContract, HrDriverProfile, HrEmployee, HrStoredDocument
+from app.routers.documents_and_contracts import DOCS_STORAGE_DIR as HR_DOCS_STORAGE_DIR
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+
+async def _purge_hr_document_file(_db, body):
+    fname = ((body.payload or {}).get("row") or {}).get("stored_filename")
+    if fname:
+        fp = HR_DOCS_STORAGE_DIR / str(fname)
+        if fp.exists():
+            try:
+                fp.unlink()
+            except Exception:
+                pass
+    return {"purged": True, "entity_id": body.entity_id}
+
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "hr_employee": (HrEmployee, {"driver_profile": HrDriverProfile}),
+        "hr_document": HrStoredDocument,
+        "hr_contract": HrContract,
+    },
+    custom_purge_handlers={"hr_document": _purge_hr_document_file},
+)

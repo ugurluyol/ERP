@@ -188,19 +188,30 @@ async def update_template(template_id: str, body: TemplateUpdate, db: AsyncSessi
 
 
 @router.delete("/templates/{template_id}")
-async def delete_template(template_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_template(template_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     tpl = (await db.execute(select(LegalDocumentTemplate).where(LegalDocumentTemplate.id == template_id))).scalar_one_or_none()
     if not tpl:
         raise HTTPException(status_code=404, detail="Şablon tapılmadı.")
     if tpl.is_system:
         raise HTTPException(status_code=400, detail="Sistemin əsas şablonunu silmək olmaz (redaktə edə və ya yenisini yarada bilərsiniz).")
     name = tpl.name
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="06-legal",
+        entity_type="legal_template",
+        entity_label="Müqavilə Şablonu",
+        entity_id=tpl.id,
+        title=name,
+        subtitle=tpl.category or "",
+        obj=tpl,
+        request=request,
+    )
     await db.delete(tpl)
     await record_legal_audit(
-        db, action="DELETE_TEMPLATE", entity_type="Sənəd Şablonu", entity_ref=name, summary=f"İstifadəçi şablonu silindi: {name}", http_method="DELETE", path=f"/api/v1/legal/templates/{template_id}"
+        db, action="DELETE_TEMPLATE", entity_type="Sənəd Şablonu", entity_ref=name, summary=f"İstifadəçi şablonu Səbətə köçürüldü (7 gün): {name}", http_method="DELETE", path=f"/api/v1/legal/templates/{template_id}"
     )
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 # ---------- Document Vault (Upload, Generate from Template, Download, E-Imza Ready) ----------

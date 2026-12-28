@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -36,6 +37,7 @@ from app.companies_router import router as companies_router
 from app.global_roles_router import router as global_roles_router
 from app.landing_router import PLATFORM_ADMIN_ROLES, router as landing_router
 from app.notifications_router import router as notifications_router, seed_notifications
+from app.recycle_bin_router import recycle_bin_purge_loop, router as recycle_bin_router
 from app.releases_router import router as releases_router
 from app.config import config
 from app.database import AsyncSessionLocal, engine, get_db, init_db
@@ -45,6 +47,7 @@ from uyol_sdk.company_context import ensure_columns_exist
 from uyol_sdk.currency import SUPPORTED_CURRENCIES, currency_service
 from uyol_sdk.dynamic_columns import create_dynamic_columns_router, init_dynamic_columns_schema
 from uyol_sdk.excel import export_rows_to_xlsx, xlsx_response
+from uyol_sdk.recycle_bin import archive_to_recycle_bin
 from uyol_sdk.service_licenses import ERP_SERVICES_MANIFEST, attach_service_license_guard
 
 ADMIN_ENTITY_TABLES = {
@@ -302,6 +305,9 @@ async def lifespan(_app: FastAPI):
                 ("allowed_company_ids", "JSON DEFAULT '[]'"),
                 ("avatar_url", "TEXT DEFAULT ''"),
             ],
+            "admin_company_config": [
+                ("recycle_bin_retention_days", "INTEGER DEFAULT 7"),
+            ],
         },
     )
     await init_dynamic_columns_schema(engine)
@@ -311,7 +317,15 @@ async def lifespan(_app: FastAPI):
         await _seed_admin(db)
         await seed_notifications(db)
     await ensure_audit_log_immutability(engine)
-    yield
+    purge_task = asyncio.create_task(recycle_bin_purge_loop())
+    try:
+        yield
+    finally:
+        purge_task.cancel()
+        try:
+            await purge_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -354,6 +368,7 @@ attach_service_license_guard(
         "/api/v1/admin/global-roles",
         "/api/v1/admin/releases",
         "/api/v1/admin/companies",
+        "/api/v1/admin/recycle-bin",
         "/api/v1/schema/",
     ),
 )
@@ -363,6 +378,7 @@ app.include_router(companies_router)
 app.include_router(global_roles_router)
 app.include_router(landing_router)
 app.include_router(notifications_router)
+app.include_router(recycle_bin_router)
 app.include_router(releases_router)
 
 
@@ -643,7 +659,7 @@ async def add_admin_currency(body: CurrencyAddRequest, db: AsyncSession = Depend
 
 
 @app.delete("/api/v1/admin/currencies/{currency_id}", tags=["Admin: Valyuta"])
-async def delete_admin_currency(currency_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_admin_currency(currency_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     cfg = await _get_cfg(db)
     if cfg.finance_service_enabled:
         raise HTTPException(status_code=403, detail="Maliyyə servisi aktiv olduğu üçün valyutalar Maliyyə servisindən idarə olunur.")
@@ -657,6 +673,15 @@ async def delete_admin_currency(currency_id: str, db: AsyncSession = Depends(get
     if cur.code.upper() == cfg.base_currency.upper():
         raise HTTPException(status_code=400, detail="Əsas valyutanı silmək olmaz. Əvvəlcə başqa əsas valyuta seçin.")
     code = cur.code
+    await archive_to_recycle_bin(
+        service_code="00-admin",
+        entity_type="currency",
+        entity_label="Valyuta",
+        entity_id=cur.id,
+        title=f"{cur.code} ({cur.symbol}) — {cur.name}",
+        obj=cur,
+        request=request,
+    )
     await db.delete(cur)
     await _record_admin_log(
         db,

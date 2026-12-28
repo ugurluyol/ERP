@@ -932,9 +932,36 @@ async def delete_module(
     ).scalar_one_or_none()
     if not m:
         raise HTTPException(status_code=404, detail="Bölmə tapılmadı.")
+    mod_tables = (await db.execute(select(StudioTable).where(StudioTable.module_id == m.id))).scalars().all()
+    mod_table_ids = [t.id for t in mod_tables]
+    mod_rows = (
+        (await db.execute(select(StudioRow).where(StudioRow.table_id.in_(mod_table_ids)))).scalars().all()
+        if mod_table_ids
+        else []
+    )
+    mod_perms = (
+        await db.execute(select(StudioModuleRolePermission).where(StudioModuleRolePermission.module_id == m.id))
+    ).scalars().all()
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="15-studio",
+        entity_type="studio_module",
+        entity_label="Özəl Bölmə (Modul Studiyası)",
+        entity_id=m.id,
+        title=m.name,
+        subtitle=f"{len(mod_tables)} cədvəl · {len(mod_rows)} sətir",
+        obj=m,
+        children={"tables": mod_tables, "rows": mod_rows, "role_perms": mod_perms},
+        request=request,
+        tenant_id=tid,
+        actor_user_id=actor.get("user_id", ""),
+        actor_name=actor.get("full_name", ""),
+        actor_email=actor.get("email", ""),
+        actor_role=actor.get("role_code", ""),
+    )
     await db.delete(m)
     await db.commit()
-    return {"deleted": True, "id": module_id}
+    return {"deleted": True, "id": module_id, "in_recycle_bin": True}
 
 
 # ---------- PAGE CUSTOM TABLES & EXCEL IMPORT ----------
@@ -1174,9 +1201,27 @@ async def delete_page_table(
     ).scalar_one_or_none()
     if not tbl:
         raise HTTPException(status_code=404, detail="Cədvəl tapılmadı.")
+    tbl_rows = (await db.execute(select(StudioRow).where(StudioRow.table_id == tbl.id))).scalars().all()
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="15-studio",
+        entity_type="studio_table",
+        entity_label="Özəl Cədvəl",
+        entity_id=tbl.id,
+        title=tbl.name,
+        subtitle=f"{len(tbl_rows)} sətir · {tbl.page_key or ''}",
+        obj=tbl,
+        children={"rows": tbl_rows},
+        request=request,
+        tenant_id=tid,
+        actor_user_id=actor.get("user_id", ""),
+        actor_name=actor.get("full_name", ""),
+        actor_email=actor.get("email", ""),
+        actor_role=actor.get("role_code", ""),
+    )
     await db.delete(tbl)
     await db.commit()
-    return {"deleted": True, "id": table_id}
+    return {"deleted": True, "id": table_id, "in_recycle_bin": True}
 
 
 # ---------- TABLE ROWS CRUD ----------
@@ -1310,9 +1355,27 @@ async def delete_table_row(
     ).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Sətir tapılmadı.")
+    tbl = (await db.execute(select(StudioTable).where(StudioTable.id == table_id))).scalar_one_or_none()
+    first_val = next((str(v) for v in (row.data_json or {}).values() if v not in (None, "")), row.id[:8])
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="15-studio",
+        entity_type="studio_row",
+        entity_label=f"Cədvəl Sətri ({tbl.name if tbl else 'Özəl'})",
+        entity_id=row.id,
+        title=f"{first_val}",
+        subtitle=f"Status: {row.status or '—'}",
+        obj=row,
+        request=request,
+        tenant_id=tid,
+        actor_user_id=actor.get("user_id", ""),
+        actor_name=actor.get("full_name", ""),
+        actor_email=actor.get("email", ""),
+        actor_role=actor.get("role_code", ""),
+    )
     await db.delete(row)
     await db.commit()
-    return {"deleted": True, "id": row_id}
+    return {"deleted": True, "id": row_id, "in_recycle_bin": True}
 
 
 # ---------- UNIVERSAL MULTI-SHEET EXCEL (.XLSX) EXPORT ----------
@@ -1390,3 +1453,19 @@ async def export_universal_xlsx(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
+
+
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "studio_module": (
+            StudioModule,
+            {"tables": StudioTable, "rows": StudioRow, "role_perms": StudioModuleRolePermission},
+        ),
+        "studio_table": (StudioTable, {"rows": StudioRow}),
+        "studio_row": StudioRow,
+    },
+)

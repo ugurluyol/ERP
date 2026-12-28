@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -215,15 +215,26 @@ async def update_vehicle(vehicle_id: str, body: VehicleUpdate, db: AsyncSession 
 
 
 @router.delete("/{vehicle_id}")
-async def delete_vehicle(vehicle_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_vehicle(vehicle_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     v = (
         await db.execute(select(Vehicle).where(Vehicle.id == vehicle_id, Vehicle.tenant_id == config.default_tenant_id))
     ).scalar_one_or_none()
     if not v:
         raise HTTPException(status_code=404, detail="Nəqliyyat vasitəsi tapılmadı")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="16-update",
+        entity_type="update_vehicle",
+        entity_label="Nəqliyyat Vasitəsi (Update)",
+        entity_id=v.id,
+        title=f"{v.plate_number} — {v.brand} {v.model}".strip(),
+        subtitle=v.vehicle_type or "",
+        obj=v,
+        request=request,
+    )
     await db.delete(v)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 @router.patch("/{vehicle_id}/custom-fields")

@@ -71,6 +71,9 @@ PERMISSIONS_CATALOG: list[dict[str, str]] = [
     {"key": "admin.companies.manage", "category": "admin", "service": "admin", "label": "Hüquqi şəxs (MMC) yaratmaq və redaktə etmək", "description": "Yeni MMC əlavə etmək, VÖEN, bank IBAN, möhür/imza və vergi limitini dəyişmək"},
     {"key": "admin.companies.failover", "category": "admin", "service": "admin", "label": "Təcili şirkət keçidi (Failover) etmək", "description": "Problemli şirkəti dondurub bütün yeni əməliyyatları 1 kliklə ehtiyat şirkətə yönləndirmək"},
     {"key": "admin.companies.user_scope", "category": "admin", "service": "admin", "label": "İstifadəçilərin şirkət icazəsini (Scope) təyin etmək", "description": "Əməkdaşları və ya auditorları konkret 1 şirkətlə məhdudlaşdırmaq (tək-şirkət izolyasiyası)"},
+    {"key": "admin.recycle_bin.view", "category": "admin", "service": "admin", "label": "Səbətə (7 günlük zibil qutusuna) baxmaq", "description": "Bütün ERP servislərindən silinmiş və 7 gün saxlanılan məlumatların siyahısını görmək"},
+    {"key": "admin.recycle_bin.restore", "category": "admin", "service": "admin", "label": "Səbətdən silinmiş məlumatları geri qaytarmaq", "description": "7 gün ərzində silinmiş faktura, reys, əməkdaş, müqavilə, sənəd və digər qeydləri bərpa etmək"},
+    {"key": "admin.recycle_bin.purge", "category": "admin", "service": "admin", "label": "Səbətdəki məlumatı vaxtından əvvəl birdəfəlik silmək", "description": "7 gün gözləmədən silinmiş qeydi bazadan və ya diskdən geri qaytarılmaz şəkildə təmizləmək"},
 
     # --- 2. LOGİSTİKA — VAHİD SİSTEM (13) ---
     {"key": "logistics.home.view", "category": "logistics", "service": "logistics", "label": "Logistika əməliyyat ana səhifəsi", "description": "Günlük prioritet reyslər, təcili bildirişlər və sürətli əməliyyatlar"},
@@ -244,7 +247,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
     "company_admin": [
         k
         for k in ALL_PERMISSION_KEYS
-        if k not in ("admin.balance.view", "admin.balance.topup", "tables.columns.delete")
+        if k not in ("admin.balance.view", "admin.balance.topup", "tables.columns.delete", "admin.recycle_bin.purge")
     ],
     "manager": [
         *_keys_by_category("logistics", "tasks", "crm", "analytics"),

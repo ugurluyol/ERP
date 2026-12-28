@@ -6,7 +6,7 @@ import json
 from collections import defaultdict
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -118,7 +118,7 @@ async def add_currency(body: CurrencyAddRequest, db: AsyncSession = Depends(get_
 
 
 @router.delete("/currencies/{currency_id}")
-async def delete_currency(currency_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_currency(currency_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     s = await get_settings_row(db)
     if s.finance_service_enabled:
         raise HTTPException(
@@ -137,9 +137,19 @@ async def delete_currency(currency_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Valyuta tapılmadı")
     if cur.code.upper() == s.base_currency.upper():
         raise HTTPException(status_code=400, detail="Əsas valyutanı silmək olmaz. Əvvəlcə başqa əsas valyuta seçin.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="16-update",
+        entity_type="update_currency",
+        entity_label="Valyuta (Update)",
+        entity_id=cur.id,
+        title=f"{cur.code} ({cur.symbol})",
+        obj=cur,
+        request=request,
+    )
     await db.delete(cur)
     await db.commit()
-    return {"deleted": True, "code": cur.code}
+    return {"deleted": True, "code": cur.code, "in_recycle_bin": True}
 
 
 @router.patch("/currencies/base")
@@ -321,7 +331,7 @@ async def patch_driver_custom(driver_id: str, body: CustomFieldsPatch, db: Async
 
 
 @router.delete("/drivers/{driver_id}")
-async def delete_driver(driver_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_driver(driver_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     s = await get_settings_row(db)
     if s.hr_service_enabled:
         raise HTTPException(status_code=403, detail="HR servisi aktivdir.")
@@ -334,9 +344,20 @@ async def delete_driver(driver_id: str, db: AsyncSession = Depends(get_db)):
     ).scalar_one_or_none()
     if not d:
         raise HTTPException(status_code=404, detail="Sürücü tapılmadı")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="16-update",
+        entity_type="update_driver",
+        entity_label="Sürücü (Update)",
+        entity_id=d.id,
+        title=d.full_name,
+        subtitle=d.phone or "",
+        obj=d,
+        request=request,
+    )
     await db.delete(d)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 # ============================================================================

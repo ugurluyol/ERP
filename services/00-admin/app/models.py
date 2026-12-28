@@ -28,6 +28,7 @@ class AdminCompanyConfig(Base):
     base_currency: Mapped[str] = mapped_column(String(10), default="AZN")
     finance_service_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     hr_service_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    recycle_bin_retention_days: Mapped[int] = mapped_column(Integer, default=7)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
@@ -468,3 +469,41 @@ class AdminUserCompanyMembership(Base):
     granted_by_name: Mapped[str] = mapped_column(String(140), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class ErpRecycleBinItem(Base):
+    """
+    Universal 7-Day ERP Recycle Bin (`erp_recycle_bin_items`).
+    Stores lossless snapshots of deleted records across ALL active UYOL ERP microservices
+    (and tracks native soft-deleted files/accounts) for 7 days (configurable by Owner),
+    enabling 1-click restore and automatic permanent purge after expiration.
+    """
+
+    __tablename__ = "erp_recycle_bin_items"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    company_id: Mapped[str] = mapped_column(String(64), index=True, default="")
+    service_code: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
+    service_label: Mapped[str] = mapped_column(String(120), default="")
+    entity_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    entity_label: Mapped[str] = mapped_column(String(120), default="")
+    entity_id: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    subtitle: Mapped[str] = mapped_column(String(300), default="")
+    summary_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    restore_mode: Mapped[str] = mapped_column(String(24), default="snapshot")  # snapshot | native
+    deleted_by_user_id: Mapped[str] = mapped_column(String(64), default="")
+    deleted_by_name: Mapped[str] = mapped_column(String(140), default="Sistem")
+    deleted_by_email: Mapped[str] = mapped_column(String(180), default="")
+    deleted_by_role: Mapped[str] = mapped_column(String(48), default="")
+    retention_days: Mapped[int] = mapped_column(Integer, default=7)
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), index=True, default="in_trash")  # in_trash | restored | purged
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    restored_by_name: Mapped[str] = mapped_column(String(140), default="")
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purged_by_name: Mapped[str] = mapped_column(String(140), default="")

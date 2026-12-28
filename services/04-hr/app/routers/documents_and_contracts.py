@@ -331,19 +331,26 @@ async def download_hr_document(doc_id: str, inline: bool = Query(default=False),
 
 
 @router.delete("/documents/{doc_id}")
-async def delete_hr_document(doc_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_hr_document(doc_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
     doc = (
         await db.execute(select(HrStoredDocument).where(HrStoredDocument.id == doc_id, HrStoredDocument.tenant_id == tid))
     ).scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=404, detail="Sənəd tapılmadı.")
-    fpath = DOCS_STORAGE_DIR / doc.stored_filename
-    if fpath.exists():
-        try:
-            fpath.unlink()
-        except Exception:
-            pass
+    # Keep physical file on disk for 7 days so Recycle Bin restore recovers the file intact!
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="04-hr",
+        entity_type="hr_document",
+        entity_label="HR / Sürücü Sənədi",
+        entity_id=doc.id,
+        title=f"{doc.title} — {doc.employee_name}",
+        subtitle=doc.original_filename or "",
+        obj=doc,
+        request=request,
+        restore_mode="snapshot_with_file",
+    )
     title = doc.title
     emp_name = doc.employee_name
     await db.delete(doc)
@@ -352,12 +359,12 @@ async def delete_hr_document(doc_id: str, db: AsyncSession = Depends(get_db)):
         action="DELETE_DOCUMENT",
         entity_type="Sürücü / Kadr Sənədi",
         entity_ref=emp_name,
-        summary=f"{emp_name} sənəd faylı silindi: {title}",
+        summary=f"{emp_name} sənəd faylı Səbətə köçürüldü (7 gün): {title}",
         http_method="DELETE",
         path=f"/api/v1/hr/documents/{doc_id}",
     )
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 # ============================================================================
@@ -592,7 +599,7 @@ async def update_hr_contract(contract_id: str, body: ContractPatch, db: AsyncSes
 
 
 @router.delete("/contracts/{contract_id}")
-async def delete_draft_contract(contract_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_draft_contract(contract_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
     c = (
         await db.execute(select(HrContract).where(HrContract.id == contract_id, HrContract.tenant_id == tid))
@@ -605,15 +612,26 @@ async def delete_draft_contract(contract_id: str, db: AsyncSession = Depends(get
             detail="Aktiv və ya xitam verilmiş müqavilə silinə bilməz! Yalnız 'Xitam Ver' (terminated) statusuna keçirin.",
         )
     c_no = c.contract_number
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="04-hr",
+        entity_type="hr_contract",
+        entity_label="Əmək Müqaviləsi (Qaralama)",
+        entity_id=c.id,
+        title=f"{c_no} — {c.employee_name}",
+        subtitle=c.position_title or "",
+        obj=c,
+        request=request,
+    )
     await db.delete(c)
     await record_hr_audit(
         db,
         action="DELETE_CONTRACT",
         entity_type="HR Müqavilə (Qaralama)",
         entity_ref=c_no,
-        summary=f"Qaralama müqavilə silindi: {c_no}",
+        summary=f"Qaralama müqavilə Səbətə köçürüldü (7 gün): {c_no}",
         http_method="DELETE",
         path=f"/api/v1/hr/contracts/{contract_id}",
     )
     await db.commit()
-    return {"deleted": True, "contract_number": c_no}
+    return {"deleted": True, "contract_number": c_no, "in_recycle_bin": True}

@@ -387,7 +387,7 @@ async def reset_system_layout(layout_id: str, db: AsyncSession = Depends(get_db)
 
 
 @app.delete("/api/v1/analytics/layouts/{layout_id}")
-async def delete_layout(layout_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_layout(layout_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
     row = (
         await db.execute(
@@ -403,6 +403,16 @@ async def delete_layout(layout_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Sistem şablonunu silmək olmaz, lakin redaktə edə bilərsiniz.")
     was_active = row.is_active
     name = row.name
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="07-analytics",
+        entity_type="analytics_layout",
+        entity_label="BI Ekran Şablonu",
+        entity_id=row.id,
+        title=name,
+        obj=row,
+        request=request,
+    )
     await db.delete(row)
     if was_active:
         fallback = (
@@ -565,7 +575,7 @@ async def create_export_preset(payload: ExportPresetCreate, db: AsyncSession = D
 
 
 @app.delete("/api/v1/analytics/export-presets/{preset_id}")
-async def delete_export_preset(preset_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_export_preset(preset_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     row = (
         await db.execute(
             select(AnalyticsExportPreset).where(
@@ -576,9 +586,20 @@ async def delete_export_preset(preset_id: str, db: AsyncSession = Depends(get_db
     ).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="İxrac şablonu tapılmadı.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="07-analytics",
+        entity_type="analytics_export_preset",
+        entity_label="İxrac Şablonu",
+        entity_id=row.id,
+        title=row.name,
+        subtitle=row.report_title or "",
+        obj=row,
+        request=request,
+    )
     await db.delete(row)
     await db.commit()
-    return {"deleted": True, "id": preset_id}
+    return {"deleted": True, "id": preset_id, "in_recycle_bin": True}
 
 
 @app.get("/api/v1/analytics/export-history")
@@ -645,3 +666,15 @@ async def delete_audit_log_forbidden(log_id: str):
         status_code=403,
         detail="Audit logları toxunulmazdır və heç kim tərəfindən silinə bilməz.",
     )
+
+
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "analytics_layout": AnalyticsDashboardLayout,
+        "analytics_export_preset": AnalyticsExportPreset,
+    },
+)

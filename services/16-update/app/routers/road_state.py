@@ -668,6 +668,65 @@ async def save_road_state(
     row = (
         await db.execute(select(LogisticsRoadTenantState).where(LogisticsRoadTenantState.tenant_id == tenant_id))
     ).scalar_one_or_none()
+    old_state: dict[str, Any] = {}
+    if row is not None and row.state_json:
+        try:
+            parsed_old = json.loads(row.state_json)
+            if isinstance(parsed_old, dict):
+                old_state = parsed_old
+        except Exception:
+            old_state = {}
+
+    # Detect any deleted items in road_state collections and archive them to the 7-day Recycle Bin!
+    _ROAD_COLLECTION_LABELS = {
+        "orders": "Reys (Update)",
+        "vehicles": "Dartıcı (Update)",
+        "trailers": "Qoşqu (Update)",
+        "drivers": "Sürücü (Update)",
+        "tir": "TIR Carnet",
+        "permits": "DOZVOL / İcazə",
+        "clients": "Logistika Müştərisi",
+        "carriers": "Daşıyıcı",
+        "routes": "Marşrut",
+    }
+    if old_state:
+        from uyol_sdk.recycle_bin import archive_to_recycle_bin
+
+        for col_key, col_label in _ROAD_COLLECTION_LABELS.items():
+            old_list = old_state.get(col_key)
+            new_list = body.state.get(col_key)
+            if not isinstance(old_list, list) or not isinstance(new_list, list):
+                continue
+            new_ids = {str(x.get("id")) for x in new_list if isinstance(x, dict) and x.get("id") is not None}
+            for item in old_list:
+                if not isinstance(item, dict) or item.get("id") is None:
+                    continue
+                iid = str(item.get("id"))
+                if iid not in new_ids:
+                    title = (
+                        item.get("num")
+                        or item.get("code")
+                        or item.get("plate")
+                        or item.get("name")
+                        or item.get("fio")
+                        or item.get("title")
+                        or f"{col_label} #{iid}"
+                    )
+                    sub = item.get("client") or item.get("route") or item.get("model") or item.get("phone") or ""
+                    await archive_to_recycle_bin(
+                        service_code="16-update",
+                        entity_type=f"road_{col_key}",
+                        entity_label=col_label,
+                        entity_id=iid,
+                        title=str(title),
+                        subtitle=str(sub)[:240],
+                        payload={"collection": col_key, "item": item},
+                        request=request,
+                        tenant_id=tenant_id,
+                        company_id=str(item.get("company_id") or item.get("owner_company_id") or ""),
+                        actor_name=actor,
+                    )
+
     if row is None:
         row = LogisticsRoadTenantState(
             tenant_id=tenant_id,

@@ -603,15 +603,28 @@ async def patch_task_custom(task_id: str, body: CustomFieldsPatch, db: AsyncSess
 
 
 @app.delete("/api/v1/tasks/items/{task_id}", tags=["Tasks: Kanban & List"])
-async def delete_task(task_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_task(task_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     t = (
         await db.execute(select(TaskItem).where(TaskItem.id == task_id, TaskItem.tenant_id == config.default_tenant_id))
     ).scalar_one_or_none()
     if not t:
         raise HTTPException(status_code=404, detail="Tapşırıq tapılmadı")
+    comments = (await db.execute(select(TaskComment).where(TaskComment.task_id == t.id))).scalars().all()
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="02-tasks",
+        entity_type="task_item",
+        entity_label="Tapşırıq",
+        entity_id=t.id,
+        title=f"{t.task_code} — {t.title}",
+        subtitle=f"Status: {t.status} · İcraçı: {t.assignee_name or '—'}",
+        obj=t,
+        children={"comments": comments},
+        request=request,
+    )
     await db.delete(t)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 @app.post("/api/v1/tasks/items/{task_id}/comments", tags=["Tasks: Comments"])
@@ -663,13 +676,24 @@ async def create_task_column(entity_type: str, body: CustomColCreate, db: AsyncS
 
 
 @app.delete("/api/v1/tasks/columns/{entity_type}/{col_id}", tags=["Tasks: Custom Columns"])
-async def delete_task_column(entity_type: str, col_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_task_column(entity_type: str, col_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     c = (await db.execute(select(TaskCustomColumn).where(TaskCustomColumn.id == col_id))).scalar_one_or_none()
     if not c:
         raise HTTPException(status_code=404, detail="Sütun tapılmadı")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="02-tasks",
+        entity_type="task_column",
+        entity_label="Tapşırıq Sütunu",
+        entity_id=c.id,
+        title=f"{c.label} ({c.column_key})",
+        subtitle=f"Cədvəl: {entity_type}",
+        obj=c,
+        request=request,
+    )
     await db.delete(c)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 @app.put("/api/v1/tasks/columns/{entity_type}/preferences", tags=["Tasks: Custom Columns"])
@@ -720,3 +744,18 @@ async def tasks_statistics(request: Request, db: AsyncSession = Depends(get_db))
         "by_priority": dict(by_priority),
         "by_assignee": [{"assignee": k, "count": v} for k, v in by_assignee.items()],
     }
+
+
+from app.models import TaskRoleDefinition, TaskTeamMember
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "task_item": (TaskItem, {"comments": TaskComment}),
+        "task_column": TaskCustomColumn,
+        "task_member": TaskTeamMember,
+        "task_role": TaskRoleDefinition,
+    },
+)

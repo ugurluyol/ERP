@@ -676,9 +676,25 @@ async def delete_folder(
     ).scalars().all()
     for sb in stale_bindings:
         await db.delete(sb)
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="12-documents",
+        entity_type="document_folder",
+        entity_label="Drive Qovluğu",
+        entity_id=f.id,
+        title=f.name,
+        subtitle="UYOL Drive qovluğu",
+        obj=f,
+        request=request,
+        tenant_id=actor["tenant_id"],
+        actor_user_id=actor.get("user_id", ""),
+        actor_name=actor.get("full_name", ""),
+        actor_email=actor.get("email", ""),
+        actor_role=actor.get("role_code", ""),
+    )
     await db.delete(f)
     await db.commit()
-    return {"deleted": True, "id": folder_id}
+    return {"deleted": True, "id": folder_id, "in_recycle_bin": True}
 
 
 # ---------- Upload & In-Browser Text Document Creation ----------
@@ -1369,5 +1385,58 @@ async def delete_document(
     else:
         doc.is_deleted = True
         doc.updated_at = _utcnow()
+        from uyol_sdk.recycle_bin import archive_to_recycle_bin
+        await archive_to_recycle_bin(
+            service_code="12-documents",
+            entity_type="stored_document",
+            entity_label="Sənəd / Fayl (Drive)",
+            entity_id=doc.id,
+            title=doc.title or doc.original_filename,
+            subtitle=f"{doc.original_filename} · {round((doc.size_bytes or 0) / 1024, 1)} KB",
+            obj=doc,
+            request=request,
+            tenant_id=actor["tenant_id"],
+            actor_user_id=actor.get("user_id", ""),
+            actor_name=actor.get("full_name", ""),
+            actor_email=actor.get("email", ""),
+            actor_role=actor.get("role_code", ""),
+            restore_mode="native",
+        )
     await db.commit()
-    return {"deleted": True, "permanent": permanent, "id": doc_id}
+    return {"deleted": True, "permanent": permanent, "id": doc_id, "in_recycle_bin": not permanent}
+
+
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+
+async def _restore_drive_document(db: AsyncSession, body):
+    doc = (await db.execute(select(StoredDocument).where(StoredDocument.id == body.entity_id))).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Sənəd bazada tapılmadı.")
+    doc.is_deleted = False
+    doc.updated_at = _utcnow()
+    await db.commit()
+    return {"restored": True, "entity_id": body.entity_id}
+
+
+async def _purge_drive_document(db: AsyncSession, body):
+    doc = (await db.execute(select(StoredDocument).where(StoredDocument.id == body.entity_id))).scalar_one_or_none()
+    if doc:
+        fp = STORAGE_ROOT / doc.stored_filename
+        if fp.exists():
+            try:
+                fp.unlink()
+            except Exception:
+                pass
+        await db.delete(doc)
+        await db.commit()
+    return {"purged": True, "entity_id": body.entity_id}
+
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {"document_folder": DocumentFolder},
+    custom_restore_handlers={"stored_document": _restore_drive_document},
+    custom_purge_handlers={"stored_document": _purge_drive_document},
+)

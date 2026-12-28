@@ -75,3 +75,9 @@ async def health():
         "port": config.port,
         "db_engine": "postgresql" if config.is_postgres else "sqlite",
     }
+
+
+from app.models import WebPageSite
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+attach_recycle_bin_routes(app, get_db, {"webpage_site": WebPageSite})

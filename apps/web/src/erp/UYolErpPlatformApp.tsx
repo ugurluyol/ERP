@@ -62,6 +62,7 @@ import {
   Store,
   Table2,
   Target,
+  Trash2,
   TrendingUp,
   Truck,
   UserPlus,
@@ -168,6 +169,7 @@ import {
 } from "@/erp/CompanyContext";
 import { LegalEntitiesManagerView } from "@/admin/LegalEntitiesManagerView";
 import { CompanyAccessPassesPage } from "@/admin/CompanyAccessPassesPage";
+import { RecycleBinPage } from "@/admin/RecycleBinPage";
 import {
   UpdateFleetDriversView,
   UpdateFleetStatsOverview,
@@ -984,6 +986,9 @@ export default function UYolErpPlatformApp() {
           : []),
         ...(isPrivilegedOwner || hasPerm("admin.companies.user_scope") || hasPerm("admin.companies.manage") || canManageAccounts
           ? [{ id: "company_access", label: "Şirkət Giriş Kartları", icon: IdCard }]
+          : []),
+        ...(isPrivilegedOwner || hasAnyPerm(["admin.recycle_bin.view", "admin.recycle_bin.restore", "admin.recycle_bin.purge"])
+          ? [{ id: "recycle_bin", label: "Səbət (7 gün)", icon: Trash2 }]
           : []),
         ...(canViewBalance ? [{ id: "balance", label: "Balans", icon: Wallet }] : []),
         ...(isPrivilegedOwner || hasPerm("admin.services.view")
@@ -2629,6 +2634,14 @@ export default function UYolErpPlatformApp() {
                       ? () => setActiveTab("companies")
                       : undefined
                   }
+                />
+              )}
+              {activeTab === "recycle_bin" && (
+                <RecycleBinPage
+                  currentUser={currentUser}
+                  canRestore={isPrivilegedOwner || hasPerm("admin.recycle_bin.restore")}
+                  canPurge={isPrivilegedOwner || hasPerm("admin.recycle_bin.purge")}
+                  onNotify={notify}
                 />
               )}
               {activeTab === "balance" && canViewBalance && (

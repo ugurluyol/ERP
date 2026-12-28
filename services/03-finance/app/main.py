@@ -128,3 +128,16 @@ app.include_router(
         entity_table_map=FINANCE_ENTITY_TABLES,
     )
 )
+
+from app.models import FinanceIntercompanyEntry, FinanceInvoice, FinanceInvoiceLine, FinanceTripItem
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "finance_invoice": (FinanceInvoice, {"lines": FinanceInvoiceLine}),
+        "finance_trip_item": FinanceTripItem,
+        "finance_intercompany": FinanceIntercompanyEntry,
+    },
+)

@@ -115,6 +115,11 @@ export const QUICK_MODULE_TOGGLES: QuickModuleToggle[] = [
     label: "İstifadəçi İdarəsi",
     keys: ["admin.users.view", "admin.users.create", "admin.users.edit", "admin.roles.view"],
   },
+  {
+    id: "recycle_bin",
+    label: "Səbət (7 gün)",
+    keys: ["admin.recycle_bin.view", "admin.recycle_bin.restore"],
+  },
 ];
 
 interface DraftPass {

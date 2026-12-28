@@ -458,9 +458,20 @@ async def delete_site(site_id: str, request: Request, db: AsyncSession = Depends
     ).scalar_one_or_none()
     if not site:
         raise HTTPException(status_code=404, detail="Səhifə tapılmadı")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="10-webpage",
+        entity_type="webpage_site",
+        entity_label="Landing Səhifə",
+        entity_id=site.id,
+        title=site.name or site.slug,
+        subtitle=f"/{site.slug} · {site.status}",
+        obj=site,
+        request=request,
+    )
     await db.delete(site)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 @router.get("/leads")

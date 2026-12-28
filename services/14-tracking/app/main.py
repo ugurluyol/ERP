@@ -1291,6 +1291,36 @@ async def delete_tracked_cargo(
     ).scalar_one_or_none()
     if not c:
         raise HTTPException(status_code=404, detail="Yük izləmə kartı tapılmadı.")
+    events = (await db.execute(select(CargoTrackingEvent).where(CargoTrackingEvent.cargo_id == c.id))).scalars().all()
+    logs = (await db.execute(select(CargoEmailLog).where(CargoEmailLog.cargo_id == c.id))).scalars().all()
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="14-tracking",
+        entity_type="tracked_cargo",
+        entity_label="Yük İzləmə Kartı",
+        entity_id=c.id,
+        title=f"{c.tracking_code} — {c.customer_name or c.cargo_description or ''}",
+        subtitle=f"{c.origin_city} → {c.destination_city}",
+        obj=c,
+        children={"events": events, "email_logs": logs},
+        request=request,
+        tenant_id=actor["tenant_id"],
+        actor_user_id=actor.get("user_id", ""),
+        actor_name=actor.get("full_name", ""),
+        actor_email=actor.get("email", ""),
+        actor_role=actor.get("role_code", ""),
+    )
     await db.delete(c)
     await db.commit()
-    return {"deleted": True, "id": cargo_id}
+    return {"deleted": True, "id": cargo_id, "in_recycle_bin": True}
+
+
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "tracked_cargo": (TrackedCargo, {"events": CargoTrackingEvent, "email_logs": CargoEmailLog}),
+    },
+)

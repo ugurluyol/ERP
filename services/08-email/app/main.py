@@ -16,7 +16,7 @@ if str(SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(SHARED_DIR))
 
 import httpx
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -733,15 +733,31 @@ async def save_draft(
 
 
 @app.delete("/api/v1/email/drafts/{draft_id}", tags=["Qaralamalar"])
-async def delete_draft(draft_id: str, user: dict = Depends(get_current_erp_user), db: AsyncSession = Depends(get_db)):
+async def delete_draft(draft_id: str, request: Request, user: dict = Depends(get_current_erp_user), db: AsyncSession = Depends(get_db)):
     draft = (
         await db.execute(select(EmailDraft).where(EmailDraft.id == draft_id, EmailDraft.user_id == user["id"]))
     ).scalar_one_or_none()
     if not draft:
         raise HTTPException(status_code=404, detail="Qaralama tapılmadı.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="08-email",
+        entity_type="email_draft",
+        entity_label="E-poçt Qaralaması",
+        entity_id=draft.id,
+        title=draft.subject or "(Mövzusuz qaralama)",
+        subtitle=f"Kimə: {draft.to_list or '—'}",
+        obj=draft,
+        request=request,
+        tenant_id=user.get("tenant_id") or config.default_tenant_id,
+        actor_user_id=user.get("id", ""),
+        actor_name=user.get("full_name") or user.get("email") or "",
+        actor_email=user.get("email") or "",
+        actor_role=user.get("role_code") or "",
+    )
     await db.delete(draft)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 @app.get("/api/v1/email/templates", tags=["Şablonlar"])
@@ -783,13 +799,28 @@ async def create_template(
 
 
 @app.delete("/api/v1/email/templates/{tpl_id}", tags=["Şablonlar"])
-async def delete_template(tpl_id: str, user: dict = Depends(get_current_erp_user), db: AsyncSession = Depends(get_db)):
+async def delete_template(tpl_id: str, request: Request, user: dict = Depends(get_current_erp_user), db: AsyncSession = Depends(get_db)):
     tpl = (await db.execute(select(EmailTemplate).where(EmailTemplate.id == tpl_id))).scalar_one_or_none()
     if not tpl:
         raise HTTPException(status_code=404, detail="Şablon tapılmadı.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="08-email",
+        entity_type="email_template",
+        entity_label="E-poçt Şablonu",
+        entity_id=tpl.id,
+        title=tpl.name,
+        subtitle=f"{tpl.category} · {tpl.subject}",
+        obj=tpl,
+        request=request,
+        actor_user_id=user.get("id", ""),
+        actor_name=user.get("full_name") or user.get("email") or "",
+        actor_email=user.get("email") or "",
+        actor_role=user.get("role_code") or "",
+    )
     await db.delete(tpl)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 # ============================================================================
@@ -1104,6 +1135,7 @@ async def send_email_schedule_now(
 @app.delete("/api/v1/email/schedules/{schedule_id}", tags=["Planlı & Avtomatik E-mail"])
 async def delete_email_schedule(
     schedule_id: str,
+    request: Request,
     user: dict = Depends(get_current_erp_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -1117,9 +1149,24 @@ async def delete_email_schedule(
     ).scalar_one_or_none()
     if not sched:
         raise HTTPException(status_code=404, detail="Planlı e-poçt tapılmadı.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="08-email",
+        entity_type="email_schedule",
+        entity_label="Planlı E-poçt",
+        entity_id=sched.id,
+        title=sched.title or sched.subject,
+        subtitle=f"Kimə: {sched.to_list} · Saat: {sched.send_time}",
+        obj=sched,
+        request=request,
+        actor_user_id=user.get("id", ""),
+        actor_name=user.get("full_name") or user.get("email") or "",
+        actor_email=user.get("email") or "",
+        actor_role=user.get("role_code") or "",
+    )
     await db.delete(sched)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 # ============================================================================
@@ -1204,7 +1251,7 @@ async def add_company_domain(
 
 
 @app.delete("/api/v1/email/domains/{domain_id}", tags=["Domenlər & Admin"])
-async def delete_domain(domain_id: str, user: dict = Depends(get_current_erp_user), db: AsyncSession = Depends(get_db)):
+async def delete_domain(domain_id: str, request: Request, user: dict = Depends(get_current_erp_user), db: AsyncSession = Depends(get_db)):
     if user.get("role_code") not in ("super_admin", "owner"):
         raise HTTPException(status_code=403, detail="İcazə yoxdur.")
     rec = (await db.execute(select(EmailDomain).where(EmailDomain.id == domain_id))).scalar_one_or_none()
@@ -1212,9 +1259,24 @@ async def delete_domain(domain_id: str, user: dict = Depends(get_current_erp_use
         raise HTTPException(status_code=404, detail="Domen tapılmadı.")
     if rec.is_platform_default:
         raise HTTPException(status_code=400, detail="Əsas platforma domenini silmək olmaz.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="08-email",
+        entity_type="email_domain",
+        entity_label="E-poçt Domeni",
+        entity_id=rec.id,
+        title=f"@{rec.domain}",
+        subtitle=rec.company_name or "",
+        obj=rec,
+        request=request,
+        actor_user_id=user.get("id", ""),
+        actor_name=user.get("full_name") or user.get("email") or "",
+        actor_email=user.get("email") or "",
+        actor_role=user.get("role_code") or "",
+    )
     await db.delete(rec)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 @app.get("/api/v1/email/mailboxes", tags=["Domenlər & Admin"])
@@ -1381,3 +1443,17 @@ async def internal_sync_account(
     )
     await db.commit()
     return {"synced": True, "mailbox_id": mb.id, "provision_status": mb.provision_status}
+
+
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "email_draft": EmailDraft,
+        "email_template": EmailTemplate,
+        "email_schedule": EmailSchedule,
+        "email_domain": EmailDomain,
+    },
+)

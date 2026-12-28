@@ -477,7 +477,7 @@ async def update_member(member_id: str, body: MemberUpdate, db: AsyncSession = D
 
 
 @router.delete("/members/{member_id}")
-async def delete_member(member_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_member(member_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     m = (
         await db.execute(
             select(TaskTeamMember).where(TaskTeamMember.id == member_id, TaskTeamMember.tenant_id == config.default_tenant_id)
@@ -487,9 +487,20 @@ async def delete_member(member_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Əməkdaş tapılmadı")
     if m.role_code == "owner":
         raise HTTPException(status_code=400, detail="Şirkət sahibi (Owner) hesabını silmək olmaz.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="02-tasks",
+        entity_type="task_member",
+        entity_label="Komanda Üzvü",
+        entity_id=m.id,
+        title=f"{m.full_name} ({m.email})",
+        subtitle=f"Rol: {m.role_code}",
+        obj=m,
+        request=request,
+    )
     await db.delete(m)
     await db.commit()
-    return {"deleted": True, "id": member_id}
+    return {"deleted": True, "id": member_id, "in_recycle_bin": True}
 
 
 # ---------- Roles ----------
@@ -538,7 +549,7 @@ async def update_role(role_id: str, body: RoleUpdate, db: AsyncSession = Depends
 
 
 @router.delete("/roles/{role_id}")
-async def delete_role(role_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_role(role_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     r = (
         await db.execute(
             select(TaskRoleDefinition).where(TaskRoleDefinition.id == role_id, TaskRoleDefinition.tenant_id == config.default_tenant_id)
@@ -548,9 +559,19 @@ async def delete_role(role_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Rol tapılmadı")
     if r.is_system:
         raise HTTPException(status_code=400, detail="Sistem rolunu silmək olmaz; icazələrini redaktə edə bilərsiniz.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="02-tasks",
+        entity_type="task_role",
+        entity_label="Tapşırıq Rolu",
+        entity_id=r.id,
+        title=f"{r.name} ({r.role_code})",
+        obj=r,
+        request=request,
+    )
     await db.delete(r)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 # ---------- Workspace Settings & Tools ----------

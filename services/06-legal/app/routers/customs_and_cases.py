@@ -424,7 +424,7 @@ async def update_commercial_contract(contract_id: str, body: CommercialContractP
 
 
 @router.delete("/contracts/{contract_id}")
-async def delete_commercial_contract(contract_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_commercial_contract(contract_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     tid = config.default_tenant_id
     c = (
         await db.execute(select(CommercialContract).where(CommercialContract.id == contract_id, CommercialContract.tenant_id == tid))
@@ -432,18 +432,29 @@ async def delete_commercial_contract(contract_id: str, db: AsyncSession = Depend
     if not c:
         raise HTTPException(status_code=404, detail="Müqavilə tapılmadı.")
     ref = c.contract_number
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="06-legal",
+        entity_type="legal_contract",
+        entity_label="Kommersiya Müqaviləsi",
+        entity_id=c.id,
+        title=f"{ref} — {c.counterparty_name or ''}",
+        subtitle=f"{c.title or ''} · {c.status}",
+        obj=c,
+        request=request,
+    )
     await db.delete(c)
     await record_legal_audit(
         db,
         action="DELETE_COMMERCIAL_CONTRACT",
         entity_type="Kommersiya Müqaviləsi",
         entity_ref=ref,
-        summary=f"Kommersiya müqaviləsi silindi: {ref}",
+        summary=f"Kommersiya müqaviləsi Səbətə köçürüldü (7 gün): {ref}",
         http_method="DELETE",
         path=f"/api/v1/legal/contracts/{contract_id}",
     )
     await db.commit()
-    return {"deleted": True, "contract_number": ref}
+    return {"deleted": True, "contract_number": ref, "in_recycle_bin": True}
 
 
 # ---------- 4. Claims & Legal Disputes ----------

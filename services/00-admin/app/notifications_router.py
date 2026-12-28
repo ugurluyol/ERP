@@ -223,6 +223,21 @@ async def delete_notification(
             status_code=400,
             detail="Təsdiq gözləyən bildirişi silməzdən əvvəl İcazə ver və ya Rədd et qərarını seçin.",
         )
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="00-admin",
+        entity_type="notification",
+        entity_label="Bildiriş",
+        entity_id=notif.id,
+        title=notif.title,
+        subtitle=(notif.body or "")[:180],
+        obj=notif,
+        tenant_id=notif.tenant_id,
+        actor_user_id=user.id,
+        actor_name=user.full_name or user.email,
+        actor_email=user.email,
+        actor_role=user.role_code,
+    )
     await db.delete(notif)
     await db.commit()
     return {"deleted": True}

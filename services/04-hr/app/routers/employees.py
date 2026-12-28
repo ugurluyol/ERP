@@ -429,7 +429,12 @@ async def update_employee(employee_id: str, body: EmployeePatch, db: AsyncSessio
 
 
 @router.delete("/employees/{employee_id}")
-async def terminate_or_delete_employee(employee_id: str, hard: bool = False, db: AsyncSession = Depends(get_db)):
+async def terminate_or_delete_employee(
+    employee_id: str,
+    request: Request,
+    hard: bool = False,
+    db: AsyncSession = Depends(get_db),
+):
     tid = config.default_tenant_id
     emp = (
         await db.execute(select(HrEmployee).where(HrEmployee.id == employee_id, HrEmployee.tenant_id == tid))
@@ -441,8 +446,21 @@ async def terminate_or_delete_employee(employee_id: str, hard: bool = False, db:
 
     full_name = f"{emp.first_name} {emp.last_name}"
     if hard:
+        drv = (await db.execute(select(HrDriverProfile).where(HrDriverProfile.employee_id == emp.id))).scalar_one_or_none()
+        from uyol_sdk.recycle_bin import archive_to_recycle_bin
+        await archive_to_recycle_bin(
+            service_code="04-hr",
+            entity_type="hr_employee",
+            entity_label="Əməkdaş (Kadr Kartı)",
+            entity_id=emp.id,
+            title=f"{full_name} ({emp.employee_code})",
+            subtitle=f"{emp.department or ''} · {emp.position or ''}",
+            obj=emp,
+            children={"driver_profile": [drv]} if drv else None,
+            request=request,
+        )
         await db.delete(emp)
-        summary = f"Əməkdaş bazadan silindi: {full_name} ({emp.employee_code})"
+        summary = f"Əməkdaş Səbətə köçürüldü (7 gün): {full_name} ({emp.employee_code})"
     else:
         emp.status = "terminated"
         emp.has_system_account = False
@@ -451,7 +469,7 @@ async def terminate_or_delete_employee(employee_id: str, hard: bool = False, db:
         db, action="DELETE" if hard else "TERMINATE", entity_type="Əməkdaş", entity_ref=emp.employee_code, summary=summary, http_method="DELETE", path=f"/api/v1/hr/employees/{employee_id}"
     )
     await db.commit()
-    return {"ok": True, "hard_deleted": hard, "employee_code": emp.employee_code}
+    return {"ok": True, "hard_deleted": hard, "employee_code": emp.employee_code, "in_recycle_bin": hard}
 
 
 class EmployeeCompanyTransferRequest(BaseModel):

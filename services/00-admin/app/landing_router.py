@@ -709,6 +709,19 @@ async def delete_admin_landing_lead(
     lead = (await db.execute(select(LandingLead).where(LandingLead.id == lead_id))).scalar_one_or_none()
     if not lead:
         raise HTTPException(status_code=404, detail="Müraciət tapılmadı.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="00-admin",
+        entity_type="landing_lead",
+        entity_label="Landing Müraciəti",
+        entity_id=lead.id,
+        title=f"{lead.full_name} — {lead.company_name or lead.phone or lead.email}",
+        subtitle=f"{lead.email} · {lead.phone}",
+        obj=lead,
+        actor_name=_admin.get("actor_name", "Admin"),
+        actor_email=_admin.get("actor_email", ""),
+        actor_role=_admin.get("actor_role", "SUPER_ADMIN"),
+    )
     await db.delete(lead)
     await db.commit()
     return {"deleted": True, "id": lead_id}

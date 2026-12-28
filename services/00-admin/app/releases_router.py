@@ -165,6 +165,19 @@ async def delete_release(
     if row is None:
         raise HTTPException(status_code=404, detail="Yenilik/elan tapılmadı.")
     title = row.title
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="00-admin",
+        entity_type="release_note",
+        entity_label="Platforma Yeniliyi",
+        entity_id=row.id,
+        title=f"{row.version} — {row.title}",
+        subtitle=(row.summary or "")[:180],
+        obj=row,
+        actor_name=actor["actor_name"],
+        actor_email=actor["actor_email"],
+        actor_role=actor["actor_role"],
+    )
     await db.delete(row)
     db.add(
         AdminAuditLog(

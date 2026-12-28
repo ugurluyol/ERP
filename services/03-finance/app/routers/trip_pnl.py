@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -437,6 +437,7 @@ async def update_trip_status(
 async def delete_trip_item(
     trip_id: str,
     item_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     actor: ActorContext = Depends(require_permission("trips.manage")),
 ):
@@ -455,6 +456,20 @@ async def delete_trip_item(
     ).scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="Maddə tapılmadı.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="03-finance",
+        entity_type="finance_trip_item",
+        entity_label="Reys P&L Maddəsi",
+        entity_id=item.id,
+        title=f"{card.shipment_code} — {item.description}",
+        subtitle=f"{item.item_type}: {item.amount} {item.currency}",
+        obj=item,
+        request=request,
+        company_id=card.company_id or "",
+        actor_name=actor.actor_name,
+        actor_role=actor.role,
+    )
     await db.delete(item)
     await record_finance_audit(
         db,
@@ -462,9 +477,9 @@ async def delete_trip_item(
         action="DELETE",
         entity_type="Reys Maddəsi",
         entity_ref=card.shipment_code,
-        summary=f"{card.shipment_code} reysindən maddə silindi: {item.description}",
+        summary=f"{card.shipment_code} reysindən maddə Səbətə köçürüldü: {item.description}",
         http_method="DELETE",
         path=f"/api/v1/finance/trips/{trip_id}/items/{item_id}",
     )
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}

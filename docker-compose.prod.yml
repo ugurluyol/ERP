@@ -42,6 +42,11 @@ services:
       LEGAL_SERVICE_URL: http://legal-service:8006
       ANALYTICS_SERVICE_URL: http://analytics-service:8007
       EMAIL_SERVICE_URL: http://email-service:8008
+      WEBPAGE_SERVICE_URL: http://webpage-service:8010
+      DOCUMENTS_SERVICE_URL: http://documents-service:8012
+      TELEGRAM_SERVICE_URL: http://telegram-service:8013
+      TRACKING_SERVICE_URL: http://tracking-service:8014
+      STUDIO_SERVICE_URL: http://studio-service:8015
       UPDATE_SERVICE_URL: http://update-service:8016
       INTERNAL_SYNC_SECRET: ${INTERNAL_SYNC_SECRET:-uyol-internal-sync-change-in-prod}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@uyol.app}

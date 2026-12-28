@@ -3904,6 +3904,22 @@ async def delete_account(user_id: str, auth=Depends(get_current_auth), db: Async
     email = target.email
     name = target.full_name
     target.status = "deleted"
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="00-admin",
+        entity_type="account",
+        entity_label="İstifadəçi Hesabı",
+        entity_id=target.id,
+        title=f"{name} ({email})",
+        subtitle=f"Rol: {target.role_code} · Şöbə: {target.department}",
+        obj=target,
+        tenant_id=target.tenant_id,
+        actor_user_id=actor.id,
+        actor_name=actor.full_name or actor.email,
+        actor_email=actor.email,
+        actor_role=actor.role_code,
+        restore_mode="native",
+    )
     sess_rows = (await db.execute(select(AdminAuthSession).where(AdminAuthSession.user_id == target.id))).scalars().all()
     for s in sess_rows:
         s.is_revoked = True
@@ -4178,6 +4194,21 @@ async def delete_role(role_id: str, auth=Depends(get_current_auth), db: AsyncSes
         raise HTTPException(status_code=403, detail="Qlobal rolları yalnız UYOL Əsas Admin Paneli silə bilər.")
     if r.tenant_id != GLOBAL_ROLE_TENANT_ID and r.tenant_id != actor.tenant_id and actor.role_code != "super_admin":
         raise HTTPException(status_code=403, detail="Başqa şirkətin rolunu silmək qadağandır.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="00-admin",
+        entity_type="role",
+        entity_label="Xüsusi Rol",
+        entity_id=r.id,
+        title=f"{r.name} ({r.code})",
+        subtitle=r.description or "",
+        obj=r,
+        tenant_id=r.tenant_id,
+        actor_user_id=actor.id,
+        actor_name=actor.full_name or actor.email,
+        actor_email=actor.email,
+        actor_role=actor.role_code,
+    )
     await db.delete(r)
     await db.commit()
     return {"deleted": True}

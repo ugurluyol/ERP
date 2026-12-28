@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -484,7 +484,7 @@ async def update_expense(expense_id: str, body: ExpenseUpdate, db: AsyncSession 
 
 
 @router.delete("/expenses/{expense_id}")
-async def delete_expense(expense_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_expense(expense_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     exp = (
         await db.execute(
             select(ShipmentExpense).where(ShipmentExpense.id == expense_id, ShipmentExpense.tenant_id == config.default_tenant_id)
@@ -492,9 +492,20 @@ async def delete_expense(expense_id: str, db: AsyncSession = Depends(get_db)):
     ).scalar_one_or_none()
     if not exp:
         raise HTTPException(status_code=404, detail="Əlavə xərc tapılmadı")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="16-update",
+        entity_type="update_expense",
+        entity_label="Daşıma Xərci (Update)",
+        entity_id=exp.id,
+        title=f"{exp.reason} — {exp.amount} {exp.currency}",
+        subtitle=exp.notes or "",
+        obj=exp,
+        request=request,
+    )
     await db.delete(exp)
     await db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "in_recycle_bin": True}
 
 
 @router.get("/expenses")

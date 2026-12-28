@@ -139,3 +139,65 @@ async def health():
         "currency_live": currency_service.snapshot()["is_live"],
         "currency_source": currency_service.snapshot()["source"],
     }
+
+
+import json as _json
+from sqlalchemy import select as _select
+from app.models import EnabledCurrency, LogisticsDriver, LogisticsRoadTenantState, ShipmentExpense, Vehicle
+from app.routers.road_state import _sync_normalized_tables, _utcnow as _road_utcnow
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+
+async def _restore_road_collection_item(db, body):
+    col_key = (body.payload or {}).get("collection")
+    item_data = (body.payload or {}).get("item")
+    if not col_key or not isinstance(item_data, dict):
+        raise ValueError("Road bərpa snapshotı natamamdır.")
+    row = (
+        await db.execute(
+            _select(LogisticsRoadTenantState).where(LogisticsRoadTenantState.tenant_id == body.tenant_id)
+        )
+    ).scalar_one_or_none()
+    state = _json.loads(row.state_json) if row and row.state_json else {}
+    col_list = state.get(col_key)
+    if not isinstance(col_list, list):
+        col_list = []
+    if not any(isinstance(x, dict) and str(x.get("id")) == str(item_data.get("id")) for x in col_list):
+        col_list.insert(0, item_data)
+    state[col_key] = col_list
+    serialized = _json.dumps(state, ensure_ascii=False)
+    if row is None:
+        row = LogisticsRoadTenantState(
+            tenant_id=body.tenant_id,
+            state_json=serialized,
+            version=1,
+            updated_by="Səbət (Bərpa)",
+            updated_at=_road_utcnow(),
+        )
+        db.add(row)
+    else:
+        row.state_json = serialized
+        row.version = int(row.version or 0) + 1
+        row.updated_by = "Səbət (Bərpa)"
+        row.updated_at = _road_utcnow()
+    await _sync_normalized_tables(db, body.tenant_id, state)
+    await db.commit()
+    return {"restored": True, "entity_id": body.entity_id, "collection": col_key}
+
+
+_ROAD_RESTORE_HANDLERS = {
+    f"road_{k}": _restore_road_collection_item
+    for k in ("orders", "vehicles", "trailers", "drivers", "tir", "permits", "clients", "carriers", "routes")
+}
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "update_currency": EnabledCurrency,
+        "update_driver": LogisticsDriver,
+        "update_expense": ShipmentExpense,
+        "update_vehicle": Vehicle,
+    },
+    custom_restore_handlers=_ROAD_RESTORE_HANDLERS,
+)

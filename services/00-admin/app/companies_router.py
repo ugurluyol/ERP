@@ -494,6 +494,23 @@ async def delete_legal_entity(
         raise HTTPException(status_code=400, detail="Əsas (Default) şirkəti silməzdən əvvəl başqa şirkəti əsas təyin edin.")
 
     name = target.name
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="00-admin",
+        entity_type="company",
+        entity_label="Hüquqi Şəxs (MMC)",
+        entity_id=target.id,
+        title=target.name,
+        subtitle=f"VÖEN: {target.voen or '—'} · Kod: {target.code}",
+        obj=target,
+        request=request,
+        tenant_id=tid,
+        company_id=target.id,
+        actor_user_id=user.id,
+        actor_name=user.full_name or user.email,
+        actor_email=user.email,
+        actor_role=user.role_code,
+    )
     await db.delete(target)
     db.add(
         AdminAuditLog(

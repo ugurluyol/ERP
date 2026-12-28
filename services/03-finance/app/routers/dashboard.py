@@ -415,6 +415,7 @@ async def create_intercompany_entry(
 @router.delete("/intercompany/{entry_id}")
 async def delete_intercompany_entry(
     entry_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _actor: ActorContext = Depends(require_permission("dashboard.view")),
 ):
@@ -428,6 +429,20 @@ async def delete_intercompany_entry(
     ).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Şirkətlərarası əməliyyat tapılmadı.")
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="03-finance",
+        entity_type="finance_intercompany",
+        entity_label="Şirkətlərarası Əməliyyat",
+        entity_id=row.id,
+        title=f"{row.from_company_name} → {row.to_company_name}",
+        subtitle=f"{row.amount_azn} AZN · {row.description or ''}",
+        obj=row,
+        request=request,
+        company_id=row.from_company_id or "",
+        actor_name=_actor.actor_name,
+        actor_role=_actor.role,
+    )
     await db.delete(row)
     await db.commit()
-    return {"ok": True}
+    return {"ok": True, "in_recycle_bin": True}

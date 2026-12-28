@@ -98,3 +98,15 @@ app.include_router(
         entity_table_map=LEGAL_ENTITY_TABLES,
     )
 )
+
+from app.models import CommercialContract, LegalDocumentTemplate
+from uyol_sdk.recycle_bin import attach_recycle_bin_routes
+
+attach_recycle_bin_routes(
+    app,
+    get_db,
+    {
+        "legal_contract": CommercialContract,
+        "legal_template": LegalDocumentTemplate,
+    },
+)

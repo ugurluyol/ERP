@@ -452,6 +452,7 @@ async def storno_invoice_endpoint(
 @router.delete("/{invoice_id}")
 async def delete_invoice_endpoint(
     invoice_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     actor: ActorContext = Depends(require_permission("invoices.manage")),
 ):
@@ -471,9 +472,24 @@ async def delete_invoice_endpoint(
             },
         )
     ref = inv.invoice_number
+    inv_lines = (await db.execute(select(FinanceInvoiceLine).where(FinanceInvoiceLine.invoice_id == inv.id))).scalars().all()
+    from uyol_sdk.recycle_bin import archive_to_recycle_bin
+    await archive_to_recycle_bin(
+        service_code="03-finance",
+        entity_type="finance_invoice",
+        entity_label="Faktura (Qaralama)",
+        entity_id=inv.id,
+        title=f"{ref} — {inv.counterparty_name or 'Kontragent'}",
+        subtitle=f"Məbləğ: {inv.total_amount} {inv.currency} · {len(inv_lines)} sətir",
+        obj=inv,
+        children={"lines": inv_lines},
+        request=request,
+        actor_name=actor.actor_name,
+        actor_role=actor.role,
+    )
     await db.delete(inv)
     await record_finance_audit(
-        db, actor, action="DELETE", entity_type="Faktura (Qaralama)", entity_ref=ref, summary=f"Qaralama faktura silindi: {ref}", http_method="DELETE", path=f"/api/v1/finance/invoices/{invoice_id}"
+        db, actor, action="DELETE", entity_type="Faktura (Qaralama)", entity_ref=ref, summary=f"Qaralama faktura Səbətə köçürüldü (7 gün): {ref}", http_method="DELETE", path=f"/api/v1/finance/invoices/{invoice_id}"
     )
     await db.commit()
-    return {"deleted": True, "invoice_number": ref}
+    return {"deleted": True, "invoice_number": ref, "in_recycle_bin": True}
