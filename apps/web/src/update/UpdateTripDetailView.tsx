@@ -4,26 +4,19 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   CheckCircle2,
   CreditCard,
-  DollarSign,
-  FileCheck2,
   MapPin,
   Plus,
   PlusCircle,
   Repeat,
-  RotateCcw,
   Save,
   Trash2,
   Truck,
   X,
 } from "lucide-react";
 import {
-  LEG_COLOR_PALETTE,
   LEG_STATUS_META,
-  MODE_TRANSIT_LABEL,
-  STAGE_CHECKLIST_DOCS,
   TRANSPORT_MODE_META,
   UPDATE_STAGES,
   getContrastText,
@@ -47,6 +40,8 @@ import {
   selectionToKey,
   type StageSelection,
 } from "./UpdateTrackComponents";
+import { UpdateCloseStageWorkbench, UpdatePrepStageWorkbench } from "./UpdateStageFormsPrep";
+import { UpdateTransitLegWorkbench } from "./UpdateStageFormsTransit";
 
 const QUICK_CUSTOM_STAGE_PRESETS = [
   { name: "Gömrük yoxlaması", short: "Gömrük" },
@@ -99,28 +94,11 @@ export function UpdateTripDetailView({
   const [openColorLegId, setOpenColorLegId] = useState<string | null>(null);
   const [bottomTab, setBottomTab] = useState<"order" | "vehicles" | "expenses" | "payments" | "events">("order");
 
-  // --- Stage note / date / time / place draft (for Prep / Closure / Custom stage) ---
-  const tl =
-    Array.isArray(trip.tl) && trip.tl.length === 9
-      ? trip.tl
-      : UPDATE_STAGES.map((s) => ({ name: s.name, done: false, date: "", time: "", place: "", note: "" }));
-
+  // --- Custom Stage note / date / time / place draft ---
   const [stageDate, setStageDate] = useState("");
   const [stageTime, setStageTime] = useState("");
   const [stagePlace, setStagePlace] = useState("");
   const [stageNote, setStageNote] = useState("");
-
-  // --- Selected Leg draft fields ---
-  const [legFromDraft, setLegFromDraft] = useState("");
-  const [legToDraft, setLegToDraft] = useState("");
-  const [legVehDraft, setLegVehDraft] = useState("");
-  const [legDrvDraft, setLegDrvDraft] = useState("");
-  const [legCarDraft, setLegCarDraft] = useState("");
-  const [legStartDraft, setLegStartDraft] = useState("");
-  const [legEndDraft, setLegEndDraft] = useState("");
-  const [legHubDraft, setLegHubDraft] = useState("");
-  const [legReasonDraft, setLegReasonDraft] = useState("");
-  const [legNoteDraft, setLegNoteDraft] = useState("");
 
   // --- Custom Stage creator state ---
   const [csName, setCsName] = useState("");
@@ -195,33 +173,13 @@ export function UpdateTripDetailView({
   }, [trip]);
 
   useEffect(() => {
-    if (selected.kind === "prep" || selected.kind === "close") {
-      const entry = tl[selected.stageIdx] || {};
-      setStageDate(entry.date || new Date().toISOString().slice(0, 10));
-      setStageTime(entry.time || "10:00");
-      setStagePlace(entry.place || "");
-      setStageNote(entry.note || "");
-    } else if (selected.kind === "custom") {
+    if (selected.kind === "custom") {
       const cs = customStages.find((x) => x.id === selected.customId);
       if (cs) {
         setStageDate(cs.date || new Date().toISOString().slice(0, 10));
         setStageTime(cs.time || "10:00");
         setStagePlace(cs.place || "");
         setStageNote(cs.note || "");
-      }
-    } else if (selected.kind === "leg") {
-      const lg = legs.find((x) => x.id === selected.legId);
-      if (lg) {
-        setLegFromDraft(lg.from);
-        setLegToDraft(lg.to);
-        setLegVehDraft(lg.vehicle);
-        setLegDrvDraft(lg.driver);
-        setLegCarDraft(lg.carrier);
-        setLegStartDraft(lg.startDate || "");
-        setLegEndDraft(lg.endDate || "");
-        setLegHubDraft(lg.transferHub || "");
-        setLegReasonDraft(lg.transferReason || "");
-        setLegNoteDraft(lg.note || "");
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -237,42 +195,27 @@ export function UpdateTripDetailView({
       msg
     );
 
-  const saveStandardStage = async (stageIdx: number, markDone?: boolean) => {
-    const nowDate = stageDate || new Date().toISOString().slice(0, 10);
+  const completeStandardStage = async (stageIdx: number, markDone: boolean) => {
+    const nowDate = new Date().toISOString().slice(0, 10);
+    const nowTime = new Date().toTimeString().slice(0, 5);
     await updateTrip((t) => {
       const nextTl =
         Array.isArray(t.tl) && t.tl.length === 9
           ? t.tl.map((x: any) => ({ ...x }))
           : UPDATE_STAGES.map((s) => ({ name: s.name, done: false, date: "", time: "", place: "", note: "" }));
-      const nextDone = markDone !== undefined ? markDone : Boolean(nextTl[stageIdx]?.done);
       nextTl[stageIdx] = {
         ...nextTl[stageIdx],
-        done: nextDone,
-        date: nextDone ? nowDate : stageDate,
-        time: stageTime,
-        place: stagePlace.trim(),
-        note: stageNote.trim(),
-        at: nextDone ? `${nowDate} ${stageTime || "10:00"}` : "",
+        done: markDone,
+        date: markDone ? nextTl[stageIdx]?.date || nowDate : nextTl[stageIdx]?.date || "",
+        time: markDone ? nextTl[stageIdx]?.time || nowTime : nextTl[stageIdx]?.time || "",
+        at: markDone ? `${nowDate} ${nowTime}` : "",
       };
       return { ...t, tl: nextTl };
-    }, `${UPDATE_STAGES[stageIdx].name} yadda saxlanıldı ✓`);
+    }, markDone ? `${UPDATE_STAGES[stageIdx].name} tamamlandı ✓` : `${UPDATE_STAGES[stageIdx].name} yenidən açıldı.`);
 
-    if (markDone === true && selectedNodeIdx >= 0 && selectedNodeIdx < nodes.length - 1) {
+    if (markDone && selectedNodeIdx >= 0 && selectedNodeIdx < nodes.length - 1) {
       setSelected(nodes[selectedNodeIdx + 1].selection);
     }
-  };
-
-  const toggleDoc = async (docKey: string) => {
-    await updateTrip((t) => {
-      const docs = { ...(t.docs || {}) };
-      const cur = docs[docKey] || {};
-      docs[docKey] = {
-        ...cur,
-        got: !cur.got,
-        date: !cur.got ? new Date().toISOString().slice(0, 10) : cur.date || "",
-      };
-      return { ...t, docs };
-    }, "Sənəd statusu yeniləndi ✓");
   };
 
   const setLegStatus = async (legId: string, nextStatus: TransportLeg["status"], advanceSelection = false) => {
@@ -294,33 +237,6 @@ export function UpdateTripDetailView({
       }),
       "Nəqliyyat rəngi yeniləndi ✓"
     );
-  };
-
-  const saveLegDetails = async (legId: string) => {
-    await updateTrip((t) => {
-      const nextLegs = getTripLegs(t).map((lg) =>
-        lg.id === legId
-          ? {
-              ...lg,
-              from: legFromDraft.trim() || lg.from,
-              to: legToDraft.trim() || lg.to,
-              vehicle: legVehDraft.trim() || lg.vehicle,
-              driver: legDrvDraft.trim(),
-              carrier: legCarDraft.trim(),
-              startDate: legStartDraft,
-              endDate: legEndDraft,
-              transferHub: legHubDraft.trim(),
-              transferReason: legReasonDraft.trim(),
-              note: legNoteDraft.trim(),
-            }
-          : lg
-      );
-      return {
-        ...t,
-        legs: nextLegs,
-        veh: nextLegs.map((x) => ({ truck: x.vehicle, trailer: "", driver: x.driver, carrier: x.carrier })),
-      };
-    }, "Nəqliyyat etap məlumatları yadda saxlanıldı ✓");
   };
 
   const removeLeg = async (legId: string) => {
@@ -1126,333 +1042,76 @@ export function UpdateTripDetailView({
           )}
         </div>
 
-        {/* BODY A: PREP (0..3) OR CLOSURE (7..8) STAGE */}
-        {(selected.kind === "prep" || selected.kind === "close") && (
-          <div className="space-y-4 text-[12.5px]">
-            {/* Editable Date, Time, Place, Note */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Tarix</label>
-                <input type="date" value={stageDate} onChange={(e) => setStageDate(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Saat</label>
-                <input type="time" value={stageTime} onChange={(e) => setStageTime(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Yer / Məntəqə</label>
-                <input
-                  value={stagePlace}
-                  onChange={(e) => setStagePlace(e.target.value)}
-                  placeholder="Şəhər / Terminal"
-                  className="uyol-input w-full px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Qeyd</label>
-                <input
-                  value={stageNote}
-                  onChange={(e) => setStageNote(e.target.value)}
-                  placeholder="Bu mərhələ üzrə qeyd..."
-                  className="uyol-input w-full px-3 py-2"
-                />
-              </div>
-            </div>
+        {/* BODY A1: PREP STAGES (0: Sifariş, 1: Maşın, 2: Qiymət, 3: Sənədlər) */}
+        {selected.kind === "prep" && (
+          <UpdatePrepStageWorkbench
+            key={`${trip.id}-prep-${selected.stageIdx}`}
+            stageIdx={selected.stageIdx}
+            trip={trip}
+            state={state}
+            saving={saving}
+            updateTrip={updateTrip}
+            onPersistState={onPersist}
+            onCompleteAndNext={completeStandardStage}
+            onOpenNewVehicle={() => {
+              setNvColor(pickNextLegColor(legs.map((l) => l.color)));
+              setNvTo(trip.to || "");
+              setActiveCreator("new_vehicle");
+            }}
+            onNotify={onNotify}
+          />
+        )}
 
-            {/* Stage-Specific Interactive Checklist Documents */}
-            {STAGE_CHECKLIST_DOCS[selected.stageIdx] && (
-              <div className="space-y-2">
-                <div className="font-bold text-[#1E1E1E] inline-flex items-center gap-1.5">
-                  <FileCheck2 className="w-4 h-4 text-[#0284C7]" />
-                  <span>Bu mərhələnin sənəd &amp; yoxlama siyahısı</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {STAGE_CHECKLIST_DOCS[selected.stageIdx].map((doc) => {
-                    const st = (trip.docs || {})[doc.key] || {};
-                    const checked = Boolean(st.got);
-                    return (
-                      <label
-                        key={doc.key}
-                        className={`p-3 rounded-[10px] border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                          checked
-                            ? "bg-emerald-50 border-emerald-300 text-emerald-950"
-                            : "bg-white border-[#E4E7F0] hover:border-[#1E1E1E]"
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleDoc(doc.key)}
-                            className="w-4 h-4 accent-[#1E1E1E]"
-                          />
-                          <span className="font-semibold">
-                            {doc.label}{" "}
-                            {doc.required && <span className="text-red-600">*</span>}
-                          </span>
-                        </span>
-                        <span className="text-[11px] font-bold text-[#64748B]">
-                          {checked ? `✓ ${st.date || "Hazır"}` : "Gözləyir"}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Stage 7 (Ödəniş): Inline Payment Recorder */}
-            {selected.stageIdx === 7 && (
-              <div className="p-4 rounded-[12px] bg-[#F6F7FB] border border-[#DCE0EC] space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-extrabold text-[#1E1E1E] inline-flex items-center gap-1.5">
-                    <DollarSign className="w-4 h-4 text-emerald-600" />
-                    Müştəri Ödənişi: {fin.paidIn.toLocaleString()} / {fin.price.toLocaleString()} {fin.cur}
-                  </div>
-                  {fin.debt > 0.5 ? (
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-extrabold text-[11.5px]">
-                      Qalıq borc: {fin.debt.toLocaleString()} {fin.cur}
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-extrabold text-[11.5px]">
-                      Tam ödənilib ✓
-                    </span>
-                  )}
-                </div>
-                <div className="w-full h-2 rounded-full bg-[#E2E5EE] overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-600 transition-all"
-                    style={{ width: `${Math.min(100, fin.price > 0 ? (fin.paidIn / fin.price) * 100 : 0)}%` }}
-                  />
-                </div>
-                {fin.debt > 0.5 && (
-                  <form onSubmit={(e) => handleAddPayment(e)} className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="number"
-                      step="any"
-                      value={payAmt}
-                      onChange={(e) => setPayAmt(e.target.value)}
-                      placeholder={`Məbləğ (${fin.cur})`}
-                      className="uyol-input w-40 px-3 py-1.5 bg-white font-bold"
-                    />
-                    <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="uyol-input px-3 py-1.5 bg-white">
-                      <option value="Köçürmə">Köçürmə</option>
-                      <option value="Nağd">Nağd</option>
-                    </select>
-                    <input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Qeyd..." className="uyol-input flex-1 min-w-[140px] px-3 py-1.5 bg-white" />
-                    <button type="submit" disabled={saving} className="uyol-btn-primary px-4 py-1.5 font-bold cursor-pointer">
-                      + Ödəniş Qeyd Et
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={(e) => handleAddPayment(e, fin.debt)}
-                      className="px-3.5 py-1.5 rounded-[9px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
-                    >
-                      Qalığı Tam Ödə ({fin.debt} {fin.cur}) ✓
-                    </button>
-                  </form>
-                )}
-              </div>
-            )}
-
-            {/* Stage 8 (Bağlandı): Final P&L Summary */}
-            {selected.stageIdx === 8 && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-[12px] bg-[#1E1E1E] text-white">
-                <div>
-                  <div className="text-[11px] text-[#CFCFD8]">Ümumi Qiymət</div>
-                  <div className="text-[18px] font-extrabold">{fin.price.toLocaleString()} {fin.cur}</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#CFCFD8]">Cəmi Xərclər</div>
-                  <div className="text-[18px] font-extrabold text-amber-300">−{fin.costs.toLocaleString()} {fin.cur}</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#DDF32C]">Xalis Mənfəət</div>
-                  <div className="text-[18px] font-extrabold text-[#DDF32C]">{fin.net.toLocaleString()} {fin.cur}</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#CFCFD8]">Marja</div>
-                  <div className="text-[18px] font-extrabold">{marginPct.toFixed(1)}%</div>
-                </div>
-              </div>
-            )}
-
-            {/* Primary Save & Complete Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECECF2]">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => saveStandardStage(selected.stageIdx)}
-                className="uyol-btn-secondary px-4 py-2 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" /> Məlumatı Yadda Saxla
-              </button>
-
-              <div className="flex items-center gap-2">
-                {tl[selected.stageIdx]?.done ? (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => saveStandardStage(selected.stageIdx, false)}
-                    className="px-4 py-2 rounded-[10px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Mərhələni Yenidən Aç
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => saveStandardStage(selected.stageIdx, true)}
-                    className="uyol-btn-primary px-5 py-2 text-[12.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    {selected.stageIdx === 8 ? "Reysi Bağla ✓" : "Bu Mərhələ Oldu ✓"}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+        {/* BODY A2: CLOSURE STAGES (7: Ödəniş, 8: Bağlandı) */}
+        {selected.kind === "close" && (
+          <UpdateCloseStageWorkbench
+            key={`${trip.id}-close-${selected.stageIdx}`}
+            stageIdx={selected.stageIdx}
+            trip={trip}
+            state={state}
+            saving={saving}
+            updateTrip={updateTrip}
+            onPersistState={onPersist}
+            onCompleteAndNext={completeStandardStage}
+            onNotify={onNotify}
+          />
         )}
 
         {/* BODY B: TRANSPORT LEG STAGE (Yükləndi / Yolda / Ötürmə-Boşaltma) */}
-        {selected.kind === "leg" && selectedLeg && (
-          <div className="space-y-4 text-[12.5px]">
-            {/* Leg Status Bar + Color Picker */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-[11px] bg-[#F6F7FB] border border-[#E4E7F0]">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-bold text-[#555555] mr-1">Nəqliyyat statusu:</span>
-                {(
-                  [
-                    ["planned", "Planlaşdırılıb"],
-                    ["loaded", "1. Yükləndi"],
-                    ["in_transit", `2. ${MODE_TRANSIT_LABEL[selectedLeg.mode]}`],
-                    ["completed", "3. Təhvil / Boşaltma ✓"],
-                  ] as const
-                ).map(([stKey, stLbl]) => (
-                  <button
-                    key={stKey}
-                    type="button"
-                    disabled={saving}
-                    onClick={() => setLegStatus(selectedLeg.id, stKey)}
-                    className={`px-3 py-1.5 rounded-[9px] text-[11.5px] font-bold border cursor-pointer transition-all ${
-                      selectedLeg.status === stKey
-                        ? "bg-[#1E1E1E] border-[#1E1E1E] text-[#DDF32C]"
-                        : "bg-white border-[#D8DCE6] text-[#333333] hover:border-[#1E1E1E]"
-                    }`}
-                  >
-                    {stLbl}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-[#555555]">Rəngi:</span>
-                <ColorSwatchBar value={selectedLeg.color} compact onChange={(hex) => setLegColor(selectedLeg.id, hex)} />
-              </div>
-            </div>
-
-            {/* Editable Leg Fields */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Çıxış nöqtəsi</label>
-                <input value={legFromDraft} onChange={(e) => setLegFromDraft(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Təyinat nöqtəsi</label>
-                <input value={legToDraft} onChange={(e) => setLegToDraft(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Nəqliyyat / Vaqon / Gəmi №</label>
-                <input value={legVehDraft} onChange={(e) => setLegVehDraft(e.target.value)} className="uyol-input w-full px-3 py-2 font-mono" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Sürücü / Ekipaj</label>
-                <input value={legDrvDraft} onChange={(e) => setLegDrvDraft(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Daşıyıcı Şirkət</label>
-                <input value={legCarDraft} onChange={(e) => setLegCarDraft(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Başlama tarixi</label>
-                <input type="date" value={legStartDraft} onChange={(e) => setLegStartDraft(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Çatma / Ötürmə tarixi</label>
-                <input type="date" value={legEndDraft} onChange={(e) => setLegEndDraft(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Ötürmə Terminalı (Hub)</label>
-                <input value={legHubDraft} onChange={(e) => setLegHubDraft(e.target.value)} placeholder="məs: Sarp / Poti" className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Dəyişim səbəbi</label>
-                <input value={legReasonDraft} onChange={(e) => setLegReasonDraft(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-bold text-[#555555] mb-1">Qeyd</label>
-                <input value={legNoteDraft} onChange={(e) => setLegNoteDraft(e.target.value)} className="uyol-input w-full px-3 py-2" />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECECF2]">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => saveLegDetails(selectedLeg.id)}
-                  className="uyol-btn-secondary px-4 py-2 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" /> Etap Məlumatını Saxla
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCsAnchor(`leg:${selectedLeg.id}`);
-                    setCsColor(pickNextLegColor([...legs.map((l) => l.color), ...customStages.map((c) => c.color)]));
-                    setActiveCreator("custom_stage");
-                  }}
-                  className="px-3 py-2 rounded-[9px] bg-[#F2F2F7] hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Bundan sonra özəl etap yarat
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNvColor(pickNextLegColor(legs.map((l) => l.color)));
-                    setNvTo(trip.to || "");
-                    setActiveCreator("new_vehicle");
-                  }}
-                  className="px-3 py-2 rounded-[9px] bg-[#F2F2F7] hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Repeat className="w-3.5 h-3.5" /> Yeni nəqliyyata keçid
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {legs.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => removeLeg(selectedLeg.id)}
-                    className="px-3 py-2 rounded-[9px] bg-red-50 hover:bg-red-100 text-red-700 text-[12px] font-bold cursor-pointer"
-                  >
-                    Etapı Sil
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => setLegStatus(selectedLeg.id, selected.step, true)}
-                  className="uyol-btn-primary px-5 py-2 text-[12.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>«{selectedNode?.label}» Oldu ✓</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {selected.kind === "leg" && selectedLeg && (() => {
+          const lIdx = legs.findIndex((x) => x.id === selectedLeg.id);
+          return (
+            <UpdateTransitLegWorkbench
+              key={`${trip.id}-leg-${selectedLeg.id}-${selected.step}`}
+              trip={trip}
+              state={state}
+              saving={saving}
+              leg={selectedLeg}
+              legIndex={lIdx >= 0 ? lIdx : 0}
+              totalLegs={legs.length}
+              nextLeg={lIdx >= 0 && lIdx < legs.length - 1 ? legs[lIdx + 1] : null}
+              step={selected.step}
+              stepLabel={selectedNode?.label || "Etap"}
+              updateTrip={updateTrip}
+              onPersistState={onPersist}
+              onCompleteAndNext={completeStandardStage}
+              onSetLegStatus={setLegStatus}
+              onSetLegColor={setLegColor}
+              onRemoveLeg={removeLeg}
+              onOpenCustomStageAfterLeg={(lid) => {
+                setCsAnchor(`leg:${lid}`);
+                setCsColor(pickNextLegColor([...legs.map((l) => l.color), ...customStages.map((c) => c.color)]));
+                setActiveCreator("custom_stage");
+              }}
+              onOpenNewVehicle={() => {
+                setNvColor(pickNextLegColor(legs.map((l) => l.color)));
+                setNvTo(trip.to || "");
+                setActiveCreator("new_vehicle");
+              }}
+              onNotify={onNotify}
+            />
+          );
+        })()}
 
         {/* BODY C: CUSTOM USER-CREATED STAGE */}
         {selected.kind === "custom" && selectedCustom && (
