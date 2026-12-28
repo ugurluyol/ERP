@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext } from "react";
 
-export type ErpNavArea = "admin" | "email" | "tasks" | "work" | "tables" | "analytics";
+export type ErpNavArea = "home" | "admin" | "email" | "tasks" | "work" | "tables" | "analytics";
 
 export interface ErpNavTarget {
   area: ErpNavArea;

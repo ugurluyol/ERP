@@ -35,6 +35,7 @@ from app.central_account_client import central_account_client
 from app.global_roles_router import router as global_roles_router
 from app.landing_router import PLATFORM_ADMIN_ROLES, router as landing_router
 from app.notifications_router import router as notifications_router, seed_notifications
+from app.releases_router import router as releases_router
 from app.config import config
 from app.database import AsyncSessionLocal, engine, get_db, init_db
 from app.models import AdminAuditLog, AdminAuthSession, AdminCompanyConfig, AdminCurrency, AdminUserAccount
@@ -340,6 +341,7 @@ attach_service_license_guard(
         "/api/v1/public/landing/",
         "/api/v1/admin/landing/",
         "/api/v1/admin/global-roles",
+        "/api/v1/admin/releases",
         "/api/v1/schema/",
     ),
 )
@@ -348,6 +350,7 @@ app.include_router(balance_router)
 app.include_router(global_roles_router)
 app.include_router(landing_router)
 app.include_router(notifications_router)
+app.include_router(releases_router)
 
 
 @app.post("/api/v1/webhooks/accounts", tags=["Webhooks"])

@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   ArrowRight,
+  Copy,
   GitBranch,
   LayoutGrid,
   List,
@@ -39,7 +40,7 @@ export function UpdateMultimodalTripsView({
   onOpenNewTrip: () => void;
   onNotify: (msg: string) => void;
 }) {
-  const { state, loading, saving, reload, persist, loadDemoTestData } = useUpdateRoadState(onNotify);
+  const { state, loading, saving, reload, persist, copyFromLiveLogistics, loadDemoTestData } = useUpdateRoadState(onNotify);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "pend" | "act" | "multi" | "debt" | "done">("all");
@@ -175,6 +176,16 @@ export function UpdateMultimodalTripsView({
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-600" />}
               <span>Test Məlumatları Yüklə</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={copyFromLiveLogistics}
+              className="uyol-btn-secondary px-3 py-1.5 text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              title="Canlı Logistika bazasından məlumatları Update bazasına təhlükəsiz kopyala"
+            >
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5 text-[#0284C7]" />}
+              <span>Logistikadan Kopyala</span>
             </button>
             <button type="button" onClick={reload} className="uyol-btn-secondary p-2 cursor-pointer" title="Yenilə">
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />

@@ -32,6 +32,7 @@ import {
   Gavel,
   Globe2,
   GripVertical,
+  Home,
   IdCard,
   Inbox,
   Kanban,
@@ -153,11 +154,11 @@ import { TrackingAdminWorkspace } from "@/tracking/TrackingAdminWorkspace";
 import { ModulStudiyasiWorkspace } from "@/studio/ModulStudiyasiWorkspace";
 import { DynamicCustomModulePage } from "@/studio/DynamicCustomModulePage";
 import {
-  UpdateHomeView,
   UpdateNewTripWizardView,
   UpdateTripsManagerView,
   UpdateTripsStatsOverview,
 } from "@/update/UpdateHomeAndTripsViews";
+import { UniversalHomePageView } from "@/erp/UniversalHomePageView";
 import {
   UpdateFleetDriversView,
   UpdateFleetStatsOverview,
@@ -192,6 +193,7 @@ import {
 } from "@/erp/ErpNavigationContext";
 
 type AreaId =
+  | "home"
   | "admin"
   | "email"
   | "tasks"
@@ -266,7 +268,6 @@ const PAGE_EMBEDDED_TABLES: Record<string, string[]> = {
   "work:telegram_drivers_chat": ["telegram_drivers"],
   "work:customer_tracking": ["tracking_cargos"],
   // Update (16-update — Yeni Logistika UI · Tam 2-Hissəli Standart)
-  "work:upd_home": ["upd_trips", "upd_fleet", "upd_tir"],
   "work:upd_new": ["upd_trips"],
   "work:upd_trips": ["upd_trips", "upd_expenses"],
   "work:upd_tir": ["upd_tir", "upd_permits"],
@@ -605,15 +606,6 @@ const TASK_PAGES: TaskPageDef[] = [
 
   // Update Servisi (16-update — Logistika sisteminin yeni 2-hissəli UYOL ERP UI versiyası)
   {
-    id: "upd_home",
-    label: "Əməliyyat Ana Səhifəsi",
-    group: "update",
-    groupLabel: "Update",
-    service: "update",
-    anyPermissions: ["logistics.home.view"],
-    icon: Compass,
-  },
-  {
     id: "upd_new",
     label: "Yeni Reys Açmaq",
     group: "update",
@@ -692,8 +684,8 @@ export default function UYolErpPlatformApp() {
   const [authChecked, setAuthChecked] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
 
-  const [activeArea, setActiveArea] = useState<AreaId>("work");
-  const [activeTab, setActiveTab] = useState<string>("road_home");
+  const [activeArea, setActiveArea] = useState<AreaId>("home");
+  const [activeTab, setActiveTab] = useState<string>("overview");
   const [selectedMarketplaceServiceId, setSelectedMarketplaceServiceId] = useState<string | null>(null);
   const [businessBalance, setBusinessBalance] = useState<{ balance: number; currency: string; pending_count: number } | null>(null);
   const [balanceTopupFocusTick, setBalanceTopupFocusTick] = useState<number>(0);
@@ -768,45 +760,9 @@ export default function UYolErpPlatformApp() {
       setCurrentUser(u);
       setAuthChecked(true);
 
-      // Pick best initial landing screen inside /app based on permissions
-      const isSup = u.role_code === "super_admin";
-      const isOwn = u.role_code === "owner" || u.account_tier === "business";
-      const svcSet = new Set<string>(u.allowed_services || []);
-      const permSet = new Set<string>(u.action_permissions || []);
-
-      if (isSup) {
-        setActiveArea("admin");
-        setActiveTab("accounts");
-        return;
-      }
-
-      const firstTask = TASK_PAGES.find(
-        (tp) =>
-          (isOwn ? svcSet.has(tp.service) : svcSet.has(tp.service)) &&
-          tp.anyPermissions.some((p) => permSet.has(p))
-      );
-      if (firstTask) {
-        setActiveArea("work");
-        setActiveTab(firstTask.id);
-        return;
-      }
-
-      const firstTable = READ_ONLY_TABLES.find(
-        (tb) => svcSet.has(tb.service) && permSet.has(tb.permission)
-      );
-      if (firstTable) {
-        setActiveArea("tables");
-        setActiveTab(firstTable.id);
-        return;
-      }
-
-      if (svcSet.has("email")) {
-        setActiveArea("email");
-        setActiveTab("inbox");
-      } else {
-        setActiveArea("__profile__");
-        setActiveTab("profile");
-      }
+      // Default landing screen for EVERY role: Universal "Ana Səhifə"
+      setActiveArea("home");
+      setActiveTab("overview");
     } catch {
       clearAuthToken();
       router.replace("/login");
@@ -1342,6 +1298,7 @@ export default function UYolErpPlatformApp() {
       : undefined;
 
   const activeTitle = useMemo(() => {
+    if (activeArea === "home") return "Ana Səhifə";
     if (activeArea === "__profile__") return "Mənim Hesabım & Təhlükəsizlik";
     if (activeArea === "__notifications__") return "Bildirişlər";
     if (activeArea === "admin") {
@@ -1925,13 +1882,6 @@ export default function UYolErpPlatformApp() {
             onNotify={notify}
           />
         );
-      case "upd_home":
-        return (
-          <UpdateHomeView
-            onOpenSection={(tabId) => openTaskPage(tabId)}
-            onNotify={notify}
-          />
-        );
       case "upd_new":
         return <UpdateTripsStatsOverview onNotify={notify} />;
       case "upd_trips":
@@ -2095,7 +2045,9 @@ export default function UYolErpPlatformApp() {
   };
 
   const ActiveHeaderIcon: React.ComponentType<{ className?: string }> =
-    activeArea === "__profile__"
+    activeArea === "home"
+      ? Home
+      : activeArea === "__profile__"
       ? KeyRound
       : activeArea === "__notifications__"
         ? Bell
@@ -2154,7 +2106,26 @@ export default function UYolErpPlatformApp() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-3 py-3.5 space-y-4">
+          <div className="flex-1 overflow-y-auto px-3 py-3.5 space-y-3">
+            {/* PERMANENT UNIVERSAL HOME BUTTON FOR EVERY ROLE */}
+            <button
+              type="button"
+              onClick={() => {
+                setRequestedSplitView(null);
+                setActiveArea("home");
+                setActiveTab("overview");
+                setMobileMenu(false);
+              }}
+              className={`w-full px-3 py-2.5 rounded-[10px] text-[13px] font-bold flex items-center gap-2.5 transition-all cursor-pointer ${
+                activeArea === "home"
+                  ? "bg-[#DDF32C] text-[#1E1E1E] shadow-xs"
+                  : "bg-white/5 text-[#F2F2F2] hover:bg-white/12"
+              }`}
+            >
+              <Home className="w-4 h-4 shrink-0" />
+              <span>Ana Səhifə</span>
+            </button>
+
             {/* UNIFIED SERVICE-NAME-FREE NAVIGATION WITH DIVIDERS & COLLAPSIBLE COLORED GROUPS */}
             <SidebarNavEditor
               storageKeySuffix={navStorageSuffix}
@@ -2364,7 +2335,56 @@ export default function UYolErpPlatformApp() {
             isCurrentTaskRoad ? "p-0 max-w-none" : "p-5 max-w-[1600px]"
           } flex-1 w-full mx-auto`}
         >
-          {activeArea === "__notifications__" ? (
+          {activeArea === "home" ? (
+            <UniversalHomePageView
+              currentUser={currentUser}
+              allowedServices={allowedServices}
+              serviceLicenses={currentUser?.service_licenses || {}}
+              currencies={currencies}
+              baseCurrency={baseCurrency}
+              canOpenTaskPage={canOpenTaskPage}
+              onOpenTaskPage={(tid) => openTaskPage(tid)}
+              onOpenService={(svcId) => {
+                if (svcId === "admin") {
+                  setActiveArea("admin");
+                  setActiveTab("accounts");
+                } else if (svcId === "email") {
+                  setActiveArea("email");
+                  setActiveTab("inbox");
+                } else if (svcId === "tasks") {
+                  setActiveArea("tasks");
+                  setActiveTab("kanban");
+                } else if (svcId === "analytics") {
+                  setActiveArea("analytics");
+                  setActiveTab("dashboard");
+                } else if (svcId === "documents") {
+                  setActiveArea("tables");
+                  setActiveTab("documents_vault");
+                } else {
+                  const matchTask = visibleTaskPages.find((tp) => tp.service === svcId);
+                  if (matchTask) openTaskPage(matchTask.id);
+                }
+              }}
+              onOpenTasks={(tab = "kanban") => {
+                setActiveArea("tasks");
+                setActiveTab(tab);
+              }}
+              onOpenEmail={() => {
+                setActiveArea("email");
+                setActiveTab("inbox");
+              }}
+              onOpenNotifications={() => {
+                if (canShowAdmin && adminTabs.some((t) => t.id === "notifications")) {
+                  setActiveArea("admin");
+                  setActiveTab("notifications");
+                } else {
+                  setActiveArea("__notifications__");
+                  setActiveTab("notifications");
+                }
+              }}
+              onNotify={notify}
+            />
+          ) : activeArea === "__notifications__" ? (
             <NotificationsPageView currentUser={currentUser} onNotify={notify} />
           ) : activeArea === "__profile__" ? (
             <AccountManagementView
@@ -2613,7 +2633,6 @@ export default function UYolErpPlatformApp() {
                 pageLabel={activeTaskDef.label}
                 defaultOpsTab={
                   activeTaskDef.id === "customer_tracking" ||
-                  activeTaskDef.id === "upd_home" ||
                   activeTaskDef.id === "upd_refs" ||
                   activeTaskDef.id === "upd_consolidation" ||
                   activeTaskDef.id === "upd_wms" ||

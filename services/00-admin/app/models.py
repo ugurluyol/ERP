@@ -375,3 +375,22 @@ class LandingAnalyticsEvent(Base):
     ip_hash: Mapped[str] = mapped_column(String(64), default="")
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)
+
+
+class PlatformReleaseAnnouncement(Base):
+    """Global ERP release notes & live announcements published by SUPER_ADMIN / ERP_ADMIN."""
+
+    __tablename__ = "admin_platform_releases"
+    __table_args__ = schema_args()
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    version: Mapped[str] = mapped_column(String(32), index=True, default="v2.8.0")
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    # category: feature | improvement | fix | announcement
+    category: Mapped[str] = mapped_column(String(32), default="feature")
+    highlights: Mapped[list] = mapped_column(JSON, default=list)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    published_by: Mapped[str] = mapped_column(String(140), default="UYOL Komandası")
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
