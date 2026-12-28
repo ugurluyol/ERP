@@ -67,7 +67,7 @@ const DEFAULT_WIZARD_STATUSES: StudioStatusOption[] = [
 const WIZARD_STEPS = [
   { num: 1, title: "Ad, İkon & Menyu", desc: "Bölmənin adı, rəngi və sol menyudakı yeri" },
   { num: 2, title: "Cədvəl(lər) & Excel", desc: "Sütunlar və ya Excel faylından avtomatik idxal" },
-  { num: 3, title: "İş Tapşırıqları & Qrafik", desc: "Status mərhələləri və statistika ayarları" },
+  { num: 3, title: "Əməliyyat Mərhələləri & Statistika", desc: "Status mərhələləri və statistika ayarları" },
   { num: 4, title: "Rollar & İcazələr", desc: "Kimlər baxa və dəyişə bilər (Sahibkar & Admin məcburi)" },
   { num: 5, title: "Önizləmə & Dərc Et", desc: "Son yoxlama və sol menyuya əlavə etmə" },
 ];
@@ -792,9 +792,9 @@ export function ModulStudiyasiWorkspace({
           {step === 3 && (
             <div className="space-y-5">
               <div>
-                <h3 className="text-[16px] font-bold text-[#1E1E1E]">3. İş Tapşırıqları Mərhələləri &amp; Statistika Qrafikləri</h3>
+                <h3 className="text-[16px] font-bold text-[#1E1E1E]">3. Əməliyyat Mərhələləri &amp; Statistika Qrafikləri</h3>
                 <p className="text-[12px] text-[#555555]">
-                  «İş Tapşırıqları» bölməsində görünəcək status mərhələlərini və 1 kliklik keçid düymələrini tənzimləyin.
+                  «Əməliyyatlar &amp; İdarəetmə» bölməsində görünəcək status mərhələlərini və 1 kliklik keçid düymələrini tənzimləyin.
                 </p>
               </div>
 

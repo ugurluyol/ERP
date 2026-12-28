@@ -2753,15 +2753,7 @@ export default function UYolErpPlatformApp() {
               <PageOperationsTablesSplit
                 pageKey={`work:${activeTaskDef.id}`}
                 pageLabel={activeTaskDef.label}
-                defaultOpsTab={
-                  activeTaskDef.id === "customer_tracking" ||
-                  activeTaskDef.id === "upd_refs" ||
-                  activeTaskDef.id === "upd_consolidation" ||
-                  activeTaskDef.id === "upd_wms" ||
-                  activeTaskDef.id === "upd_expenses"
-                    ? "overview"
-                    : "tasks"
-                }
+                defaultOpsTab="tasks"
                 tasksContent={
                   activeTaskDef.id === "upd_trips" ? (
                     <UpdateTripsManagerView
@@ -2778,6 +2770,13 @@ export default function UYolErpPlatformApp() {
                       onOpenHr={() => openTaskPage("hr_docs")}
                       onNotify={notify}
                     />
+                  ) : undefined
+                }
+                statsContent={
+                  activeTaskDef.id === "upd_trips" || activeTaskDef.id === "upd_new" ? (
+                    <UpdateTripsStatsOverview onNotify={notify} />
+                  ) : activeTaskDef.id === "upd_fleet" ? (
+                    <UpdateFleetStatsOverview onNotify={notify} />
                   ) : undefined
                 }
                 hideDefaultTaskBoard={
@@ -2807,7 +2806,13 @@ export default function UYolErpPlatformApp() {
                 drivePermissions={drivePermissionsObj}
                 onOpenGlobalDrive={openGlobalDrive}
                 financeRole={financeRole}
-                operationsContent={renderNonRoadTaskPage(activeTaskDef.id)}
+                operationsContent={
+                  activeTaskDef.id === "upd_trips" ||
+                  activeTaskDef.id === "upd_new" ||
+                  activeTaskDef.id === "upd_fleet"
+                    ? null
+                    : renderNonRoadTaskPage(activeTaskDef.id)
+                }
               />
             ) : (
               renderNonRoadTaskPage(activeTaskDef.id)

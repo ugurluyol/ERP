@@ -900,6 +900,7 @@ export function OperationsTaskBoard({
   customTables = [],
   customStatusOptions = [],
   financeRole = "finance_admin",
+  compactWhenEmpty = false,
   onOpenTable,
   onNotify,
   onCountChange,
@@ -909,6 +910,7 @@ export function OperationsTaskBoard({
   customTables?: CustomStudioTableSummary[];
   customStatusOptions?: StudioStatusOption[];
   financeRole?: string;
+  compactWhenEmpty?: boolean;
   onOpenTable: (tableId: string) => void;
   onNotify: (msg: string) => void;
   onCountChange?: (count: number) => void;
@@ -1076,6 +1078,10 @@ export function OperationsTaskBoard({
     }
   };
 
+  if (compactWhenEmpty && !loading && tasks.length === 0) {
+    return null;
+  }
+
   return (
     <div className="space-y-4">
       {/* Toolbar */}
@@ -1086,7 +1092,7 @@ export function OperationsTaskBoard({
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-[15px] font-bold text-[#1E1E1E]">İş Tapşırıqları (Kateqoriyalar üzrə)</h3>
+              <h3 className="text-[15px] font-bold text-[#1E1E1E]">İcra Gözləyən Əməliyyatlar (Kateqoriyalar üzrə)</h3>
               <span className="px-2.5 py-0.5 rounded-full bg-[#DDF32C] text-[#1E1E1E] text-[11px] font-extrabold">
                 {tasks.length} gözləyən iş
               </span>
@@ -1160,9 +1166,9 @@ export function OperationsTaskBoard({
           <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />
           </div>
-          <div className="text-[15px] font-bold text-[#1E1E1E]">Gözləyən təcili iş tapşırığı yoxdur!</div>
+          <div className="text-[15px] font-bold text-[#1E1E1E]">Gözləyən təcili əməliyyat yoxdur!</div>
           <p className="text-[12px] text-[#555555] max-w-md mx-auto">
-            Bütün cari əməliyyatlar tamamlanıb. Yeni qeyd yaratmaq üçün «Ümumi &amp; Statistika» və ya «Cədvəllər &amp; Excel İdxal» tablarına keçə bilərsiniz.
+            Bütün cari əməliyyatlar tamamlanıb. Statistika qrafikləri üçün «Statistika» tabına, yeni cədvəl və Excel idxalı üçün isə «Cədvəllər &amp; Excel İdxal» tabına keçə bilərsiniz.
           </p>
         </div>
       ) : (

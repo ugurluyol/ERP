@@ -121,12 +121,14 @@ export interface PageOperationsTablesSplitProps {
   studioModuleId?: string;
   /** Optional workflow status options for custom studio modules */
   customStatusOptions?: StudioStatusOption[];
-  /** Optional custom workbench rendered inside Tab 1 (İş Tapşırıqları) */
+  /** Optional custom workbench rendered inside Tab 1 (Əməliyyatlar & İdarəetmə) */
   tasksContent?: React.ReactNode;
-  /** When true, hides the default generic OperationsTaskBoard inside Tab 1 (when tasksContent replaces it) */
+  /** When true, hides the default generic OperationsTaskBoard inside Tab 1 */
   hideDefaultTaskBoard?: boolean;
-  /** Main Operations UI (forms, KPIs, Kanban, actions — rendered inside Tab 2: Ümumi & Statistika) */
-  operationsContent: React.ReactNode;
+  /** Main Operations UI (forms, workbenches, Kanban, actions — rendered inside Tab 1: Əməliyyatlar & İdarəetmə) */
+  operationsContent?: React.ReactNode;
+  /** Optional service-specific pure statistics/KPIs rendered inside Tab 2: Statistika */
+  statsContent?: React.ReactNode;
   /** Kept optional for backward compatibility — unified table now supersedes separate interactive views */
   interactiveTableRenderers?: Record<string, () => React.ReactNode>;
   /** Whether the user can access the Operations section (default true) */
@@ -159,11 +161,12 @@ export interface PageOperationsTablesSplitProps {
 
 /**
  * Full-width 2-part page layout:
- *  - Mode 1: [Əməliyyat hissəsi] — 4-Tab Operations Hub:
- *      1) İş Tapşırıqları (DEFAULT OPEN — categorized action cards, NOT a table)
- *      2) Ümumi & Statistika (KPIs + forms/tools + live Recharts graphs)
+ *  - Mode 1: [Əməliyyat hissəsi] — 5-Tab Operations Hub:
+ *      1) Əməliyyatlar & İdarəetmə (DEFAULT OPEN — all operational workbenches, forms, actions & pending task cards)
+ *      2) Statistika (PURE statistics, KPIs & live Recharts graphs — zero forms/editors)
  *      3) Cədvəllər & Excel İdxal (tables list + create new table from scratch/Excel + bulk import)
  *      4) Məlumat İxracı (Export) (Excel .xlsx, CSV, PDF, Word .doc, JSON)
+ *      5) Sənədlər (page-bound UYOL Drive folder)
  *  - Mode 2: [Cədvəl(lər) hissəsi] — Single Unified Table per sub-section:
  *      (Built-in + Custom tables, +Yeni Sütun, Sənədlər Link, Search, Per-Column Filters,
  *       Click-to-Sort, Colored Status Badges, Row Click -> Details Pop-up, Row Redaktə et -> Update Pop-up)
@@ -177,6 +180,7 @@ export function PageOperationsTablesSplit({
   tasksContent,
   hideDefaultTaskBoard = false,
   operationsContent,
+  statsContent,
   canViewOperations = true,
   tableIds,
   canViewTable,
@@ -317,7 +321,12 @@ export function PageOperationsTablesSplit({
 
   // If neither built-in nor custom tables exist and user cannot create any, render operations directly
   if (allTableEntries.length === 0 && !canCreateCustomTable) {
-    return <>{operationsContent}</>;
+    return (
+      <>
+        {tasksContent}
+        {operationsContent}
+      </>
+    );
   }
 
   const effectiveMode: PageSectionMode = canViewOperations ? mode : "tables";
@@ -391,7 +400,7 @@ export function PageOperationsTablesSplit({
                       effectiveMode === "operations" ? "text-white/70" : "text-[#555555]"
                     }`}
                   >
-                    İş tapşırıqları, qrafiklər, Excel idxal, ixrac &amp; sənədlər
+                    Əməliyyatlar, statistika, Excel idxal, ixrac &amp; sənədlər
                   </div>
                 </div>
               </div>
@@ -483,19 +492,19 @@ export function PageOperationsTablesSplit({
         {/* ACTIVE SECTION CONTENT */}
         {effectiveMode === "operations" ? (
           <div className="space-y-4">
-            {/* 4-TAB TOP NAVIGATION BAR INSIDE ƏMƏLİYYAT HİSSƏSİ */}
+            {/* 5-TAB TOP NAVIGATION BAR INSIDE ƏMƏLİYYAT HİSSƏSİ */}
             <div className="uyol-card p-2 flex flex-wrap items-center gap-1.5 bg-[#FCFCFC]">
               <button
                 type="button"
                 onClick={() => setOpsTab("tasks")}
-                className={`flex-1 min-w-[165px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                className={`flex-1 min-w-[185px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
                   opsTab === "tasks"
                     ? "bg-[#1E1E1E] text-[#DDF32C] shadow-xs"
                     : "bg-[#F4F5F9] text-[#333333] hover:bg-[#E8EAF2]"
                 }`}
               >
                 <ClipboardCheck className="w-4 h-4 shrink-0" />
-                <span>İş Tapşırıqları</span>
+                <span>Əməliyyatlar &amp; İdarəetmə</span>
                 {pendingTasksCount > 0 && (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10.5px] font-extrabold ${
@@ -510,14 +519,14 @@ export function PageOperationsTablesSplit({
               <button
                 type="button"
                 onClick={() => setOpsTab("overview")}
-                className={`flex-1 min-w-[165px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                className={`flex-1 min-w-[140px] px-3.5 py-2.5 rounded-[11px] text-[12.5px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
                   opsTab === "overview"
                     ? "bg-[#1E1E1E] text-[#DDF32C] shadow-xs"
                     : "bg-[#F4F5F9] text-[#333333] hover:bg-[#E8EAF2]"
                 }`}
               >
                 <BarChart3 className="w-4 h-4 shrink-0" />
-                <span>Ümumi &amp; Statistika</span>
+                <span>Statistika</span>
               </button>
 
               <button
@@ -582,16 +591,18 @@ export function PageOperationsTablesSplit({
               )}
             </div>
 
-            {/* TAB 1: İŞ TAPŞIRIQLARI (DEFAULT OPEN) */}
+            {/* TAB 1: ƏMƏLİYYATLAR & İDARƏETMƏ (DEFAULT OPEN — ALL WORKBENCHES, FORMS & PENDING TASK CARDS) */}
             {opsTab === "tasks" && (
-              <div className="space-y-4">
+              <div className="space-y-5">
                 {tasksContent}
+                {operationsContent}
                 {!hideDefaultTaskBoard && (
                   <OperationsTaskBoard
                     tableIds={allowedBuiltInTables.map((t) => t.id)}
                     customTables={customTables}
                     customStatusOptions={customStatusOptions}
                     financeRole={financeRole}
+                    compactWhenEmpty={Boolean(tasksContent || operationsContent)}
                     onOpenTable={(tid) => openTables(tid)}
                     onNotify={onNotify}
                     onCountChange={setPendingTasksCount}
@@ -601,16 +612,16 @@ export function PageOperationsTablesSplit({
               </div>
             )}
 
-            {/* TAB 2: ÜMUMİ & STATİSTİKA (KPIs + FORMS + LIVE RECHARTS) */}
+            {/* TAB 2: STATİSTİKA (STRICTLY STATISTICS, KPIS & LIVE RECHARTS ONLY) */}
             {opsTab === "overview" && (
               <div className="space-y-5">
+                {statsContent}
                 <OperationsStatsCharts
                   tableIds={allowedBuiltInTables.map((t) => t.id)}
                   customTables={customTables}
                   financeRole={financeRole}
                   refreshTick={dataRefreshTick}
                 />
-                {operationsContent}
               </div>
             )}
 
