@@ -712,6 +712,26 @@ export default function UYolErpPlatformApp() {
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
   const [deadlineFeeDraft, setDeadlineFeeDraft] = useState("150");
   const [deadlineCurrDraft, setDeadlineCurrDraft] = useState("USD");
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = React.useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setUserMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [userMenuOpen]);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -841,9 +861,12 @@ export default function UYolErpPlatformApp() {
     [isSuperAdmin, permSet]
   );
 
-  // Balance permissions (Owner always allowed; other Admins/users only if granted by Owner!)
-  const canViewBalance = isOwner || hasPerm("admin.balance.view") || hasPerm("admin.balance.topup");
-  const canTopupBalance = isOwner || hasPerm("admin.balance.topup");
+  // Balance & Deadline Tariff permissions (strictly Company Owner OR explicitly granted users!)
+  const canViewBalance = isPrivilegedOwner || hasPerm("admin.balance.view") || hasPerm("admin.balance.topup");
+  const canTopupBalance = isPrivilegedOwner || hasPerm("admin.balance.topup");
+  const canViewDeadlineTariff =
+    (isPrivilegedOwner || hasPerm("logistics.deadline.manage")) &&
+    (canAccessService("logistics") || canAccessService("update"));
 
   const canManageAccounts = Boolean(
     isPrivilegedOwner ||
@@ -2194,19 +2217,8 @@ export default function UYolErpPlatformApp() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Global Holding / Single-Company Switcher + Isolation Mode */}
-            <TopbarCompanySwitcher
-              onOpenCompaniesManager={
-                canShowAdmin && adminTabs.some((t) => t.id === "companies")
-                  ? () => {
-                      setActiveArea("admin");
-                      setActiveTab("companies");
-                    }
-                  : undefined
-              }
-            />
-
-            {canAccessService("logistics") && hasPerm("logistics.deadline.manage") && (
+            {/* Deadline Tariff — strictly Company Owner OR users explicitly granted `logistics.deadline.manage` */}
+            {canViewDeadlineTariff && (
               <button
                 onClick={() => setShowDeadlineModal(true)}
                 className="uyol-btn-secondary px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5 cursor-pointer"
@@ -2222,16 +2234,7 @@ export default function UYolErpPlatformApp() {
               </button>
             )}
 
-            {canOpenTaskPage("road_new") && (
-              <button
-                onClick={() => openTaskPage("road_new")}
-                className="uyol-btn-primary px-3.5 py-1.5 text-[12px] font-semibold cursor-pointer"
-              >
-                + Yeni Reys
-              </button>
-            )}
-
-            {/* Balance Widget — Permission-Controlled (Owner OR granted `admin.balance.view` / `admin.balance.topup`) */}
+            {/* Balance Widget — strictly Company Owner OR users explicitly granted `admin.balance.view` / `admin.balance.topup` */}
             {canViewBalance && (
               <div className="inline-flex items-center rounded-[10px] bg-[#1E1E1E] text-[#F2F2F2] border border-[#1E1E1E] overflow-hidden">
                 <button
@@ -2293,33 +2296,127 @@ export default function UYolErpPlatformApp() {
               onNotify={notify}
             />
 
-            {/* Active User Pill + Logout */}
-            <button
-              onClick={() => {
-                if (canManageAccounts) {
-                  setActiveArea("admin");
-                  setActiveTab("accounts");
-                } else {
-                  setActiveArea("__profile__");
-                  setActiveTab("profile");
-                }
-              }}
-              className="px-3 py-1.5 rounded-[10px] bg-[#F2F2F7] hover:bg-[#E6E6EE] text-[#1E1E1E] text-[12px] inline-flex items-center gap-2 cursor-pointer"
-              title="Mənim Hesabım / Profil"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span className="font-semibold">{currentUser?.full_name}</span>
-              <span className="px-1.5 py-0.5 rounded bg-[#1E1E1E] text-[#DDF32C] text-[10px] font-bold">
-                {currentUser?.role_name || currentUser?.position || currentUser?.role_code}
-              </span>
-            </button>
-            <button
-              onClick={handleLogout}
-              className="px-3 py-1.5 rounded-[10px] bg-red-50 hover:bg-red-100 text-red-700 text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-              title="Sistemdən çıxış"
-            >
-              <LogOut className="w-3.5 h-3.5" /> Çıxış
-            </button>
+            {/* Company Name / Multi-Company Switcher (placed right to the left of User Profile) */}
+            <TopbarCompanySwitcher
+              fallbackCompanyName={currentUser?.company_name || "UYOL ERP"}
+              onOpenCompaniesManager={
+                canShowAdmin && adminTabs.some((t) => t.id === "companies")
+                  ? () => {
+                      setActiveArea("admin");
+                      setActiveTab("companies");
+                    }
+                  : undefined
+              }
+            />
+
+            {/* Rightmost User Name + Profile Avatar Dropdown Menu */}
+            <div ref={userMenuRef} className="relative">
+              {(() => {
+                const fullName = String(currentUser?.full_name || currentUser?.email || "İstifadəçi").trim();
+                const parts = fullName.split(/\s+/).filter(Boolean);
+                const initials =
+                  parts.length >= 2
+                    ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+                    : fullName.slice(0, 2).toUpperCase();
+                const avatarUrl = currentUser?.avatar_url || currentUser?.profile_photo_url || "";
+                const roleLabel = currentUser?.role_name || currentUser?.position || currentUser?.role_code || "";
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setUserMenuOpen((v) => !v)}
+                      aria-expanded={userMenuOpen}
+                      aria-haspopup="menu"
+                      className="pl-2 pr-2.5 py-1 rounded-[12px] border border-[#E2E5F0] bg-[#FCFCFC] hover:bg-[#F2F2F7] text-[#1E1E1E] inline-flex items-center gap-2.5 transition-colors cursor-pointer"
+                      title="Profil menyusu"
+                    >
+                      <div className="relative shrink-0">
+                        {avatarUrl ? (
+                          <img
+                            src={avatarUrl}
+                            alt={fullName}
+                            className="w-8 h-8 rounded-full object-cover border border-[#1E1E1E]/15"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-full bg-[#1E1E1E] text-[#DDF32C] font-bold text-[12px] flex items-center justify-center border border-[#1E1E1E]/20">
+                            {initials}
+                          </div>
+                        )}
+                        <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
+                      </div>
+                      <div className="text-left leading-tight hidden sm:block max-w-[140px]">
+                        <div className="text-[12px] font-bold text-[#1E1E1E] truncate">{fullName}</div>
+                        {roleLabel && <div className="text-[10px] text-[#64748B] truncate">{roleLabel}</div>}
+                      </div>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-[#64748B] transition-transform ${userMenuOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+
+                    {userMenuOpen && (
+                      <div
+                        role="menu"
+                        className="absolute right-0 mt-2 w-64 rounded-[14px] bg-white border border-[#E4E7F0] shadow-xl overflow-hidden z-50"
+                      >
+                        <div className="p-3.5 bg-[#1E1E1E] text-white flex items-center gap-3">
+                          {avatarUrl ? (
+                            <img
+                              src={avatarUrl}
+                              alt={fullName}
+                              className="w-10 h-10 rounded-full object-cover border border-white/20 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-[#DDF32C] text-[#1E1E1E] font-extrabold text-[14px] flex items-center justify-center shrink-0">
+                              {initials}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-bold text-white truncate">{fullName}</div>
+                            <div className="text-[10.5px] text-[#CFCFD8] font-mono truncate">{currentUser?.email}</div>
+                            {roleLabel && (
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-white/15 text-[#DDF32C] text-[9.5px] font-bold">
+                                {roleLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="p-1.5 space-y-0.5 text-[12.5px]">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              setActiveArea("__profile__");
+                              setActiveTab("profile");
+                            }}
+                            className="w-full px-3 py-2 rounded-[9px] text-left text-[#1E1E1E] hover:bg-[#F2F2F7] font-semibold inline-flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <KeyRound className="w-4 h-4 text-[#475569]" />
+                            <span>Profil Səhifəsi &amp; Hesabım</span>
+                          </button>
+
+                          <div className="my-1 border-t border-[#ECECF2]" />
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              handleLogout();
+                            }}
+                            className="w-full px-3 py-2 rounded-[9px] text-left text-red-700 hover:bg-red-50 font-semibold inline-flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <LogOut className="w-4 h-4" />
+                            <span>Hesabdan Çıxış</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
           </div>
         </header>
 
@@ -2408,10 +2505,12 @@ export default function UYolErpPlatformApp() {
             <NotificationsPageView currentUser={currentUser} onNotify={notify} />
           ) : activeArea === "__profile__" ? (
             <AccountManagementView
+              key="user-profile-page"
               currentUser={currentUser}
               onUserUpdated={loadAuth}
               onLogout={handleLogout}
               onNotify={notify}
+              initialTab="profile"
             />
           ) : activeArea === "admin" ? (
             <>

@@ -53,7 +53,7 @@ async def _require_platform_publisher(
 
     # Try local ERP session first
     try:
-        user, _sess = await get_current_auth(request=request, db=db)
+        user, _role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
         rc = (user.role_code or "").lower()
         if rc in ("super_admin", "erp_admin"):
             return {

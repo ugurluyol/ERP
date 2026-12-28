@@ -81,12 +81,16 @@ class UserCompanyScopePatch(BaseModel):
     allowed_company_ids: list[str] = Field(default_factory=list)
 
 
-def _is_company_manager(user: AdminUserAccount) -> bool:
+def _is_company_manager(user: AdminUserAccount, role: Any = None) -> bool:
     rc = (user.role_code or "").lower()
     if rc in ("super_admin", "erp_admin", "owner", "company_admin"):
         return True
-    extras = set(getattr(user, "extra_permissions", None) or [])
-    return bool(extras & {"admin.companies.manage", "admin.companies.failover", "admin.companies.user_scope", "admin.users.edit"})
+    perms: set[str] = set(getattr(user, "extra_permissions", None) or [])
+    if role is not None and isinstance(getattr(role, "permissions_json", None), list):
+        perms |= set(role.permissions_json)
+    revoked = set(getattr(user, "revoked_permissions", None) or [])
+    perms -= revoked
+    return bool(perms & {"admin.companies.manage", "admin.companies.failover", "admin.companies.user_scope", "admin.users.edit"})
 
 
 async def ensure_default_legal_entity(db: AsyncSession, tenant_id: str, fallback_name: str = "") -> list[AdminLegalEntity]:
@@ -207,7 +211,7 @@ async def list_legal_entities(
     db: AsyncSession = Depends(get_db),
 ):
     """Returns tenant legal entities filtered by the authenticated user's `allowed_company_ids` (strict isolation)."""
-    user, _sess = await get_current_auth(request=request, db=db)
+    user, _role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
     tid = user.tenant_id or config.default_tenant_id
     all_rows = await ensure_default_legal_entity(db, tid, fallback_name=user.company_name or "")
 
@@ -241,8 +245,8 @@ async def create_legal_entity(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    user, _sess = await get_current_auth(request=request, db=db)
-    if not _is_company_manager(user):
+    user, role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
+    if not _is_company_manager(user, role):
         raise HTTPException(status_code=403, detail="Yeni hüquqi şəxs yaratmaq üçün sahibkar/admin icazəsi lazımdır.")
 
     tid = user.tenant_id or config.default_tenant_id
@@ -279,6 +283,7 @@ async def create_legal_entity(
         notes=body.notes.strip(),
     )
     db.add(ent)
+    await db.flush()
     db.add(
         AdminAuditLog(
             tenant_id=tid,
@@ -307,8 +312,8 @@ async def update_legal_entity(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    user, _sess = await get_current_auth(request=request, db=db)
-    if not _is_company_manager(user):
+    user, role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
+    if not _is_company_manager(user, role):
         raise HTTPException(status_code=403, detail="Hüquqi şəxsi redaktə etmək üçün icazəniz yoxdur.")
 
     tid = user.tenant_id or config.default_tenant_id
@@ -373,8 +378,8 @@ async def emergency_company_failover(
     Freezes `from_company_id` immediately with legal/audit reason and promotes `to_company_id`
     to active + default company so all new trips, invoices, contracts & e-Qaimə switch seamlessly.
     """
-    user, _sess = await get_current_auth(request=request, db=db)
-    if not _is_company_manager(user):
+    user, role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
+    if not _is_company_manager(user, role):
         raise HTTPException(status_code=403, detail="Təcili şirkət keçidi yalnız sahibkar və ya admin üçündür.")
     if body.from_company_id == body.to_company_id:
         raise HTTPException(status_code=400, detail="Keçid üçün fərqli ehtiyat şirkət seçin.")
@@ -433,8 +438,8 @@ async def delete_legal_entity(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    user, _sess = await get_current_auth(request=request, db=db)
-    if not _is_company_manager(user):
+    user, role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
+    if not _is_company_manager(user, role):
         raise HTTPException(status_code=403, detail="Hüquqi şəxsi silmək üçün icazəniz yoxdur.")
     tid = user.tenant_id or config.default_tenant_id
     rows = (
@@ -477,8 +482,8 @@ async def update_user_company_scope(
     db: AsyncSession = Depends(get_db),
 ):
     """Assigns strict company isolation scope (`allowed_company_ids`) to an employee or external auditor."""
-    actor, _sess = await get_current_auth(request=request, db=db)
-    if not _is_company_manager(actor):
+    actor, role, _sess = await get_current_auth(authorization=request.headers.get("authorization"), db=db)
+    if not _is_company_manager(actor, role):
         raise HTTPException(status_code=403, detail="İstifadəçinin şirkət icazəsini yalnız sahibkar/admin dəyişə bilər.")
     tid = actor.tenant_id or config.default_tenant_id
     stmt = select(AdminUserAccount).where(AdminUserAccount.id == user_id)

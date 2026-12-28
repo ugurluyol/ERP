@@ -270,7 +270,6 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "logistics.refs.manage",
         "logistics.consolidation.manage",
         "logistics.expenses.manage",
-        "logistics.deadline.manage",
         "tasks.kanban.manage",
         "tasks.chat.use",
         "tasks.calendar.view",

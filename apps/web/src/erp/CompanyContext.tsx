@@ -203,19 +203,22 @@ export function CompanyProvider({
 }
 
 /**
- * Compact Topbar Switcher:
- * - Holding mode ("Bütün Şirkətlər") vs single legal entity filter (`X-Company-Id`)
- * - Variant 3 Isolation / Audit lock toggle (`🔒 İzolyasiya`)
+ * Compact Topbar Company Name & Switcher (placed right to the left of the User Profile menu):
+ * - Single company: clean pill displaying the company name (no unnecessary dropdown)
+ * - Multiple companies (> 1): interactive switcher ("Bütün Şirkətlər" vs single MMC) + Variant 3 Isolation lock
  */
 export function TopbarCompanySwitcher({
+  fallbackCompanyName,
   onOpenCompaniesManager,
 }: {
+  fallbackCompanyName?: string;
   onOpenCompaniesManager?: () => void;
 }) {
   const {
     companies,
     activeCompanyId,
     activeCompany,
+    defaultCompany,
     isScopeRestricted,
     isolationMode,
     taxAlerts,
@@ -223,8 +226,45 @@ export function TopbarCompanySwitcher({
     setIsolationMode,
   } = useCompanyContext();
 
-  if (companies.length === 0) return null;
+  const singleEntity = activeCompany || defaultCompany;
+  const displayName = singleEntity?.short_name || singleEntity?.name || fallbackCompanyName || "UYOL ERP";
 
+  // 0 or 1 company -> display company name cleanly (no switcher dropdown)
+  if (companies.length <= 1) {
+    return (
+      <div className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#E2E5F0] bg-[#F6F7FB] px-2.5 py-1.5 text-[12px]">
+        <span
+          className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#1E1E1E]/25"
+          style={{ backgroundColor: singleEntity?.color || "#1E1E1E" }}
+        />
+        <Building2 className="w-3.5 h-3.5 text-[#475569] shrink-0" />
+        {onOpenCompaniesManager && !isScopeRestricted ? (
+          <button
+            type="button"
+            onClick={onOpenCompaniesManager}
+            title="Şirkətlərim bölməsinə keç"
+            className="font-bold text-[#1E1E1E] hover:underline max-w-[170px] truncate cursor-pointer"
+          >
+            {displayName}
+          </button>
+        ) : (
+          <span className="font-bold text-[#1E1E1E] max-w-[170px] truncate">{displayName}</span>
+        )}
+        {taxAlerts.length > 0 && onOpenCompaniesManager && (
+          <button
+            type="button"
+            onClick={onOpenCompaniesManager}
+            title="Vergi / dövriyyə limiti xəbərdarlığı"
+            className="px-1.5 py-0.5 rounded-[6px] bg-amber-400 text-[#1E1E1E] font-extrabold text-[10px] cursor-pointer"
+          >
+            ⚠ Limit
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // > 1 company -> interactive company switcher
   return (
     <div className="inline-flex items-center gap-1 rounded-[10px] border border-[#DCE0EC] bg-[#F6F7FB] p-0.5 text-[11.5px]">
       <div className="inline-flex items-center gap-1.5 pl-2 pr-1">
@@ -242,7 +282,7 @@ export function TopbarCompanySwitcher({
             setActiveCompanyId(e.target.value);
           }}
           aria-label="Aktiv şirkət seçimi"
-          className="bg-transparent font-bold text-[#1E1E1E] focus:outline-none cursor-pointer pr-1 max-w-[190px] truncate"
+          className="bg-transparent font-bold text-[#1E1E1E] focus:outline-none cursor-pointer pr-1 py-1 max-w-[190px] truncate"
         >
           {(!isScopeRestricted || companies.length > 1) && (
             <option value="ALL">🏢 Bütün Şirkətlər ({companies.length})</option>
@@ -287,18 +327,6 @@ export function TopbarCompanySwitcher({
           className="px-2 py-1 rounded-[8px] bg-amber-400 text-[#1E1E1E] font-extrabold text-[10.5px] cursor-pointer"
         >
           ⚠ Limit ({taxAlerts.length})
-        </button>
-      )}
-
-      {companies.length === 1 && onOpenCompaniesManager && !isScopeRestricted && (
-        <button
-          type="button"
-          onClick={onOpenCompaniesManager}
-          title="Yeni hüquqi şəxs əlavə et"
-          className="px-2 py-1 rounded-[8px] bg-white hover:bg-[#1E1E1E] hover:text-[#DDF32C] text-[#1E1E1E] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-        >
-          <Building2 className="w-3 h-3" />
-          <span className="hidden xl:inline">+ Şirkət</span>
         </button>
       )}
     </div>

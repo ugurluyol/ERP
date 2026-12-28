@@ -46,12 +46,14 @@ export function AccountManagementView({
   onLogout,
   onNotify,
   sectionMode,
+  initialTab,
 }: {
   currentUser: any;
   onUserUpdated: () => void;
   onLogout: () => void;
   onNotify: (msg: string) => void;
   sectionMode?: "operations" | "table";
+  initialTab?: "accounts" | "roles" | "outbox" | "profile";
 }) {
   const split = usePageSplitMode();
   const { companies, reloadCompanies } = useCompanyContext();
@@ -67,13 +69,15 @@ export function AccountManagementView({
   );
 
   const [tab, setTab] = useState<"accounts" | "roles" | "outbox" | "profile">(
-    isTableOnly
-      ? "accounts"
-      : canManageEmployees
-        ? isOpsOnly
-          ? "roles"
-          : "accounts"
-        : "profile"
+    initialTab
+      ? initialTab
+      : isTableOnly
+        ? "accounts"
+        : canManageEmployees
+          ? isOpsOnly
+            ? "roles"
+            : "accounts"
+          : "profile"
   );
   const [accounts, setAccounts] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
