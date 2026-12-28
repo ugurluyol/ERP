@@ -39,6 +39,15 @@ private-docs/
 # Reference / external projects (NEVER push to GitHub — root /road/ folder only)
 /road/
 
+# Local AI / Antigravity chat history, transcripts & backups (NEVER push to GitHub!)
+.gemini/
+chat-backup/
+antigravity-backup/
+transcript.jsonl
+transcript_full.jsonl
+*.pb
+apps/web/tsconfig.tsbuildinfo
+
 # IDE & OS
 .vscode/
 .idea/
